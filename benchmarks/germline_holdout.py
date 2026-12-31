@@ -32,6 +32,9 @@ con = duckdb.connect()
 where = "" if not chroms else " WHERE t.chrom IN (" + ",".join(f"'{c}'" for c in chroms) + ")"
 gn = ", g.af_grpmax, g.af, g.chrom IS NOT NULL AS in_gnomad" if "gnomad" in p else ""
 gj = f" LEFT JOIN read_parquet('{p['gnomad']}') g USING (chrom,pos,ref,alt)" if "gnomad" in p else ""
+sp = "openspliceai" in p   # splice scores, if that bundle is present
+gn += ", s.ds_max" if sp else ""
+gj += f" LEFT JOIN read_parquet('{p['openspliceai']}') s USING (chrom,pos,ref,alt)" if sp else ""
 rows = con.execute(
     f"SELECT t.chrom,t.pos,t.ref,t.alt,t.new_class,t.old_class, am.am_pathogenicity{gn} FROM read_parquet('{truth}') t "
     f"LEFT JOIN read_parquet('{p['alphamissense']}') am USING (chrom,pos,ref,alt){gj}{where}").fetchall()
@@ -55,18 +58,18 @@ for r in rows:
     row = {f"csq_{k}": v for k, v in c.to_dict().items()}
     row |= {k: d[k] for k in ("chrom", "pos", "ref", "alt")}
     row |= {"alphamissense_am_pathogenicity": d["am_pathogenicity"], "gnomad_af_grpmax": d.get("af_grpmax"), "gnomad_af": d.get("af"),
-            "clingen_hi_score": hi.get(c.gene), "gencc_best_classification": gc.get(c.gene)}
+            "openspliceai_ds_max": d.get("ds_max"), "clingen_hi_score": hi.get(c.gene), "gencc_best_classification": gc.get(c.gene)}
     res = classify(row, R, have_frequency_data="gnomad" in p, known=known)
     call = {"pathogenic": "P", "likely_pathogenic": "P", "benign": "B", "likely_benign": "B"}.get(res.classification, "VUS")
     tab[(d["new_class"], call)] += 1
-    kind = "loss of function" if c.lof_type else c.consequence if c.consequence in ("missense", "synonymous", "intron") else "other"
+    kind = "loss of function" if c.lof_type else c.consequence if c.consequence in ("missense", "synonymous", "intron", "splice_region", "utr") else "other"
     by_csq[(kind, d["new_class"], call)] += 1
     for e in res.evidence:
         codes[(d["new_class"], e.code)] += 1
 g = lambda a, b: tab.get((a, b), 0)
 P, B = sum(g("P", x) for x in ("P", "B", "VUS")), sum(g("B", x) for x in ("P", "B", "VUS"))
 out = {
-    "truth_set": summary, "scored": P + B, "chromosomes": chroms or "all", "pathogenic": P, "benign": B,
+    "truth_set": summary, "scored": P + B, "splice_scores": sp, "chromosomes": chroms or "all", "pathogenic": P, "benign": B,
     "pathogenic_called_pathogenic": g("P", "P"), "pathogenic_left_uncertain": g("P", "VUS"), "pathogenic_called_benign": g("P", "B"),
     "benign_called_benign": g("B", "B"), "benign_left_uncertain": g("B", "VUS"), "benign_called_pathogenic": g("B", "P"),
     "sensitivity": round(g("P", "P") / P, 4) if P else None, "specificity": round(g("B", "B") / B, 4) if B else None,

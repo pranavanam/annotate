@@ -4,7 +4,7 @@
 # STATUS: draft, not clinically validated. Every threshold below must be
 # signed off before any clinical use.
 
-version: 0.2-draft
+version: 0.3-draft
 
 # Points framework: Tavtigian et al. 2020 (Hum Mutat 41:1734), the Bayesian
 # form of ACMG/AMP 2015. Supporting 1, moderate 2, strong 4, very strong 8.
@@ -71,6 +71,29 @@ lof:
   large_fraction: 0.10
   start_loss: supporting
   first_exon_splice: moderate
+
+# Splicing prediction (PP3, BP4) and silent variants (BP7), after the ClinGen
+# SVI splicing recommendations (Walker et al. 2023, Am J Hum Genet 110:1046).
+# Loss-of-function variants are left to PVS1 and get nothing here.
+splice:
+  # The first column that holds a score is used. A licensed SpliceAI plug-in
+  # would come first; OpenSpliceAI (GPL-3.0, trained on MANE) is the free one.
+  columns: [spliceai_ds_max, openspliceai_ds_max]
+  # Walker 2023 calibrated these two cut-offs for SpliceAI. Using them for
+  # OpenSpliceAI is an assumption, measured on the hold-out (README) and to
+  # be signed off by the clinical geneticist.
+  benign_max: 0.10        # at or below: BP4 (-1)
+  pathogenic_min: 0.20    # at or above: PP3 (+1)
+  applies_to: [synonymous, intron, splice_region, utr]
+  # BP7 (-1) joins BP4 for a synonymous change away from the exon ends and
+  # for an intronic change at or beyond these positions.
+  bp7:
+    consequences: [synonymous, intron, splice_region]
+    intron_donor_min: 7       # +7 and deeper
+    intron_acceptor_min: 21   # -21 and deeper
+  # A missense variant with a splicing signal loses its missense BP4, and
+  # gains PP3 from splicing if the missense predictor gave none.
+  missense_uses_splice: true
 
 # Same or neighbouring protein change already classified in ClinVar.
 # PS1: same amino-acid change from a different nucleotide change.

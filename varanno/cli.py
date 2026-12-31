@@ -14,7 +14,7 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
@@ -66,6 +66,12 @@ def main(argv=None) -> int:
         if args.source == "clinvar-xml":
             from .ingest import clinvar_xml
             print(json.dumps(clinvar_xml.ingest(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "splice":
+            from .ingest import splice
+            if not args.version:
+                ap.error("splice needs --version, the model used, e.g. openspliceai-mane-400nt")
+            print(json.dumps(splice.ingest(args.file, args.bundles, args.version), indent=2))
             return 0
         if args.source == "clingen":
             print(json.dumps(genelevel.ingest_clingen_dosage(args.file, args.bundles, args.version), indent=2))
