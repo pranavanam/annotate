@@ -69,7 +69,9 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
     joins = []
     for n, b in enumerate(used):
         kind = b.get("key", "variant")
-        if kind == "transcript" or (kind == "gene" and models is None):
+        # knowledge bundles (CIViC, known protein changes, recurrence) are not
+        # joined here: the engines read them directly
+        if kind not in ("variant", "gene") or (kind == "gene" and models is None):
             continue
         alias = f"s{n}"
         src = b["source"]

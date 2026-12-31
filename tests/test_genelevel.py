@@ -104,6 +104,13 @@ def test_annotate_adds_consequence_then_joins_gene_sources(tmp_path):
     d = tmp_path / "d.tsv"
     d.write_text(DOSAGE)
     genelevel.ingest_clingen_dosage(d, b)
+    # a knowledge bundle in the same root must not be joined as if it were keyed by variant
+    import json
+    from varanno.ingest import civic
+    cj = tmp_path / "civic.jsonl"
+    cj.write_text(json.dumps({"name": "EID1", "status": "ACCEPTED", "evidenceType": "PREDICTIVE", "evidenceLevel": "A",
+                              "molecularProfile": {"name": "GENE1 Mutation"}}) + "\n")
+    civic.ingest(cj, b, "test")
     i, base, _ = _make_stop(row["cds_seq"], 3, 10)
     p = gpos(row, i)
     vcf = tmp_path / "in.vcf"
@@ -112,6 +119,7 @@ def test_annotate_adds_consequence_then_joins_gene_sources(tmp_path):
     out = tmp_path / "out.parquet"
     run = annotate(vcf, b, out)
     assert run["variants"] == 2
+    assert not any(c.startswith("civic_") for c in pq.read_table(out).column_names)
     rows = duckdb.sql(f"SELECT * FROM read_parquet('{out}') ORDER BY pos DESC").fetchall()
     cols = [c[0] for c in duckdb.sql(f"DESCRIBE SELECT * FROM read_parquet('{out}')").fetchall()]
     hit, miss = dict(zip(cols, rows[0])), dict(zip(cols, rows[1]))
