@@ -20,6 +20,17 @@ sources:
     commercial_use: "yes"
     url: https://ftp.ensembl.org/pub/current_gff3/homo_sapiens/
     reviewed: 2026-12-31
+  openspliceai:
+    layer: prediction
+    licence: GPL-3.0 (code and the MANE-trained weights in the same repository)
+    commercial_use: "yes"
+    note: >-
+      GPL allows commercial use. The scorer runs as a separate tool
+      (tools/splice_openspliceai.py) and is never imported by varanno, so
+      varanno keeps its own licence. Shipping the scorer itself to customers
+      would bring GPL source-sharing duties: confirm with counsel before that.
+    url: https://github.com/Kuanhao-Chao/OpenSpliceAI
+    reviewed: 2026-12-31
   clingen:
     layer: classifications
     licence: CC0

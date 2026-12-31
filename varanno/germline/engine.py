@@ -112,6 +112,53 @@ def predictor_evidence(row: Mapping, rules: dict) -> list[Evidence]:
     return []
 
 
+def splice_score(row: Mapping, rules: dict) -> tuple[Optional[float], Optional[str]]:
+    for col in (rules.get("splice") or {}).get("columns", []):
+        v = row.get(col)
+        if v is not None:
+            return float(v), col.rsplit("_ds_max", 1)[0]
+    return None, None
+
+
+def splice_evidence(row: Mapping, rules: dict, missense_ev: list[Evidence]) -> list[Evidence]:
+    """PP3, BP4 and BP7 from a splicing predictor, merged with the missense
+    predictor's evidence so that PP3 and BP4 are each counted once."""
+    cfg = rules.get("splice")
+    if not cfg or row.get("csq_lof_type"):
+        return missense_ev
+    score, name = splice_score(row, rules)
+    if score is None:
+        return missense_ev
+    csq = row.get("csq_consequence")
+    high, low = score >= cfg["pathogenic_min"], score <= cfg["benign_max"]
+    if csq == "missense":
+        if not (cfg.get("missense_uses_splice") and high):
+            return missense_ev
+        kept = [e for e in missense_ev if e.code != "BP4"]
+        if not any(e.code == "PP3" for e in kept):
+            kept.append(Evidence("PP3", 1, name, f"{name} splice change {score:.2f} >= {cfg['pathogenic_min']}"))
+        return kept
+    if csq not in cfg["applies_to"]:
+        return missense_ev
+    if high:
+        return missense_ev + [Evidence("PP3", 1, name, f"{name} splice change {score:.2f} >= {cfg['pathogenic_min']}")]
+    if not low:
+        return missense_ev
+    if row.get("csq_other_coding"):
+        # silent or intronic on the reported transcript, coding on another:
+        # no benign evidence from the absence of a splice effect
+        return missense_ev
+    ev = missense_ev + [Evidence("BP4", -1, name, f"{name} splice change {score:.2f} <= {cfg['benign_max']}")]
+    b = cfg.get("bp7") or {}
+    off = row.get("csq_intron_offset")
+    if csq in b.get("consequences", []):
+        if csq == "synonymous":
+            ev.append(Evidence("BP7", -1, "consequence", "synonymous, away from the exon ends, no predicted splice effect"))
+        elif off is not None and (int(off) >= b["intron_donor_min"] or int(off) <= -b["intron_acceptor_min"]):
+            ev.append(Evidence("BP7", -1, "consequence", f"intronic at {int(off):+d}, no predicted splice effect"))
+    return ev
+
+
 _LEVELS = ["supporting", "moderate", "strong", "very_strong"]
 _SUFFIX = {"very_strong": "", "strong": "_Strong", "moderate": "_Moderate", "supporting": "_Supporting"}
 
@@ -204,8 +251,8 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known
     """Classify one annotated variant row.
 
     row keys used: gene (or csq_gene, clinvar_gene), max_af, the csq_* columns
-    from the consequence step, clingen_hi_score, gencc_best_classification
-    and each predictor's column.
+    from the consequence step, clingen_hi_score, gencc_best_classification,
+    each predictor's column and the splice score column.
     """
     gene = row.get("gene") or row.get("csq_gene") or row.get("clinvar_gene")
     max_af = row.get("max_af")
@@ -215,7 +262,8 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known
         if max_af is None:
             max_af = row.get("gnomad_af")
     ev = (lof_evidence(row, rules) + known_missense_evidence(row, rules, known)
-          + frequency_evidence(max_af, gene, rules, have_frequency_data) + predictor_evidence(row, rules))
+          + frequency_evidence(max_af, gene, rules, have_frequency_data)
+          + splice_evidence(row, rules, predictor_evidence(row, rules)))
     version = str(rules.get("version", ""))
     for e in ev:
         if e.standalone:

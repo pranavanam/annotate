@@ -16,7 +16,7 @@ change them without touching code.
 | Bundles | Each source is ingested into a versioned Parquet bundle with a manifest (release, checksum, licence). Every run records the exact versions used. | `bundles/<source>/<version>/` |
 | Consequences | Gene, consequence, protein change, exon, and for truncating variants whether decay (NMD) is predicted and how much protein is lost. MANE Select transcripts, own caller, no VEP needed. | `varanno/consequence.py` |
 | Annotation | DuckDB join of a VCF against variant-level sources (ClinVar, gnomAD, AlphaMissense) and gene-level sources (ClinGen dosage, GenCC, gene roles). | `varanno/annotate.py` |
-| Germline class | ACMG/AMP points (Tavtigian 2020): BA1, BS1 (gene overrides), PM2, PP3/BP4 (AlphaMissense at ClinGen-calibrated thresholds), PVS1 (Abou Tayoun 2018 decision tree), PS1, PM5. | `varanno/germline/` |
+| Germline class | ACMG/AMP points (Tavtigian 2020): BA1, BS1 (gene overrides), PM2, PP3/BP4 (AlphaMissense at ClinGen-calibrated thresholds; splice predictor), BP7, PVS1 (Abou Tayoun 2018 decision tree), PS1, PM5. | `varanno/germline/` |
 | Somatic class | Oncogenicity points (ClinGen/CGC/VICC, Horak 2022) and AMP/ASCO/CAP tier from matched CIViC evidence, with the tumour type taken into account. | `varanno/somatic/` |
 | Benchmarks | Hold-out test across two ClinVar releases; somatic test against ClinVar's somatic fields. | `benchmarks/` |
 
@@ -39,6 +39,9 @@ $V ingest clingen     downloads/ClinGen_gene_curation_list_GRCh38.tsv
 $V ingest gencc       downloads/gencc.tsv --version 2026-12-31
 $V ingest alphamissense downloads/AlphaMissense_hg38.tsv.gz
 curl -s <gnomAD chrN sites VCF> | $V ingest gnomad - --version v4.1-exomes --part chrN   # one per chromosome
+.venv-splice/bin/python tools/splice_openspliceai.py --variants variants.parquet --models models/ --flank 400 \
+       --genome GRCh38.fa --genemodels bundles/genemodels/ensembl-116/data.parquet --out splice_scores.parquet
+$V ingest splice      splice_scores.parquet --version openspliceai-mane-400nt   # scorer runs in its own environment, see the file header
 $V ingest civic       downloads/civic_evidence.jsonl,downloads/civic_assertions.jsonl --version 2026-12-31
 $V build-knowledge --version 2026-12-31      # gene roles, known oncogenic and pathogenic protein changes
 
@@ -59,7 +62,7 @@ Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work var
 
 ## Measured on 31 December 2026
 
-All numbers are from real data on one 4-core machine. 127 tests pass.
+All numbers are from real data on one 4-core machine. 137 tests pass.
 
 **Data loaded**
 
@@ -83,18 +86,44 @@ variant, and PS1/PM5 only see the December 2025 release.
 | | One star or more | Two stars or more |
 |---|---|---|
 | Variants scored | 208,329 | 9,986 |
-| Pathogenic variants called pathogenic or likely pathogenic | 69.4% (37,397 of 53,868) | 46.6% (1,590 of 3,412) |
+| Pathogenic variants called pathogenic or likely pathogenic | 69.4% (37,402 of 53,868) | 46.6% (1,591 of 3,412) |
 | Of our pathogenic calls, share that ClinVar agrees with | 99.65% | 99.62% |
-| Benign variants called benign or likely benign | 4.8% (7,437 of 154,461) | 4.9% (325 of 6,574) |
-| Of our benign calls, share that ClinVar agrees with | 98.99% | 96.44% |
-| Opposite calls (pathogenic called benign or the reverse) | 0.10% (208) | 0.18% (18) |
+| Benign variants called benign or likely benign | 68.8% (106,267 of 154,461) | 63.5% (4,176 of 6,574) |
+| Of our benign calls, share that ClinVar agrees with | 99.85% | 99.48% |
+| Pathogenic called benign | 162 | 22 |
+| Benign called pathogenic | 132 | 6 |
+| Opposite calls, share of all | 0.14% | 0.28% |
 
-What this says: when the engine commits to a call it is almost always right,
-but it leaves too much uncertain. The causes are specific:
+Before the splice predictor the benign row was 4.8% and 4.9%, with 76 and 12
+pathogenic variants called benign (`benchmarks/results/holdout_1star.txt`).
 
-- Benign side: 79,001 of 79,320 new benign synonymous variants and 41,622 of
-  42,347 intronic ones stay uncertain. Calling them benign needs a splice
-  predictor (BP4 and BP7), and none is loaded. This is the largest single gap.
+**Splice predictor.** OpenSpliceAI (GPL-3.0, retrained on MANE; five-model
+ensemble with 400 bases of context) scored 162,025 hold-out variants in 47
+minutes on 4 CPU cores. The rules follow the ClinGen splicing recommendations
+(Walker 2023): a change of 0.1 or less gives BP4, plus BP7 for synonymous
+variants and intronic ones at +7/-21 or deeper; 0.2 or more gives PP3.
+
+- New benign variants now called: synonymous 75,936 of 79,320, intronic
+  21,725 of 42,347. Most of the rest are intronic within 20 bases of an
+  acceptor, where the guideline allows BP4 but not BP7.
+- Known splice-site variants: 95% of 408 canonical ones score 0.2 or more, and
+  87% of 526 pathogenic splice-region variants do.
+- The cost: 90 of 342 pathogenic intronic and 18 of 37 pathogenic synonymous
+  variants are called likely benign, nearly all as BP4 + BP7 against PM2.
+  These are deep intronic and silent disease variants the predictor does not
+  see. A guard already removes the largest avoidable group: a variant that is
+  intronic on MANE Select but inside the coding sequence of another transcript
+  gets no benign splice evidence (wrong benign calls 238 to 162).
+- The 10,000-base model, run on a sample of 2,108, behaves almost the same
+  (correlation 0.91; benign scored low 97% against 94%; it misses the same
+  half of pathogenic deep intronic variants) and is about 100 times slower on
+  CPU. The short model is the default; the long one needs a GPU to be practical.
+- Open points for the geneticist: the 0.1 and 0.2 cut-offs were calibrated for
+  SpliceAI, not OpenSpliceAI; and whether BP4 + BP7 should outweigh PM2 for a
+  variant absent from gnomAD in a gene with known deep intronic disease variants.
+
+What is still left uncertain:
+
 - Missense: 6,817 of 8,126 pathogenic missense variants stay uncertain. PM1
   (hotspots and domains), functional data and case-level evidence are not built.
 - Loss of function: 36,162 of 43,785 are called. The rest are mostly in genes
@@ -127,9 +156,13 @@ because the copy that could be downloaded is the non-commercial one.
 
 ## Known limits
 
-- No splice predictor. SpliceAI is not free for commercial use; open
-  candidates (OpenSpliceAI, Pangolin) still need their licences confirmed and
-  their accuracy measured.
+- Splice scores are computed per variant by a separate GPL-3.0 tool and must
+  be pre-computed for each sample's variants (about 55 variants a second on 4
+  cores). GPL allows commercial use; shipping the scorer itself to customers
+  brings source-sharing duties, so confirm with counsel before that. Pangolin
+  (also GPL-3.0) has not been measured. No genome-wide score table exists yet.
+- Only MANE Select is annotated. Other transcripts are used only to withhold
+  benign splice evidence where they are coding.
 - The commercially licensed AlphaMissense copy (Zenodo, CC BY 4.0) has not
   been loaded, so the commercial profile currently runs without a missense
   predictor.

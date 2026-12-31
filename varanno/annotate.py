@@ -40,7 +40,7 @@ def add_consequences(variants: pa.Table, models_path: str) -> pa.Table:
             d = cache[k] = gm.annotate(c, p, r, a).to_dict()
         for f in fields:
             cols[f].append(d[f])
-    types = {"cds_pos": pa.int32(), "protein_pos": pa.int32(), "protein_len": pa.int32(), "frac_lost": pa.float32()}
+    types = {"cds_pos": pa.int32(), "protein_pos": pa.int32(), "protein_len": pa.int32(), "intron_offset": pa.int32(), "exon_edge": pa.int32(), "other_coding": pa.bool_(), "frac_lost": pa.float32()}
     for f in fields:
         name = "csq_consequence" if f == "consequence" else f"csq_{f}"
         variants = variants.append_column(name, pa.array(cols[f], type=types.get(f, pa.string())))

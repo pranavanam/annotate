@@ -47,6 +47,9 @@ class Consequence:
     nmd: Optional[str] = None           # predicted | escape
     frac_lost: Optional[float] = None   # fraction of the protein removed or altered
     exon: Optional[str] = None          # "3/11", coding and non-coding exons counted
+    intron_offset: Optional[int] = None  # intronic: +n bases after the donor exon, -n before the acceptor exon
+    exon_edge: Optional[int] = None      # exonic: +n = n-th base from the donor end, -n = n-th from the acceptor end
+    other_coding: Optional[bool] = None  # not coding here, but inside the coding sequence of another transcript
     note: Optional[str] = None
 
     def to_dict(self) -> dict:
@@ -93,6 +96,39 @@ class Transcript:
     def tx_exons(self) -> list[tuple[int, int]]:
         return self.exons if self.strand == "+" else self.exons[::-1]
 
+    def splice_position(self, lo: int, hi: int) -> tuple[Optional[int], Optional[int]]:
+        """(intron_offset, exon_edge) of the bases lo..hi against the nearest exon junction.
+
+        Written as in HGVS: an intronic base is +n after the exon before it
+        (donor side) or -n before the exon after it (acceptor side). For an
+        exonic change, exon_edge is +n when its nearest base is the n-th from
+        the donor end of the exon and -n when it is the n-th from the acceptor
+        end. The outer ends of the first and last exon are not junctions.
+        """
+        last = len(self.exons) - 1
+        exonic, intronic = [], []
+        for i, (s, e) in enumerate(self.exons):
+            left_donor, right_donor = self.strand == "-", self.strand == "+"
+            if lo <= e and hi >= s:
+                if i > 0:
+                    exonic.append((max(lo, s) - s + 1, left_donor))
+                if i < last:
+                    exonic.append((e - min(hi, e) + 1, right_donor))
+            else:
+                if i > 0 and hi < s:
+                    intronic.append((s - hi, left_donor))
+                if i < last and lo > e:
+                    intronic.append((lo - e, right_donor))
+        if any(lo <= e and hi >= s for s, e in self.exons):
+            if not exonic:
+                return None, None
+            d, donor = min(exonic)
+            return None, d if donor else -d
+        if not intronic:
+            return None, None
+        d, donor = min(intronic)
+        return (d if donor else -d), None
+
     def exon_number(self, pos: int) -> Optional[int]:
         for n, (s, e) in enumerate(self.tx_exons(), 1):
             if s <= pos <= e:
@@ -132,7 +168,15 @@ class Transcript:
 class GeneModels:
     """Transcripts indexed by chromosome for overlap queries."""
 
-    def __init__(self, rows: list[dict]):
+    def __init__(self, rows: list[dict], other_cds: Optional[list[dict]] = None):
+        # merged coding regions of the transcripts that are not loaded, per chromosome
+        self._other: Optional[dict[str, tuple[list[int], list[int]]]] = None
+        if other_cds is not None:
+            self._other = {}
+            for r in sorted(other_cds, key=lambda r: (r["chrom"], r["start"])):
+                st, en = self._other.setdefault(r["chrom"], ([], []))
+                st.append(r["start"])
+                en.append(r["end"])
         self.by_chrom: dict[str, list[Transcript]] = {}
         for r in rows:
             self.by_chrom.setdefault(r["chrom"], []).append(Transcript(r))
@@ -144,7 +188,16 @@ class GeneModels:
 
     @classmethod
     def load(cls, parquet_path: str | Path) -> "GeneModels":
-        return cls(pq.read_table(parquet_path).to_pylist())
+        other = Path(parquet_path).with_name("other_cds.parquet")
+        return cls(pq.read_table(parquet_path).to_pylist(), pq.read_table(other).to_pylist() if other.exists() else None)
+
+    def in_other_coding(self, chrom: str, lo: int, hi: int) -> Optional[bool]:
+        """True if lo..hi touches coding sequence of a transcript that is not loaded; None if unknown."""
+        if self._other is None:
+            return None
+        st, en = self._other.get(chrom, ([], []))
+        i = bisect_right(st, hi) - 1
+        return i >= 0 and en[i] >= lo
 
     def overlapping(self, chrom: str, start: int, end: int) -> list[Transcript]:
         ts = self.by_chrom.get(chrom)
@@ -175,8 +228,13 @@ class GeneModels:
                     if SEVERITY[c2.consequence] < SEVERITY[c.consequence]:
                         c = c2
                         c.note = (c.note + "; " if c.note else "") + "indel in a repeat, read at its mildest equivalent position"
+            c.intron_offset, c.exon_edge = t.splice_position(pos - (0 if ref else 1), end)
             if SEVERITY.get(c.consequence, 0) > SEVERITY.get(best.consequence, -1):
                 best = c
+        # asked only where this transcript is not coding; a shared coding exon
+        # read in another frame by another transcript is not looked for
+        if best.consequence in ("intergenic", "other", "intron", "utr") or (best.consequence == "splice_region" and best.intron_offset is not None):
+            best.other_coding = self.in_other_coding(chrom, pos - (0 if ref else 1), end)
         return best
 
 

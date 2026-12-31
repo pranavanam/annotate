@@ -87,10 +87,33 @@ def read_genome(path):
         yield norm_chrom(name), "".join(parts)
 
 
+# Coding sequence of every other protein-coding transcript, as merged regions
+# widened by the two splice-site bases. A variant that is intronic on the kept
+# transcript but inside one of these may change a protein all the same.
+OTHER_FILE, OTHER_PAD = "other_cds.parquet", 2
+OTHER_SCHEMA = pa.schema([("chrom", pa.string()), ("start", pa.int32()), ("end", pa.int32())])
+
+
+def merge_regions(by_chrom: dict[str, list[tuple[int, int]]], pad: int = 0) -> list[dict]:
+    out: list[dict] = []
+    for chrom in sorted(by_chrom):
+        cur = None
+        for s, e in sorted(by_chrom[chrom]):
+            s, e = max(1, s - pad), e + pad
+            if cur is not None and s <= cur["end"] + 1:
+                cur["end"] = max(cur["end"], e)
+            else:
+                cur = {"chrom": chrom, "start": s, "end": e}
+                out.append(cur)
+    return out
+
+
 def ingest(gff3_path, bundle_root, cds_fasta, version: str | None = None, plus_clinical: bool = False,
            genome_fasta=None) -> dict:
     genes: dict[str, str] = {}          # gene id -> symbol
     tx: dict[str, dict] = {}
+    other_ids: set[str] = set()         # coding transcripts that are not kept
+    other_cds: dict[str, list[tuple[int, int]]] = {}
     with _open(gff3_path) as fh:
         for line in fh:
             if line.startswith("#"):
@@ -113,11 +136,15 @@ def ingest(gff3_path, bundle_root, cds_fasta, version: str | None = None, plus_c
                         "exons": [], "cds": [],
                         "tag": "MANE_Select" if "MANE_Select" in tags else "MANE_Plus_Clinical",
                     }
+                else:
+                    other_ids.add(a["transcript_id"])
             elif kind in ("exon", "CDS"):
                 m = re.search(r"Parent=transcript:([^;\n]+)", f[8])
                 t = tx.get(m.group(1)) if m else None
                 if t is not None:
                     t["exons" if kind == "exon" else "cds"].append((int(f[3]), int(f[4])))
+                elif kind == "CDS" and m and m.group(1) in other_ids:
+                    other_cds.setdefault(norm_chrom(f[0]), []).append((int(f[3]), int(f[4])))
     seqs = read_cds_fasta(cds_fasta, set(tx))
     rows, dropped = [], 0
     for t in tx.values():
@@ -150,7 +177,10 @@ def ingest(gff3_path, bundle_root, cds_fasta, version: str | None = None, plus_c
     folder = Path(bundle_root) / "genemodels" / version
     folder.mkdir(parents=True, exist_ok=True)
     pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), folder / "data.parquet", compression="zstd")
+    regions = merge_regions(other_cds, OTHER_PAD)
+    pq.write_table(pa.Table.from_pylist(regions, schema=OTHER_SCHEMA), folder / OTHER_FILE, compression="zstd")
     return write_manifest(folder, load_registry()["ensembl"], version, gff3_path, len(rows),
                           {"key": "transcript", "dropped_sequence_mismatch": dropped,
                            "cds_fasta": Path(cds_fasta).name,
-                           "genome_fasta": Path(genome_fasta).name if genome_fasta else None, "flank": FLANK, "transcript_set": "MANE Select" + (" + Plus Clinical" if plus_clinical else "")})
+                           "genome_fasta": Path(genome_fasta).name if genome_fasta else None, "flank": FLANK,
+                           "other_coding_regions": len(regions), "transcript_set": "MANE Select" + (" + Plus Clinical" if plus_clinical else "")})
