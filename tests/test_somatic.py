@@ -172,6 +172,7 @@ def test_recurrence_ingest_and_licence_gate(tmp_path):
 
 def test_gene_roles_by_the_twenty_twenty_rule(tmp_path):
     import pyarrow.parquet as pq
+    from varanno.somatic.run import load_knowledge
     from varanno.ingest import recurrence
     genes = [
         {"gene": "TSG1", "changes": [["R10*", "Nonsense_Mutation", 10, 30], ["A5T", "Missense_Mutation", 5, 40]]},
@@ -187,3 +188,42 @@ def test_gene_roles_by_the_twenty_twenty_rule(tmp_path):
     # the engine accepts a cohort-derived role when it was annotated
     row = {"csq_gene": "TSG1", "csq_lof_type": "nonsense", "csq_nmd": "predicted", "cohort_roles_tsg": True}
     assert [e.code for e in oncogenicity(row, KB, R, G).evidence] == ["OVS1"]
+
+
+def test_open_cohort_counts_from_calls_reach_the_commercial_profile(tmp_path):
+    """Per-tumour calls -> counts on our own transcript -> hotspot data the commercial profile may use."""
+    from tests.test_consequence import build, gpos
+    from varanno.consequence import revcomp
+    from varanno.ingest import recurrence
+    gm, g, row = build("+")
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from varanno.somatic.run import load_knowledge
+    models = tmp_path / "gm.parquet"
+    from varanno.ingest.genemodels import SCHEMA
+    pq.write_table(pa.Table.from_pylist([{k: row.get(k) for k in SCHEMA.names}], schema=SCHEMA), models)
+    p = gpos(row, 30)                         # first base of codon 11
+    alt = "A" if g[p - 1] != "A" else "C"
+    want = gm.annotate("1", p, g[p - 1], alt)
+    calls = tmp_path / "calls.tsv"
+    # the same change in three tumours, one of them reported twice; a deletion written the GDC way
+    lines = [f"chr1\t{p}\t{g[p - 1]}\t{alt}\tcase{i}" for i in (1, 2, 3, 3)] + [f"chr1\t{p}\t{g[p - 1]}\t-\tcase9"]
+    calls.write_text("\n".join(lines) + "\n")
+    out = tmp_path / "counts.jsonl"
+    s = recurrence.from_occurrences(calls, models, out)
+    assert s["genes"] == 1 and s["cases_with_a_mutation"] == 4
+    import json
+    changes = {c[0]: c for c in json.loads(out.read_text())["changes"]}
+    assert changes[want.aa_change][1:] == ["Missense_Mutation", 11, 3]
+    assert any(c[1] == "Frame_Shift_Del" for c in changes.values())
+    m = recurrence.ingest(out, tmp_path / "b", "tcga", "t", 4)
+    assert m["commercial_use"] == "yes"
+    assert load_knowledge(tmp_path / "b", "commercial").recurrence == {"GENE1": {11: {want.aa_change: 3}}}
+    # a second cohort is added to the first where the profile allows it
+    f = tmp_path / "m.jsonl"
+    f.write_text(json.dumps({"gene": "GENE1", "changes": [[want.aa_change, "Missense_Mutation", 11, 5]]}) + "\n")
+    recurrence.ingest(f, tmp_path / "b", "msk_met", "2021", 10)
+    assert load_knowledge(tmp_path / "b", "research").recurrence["GENE1"][11][want.aa_change] == 8
+    assert load_knowledge(tmp_path / "b", "commercial").recurrence["GENE1"][11][want.aa_change] == 3
+    r = recurrence.derive_roles(out, tmp_path / "b", "t", source="tcga_roles", min_truncating=1)
+    assert r["commercial_use"] == "yes"

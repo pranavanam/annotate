@@ -29,7 +29,12 @@ con = duckdb.connect()
 allowed = {b["source"] for b in find_bundles(root) if profile == "research" or b.get("commercial_use") == "yes"}
 p = {k: v for k, v in p.items() if k in allowed}
 roles = {g: (t, o) for g, t, o in con.execute(f"SELECT gene,tsg,oncogene FROM read_parquet('{p['generoles']}')").fetchall()}
-roles2 = {g: (t, o) for g, t, o in con.execute(f"SELECT gene,tsg,oncogene FROM read_parquet('{p['cohort_roles']}')").fetchall()} if "cohort_roles" in p else {}
+roles2 = {}
+for src in ("cohort_roles", "tcga_roles"):
+    if src in p:
+        for g, t, o in con.execute(f"SELECT gene,tsg,oncogene FROM read_parquet('{p[src]}')").fetchall():
+            a, b = roles2.get(g, (False, False))
+            roles2[g] = (a or t, b or o)
 extra, joins, have_freq = "", "", "gnomad" in p
 if "alphamissense" in p:
     extra += ", am.am_pathogenicity"; joins += f" LEFT JOIN read_parquet('{p['alphamissense']}') am USING (chrom,pos,ref,alt)"

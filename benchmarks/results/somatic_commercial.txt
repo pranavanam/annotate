@@ -1,12 +1,12 @@
-profile: commercial | hotspot data: False | frequency data: True | predictor: False
+profile: commercial | hotspot data: True | frequency data: True | predictor: False
 oncogenicity (ClinVar, ours):
    ('benign', 'benign') 8
    ('benign', 'uncertain') 4
-   ('oncogenic', 'oncogenic') 627
-   ('oncogenic', 'uncertain') 1146
+   ('oncogenic', 'oncogenic') 854
+   ('oncogenic', 'uncertain') 919
    ('uncertain', 'benign') 3
-   ('uncertain', 'oncogenic') 8
-   ('uncertain', 'uncertain') 606
+   ('uncertain', 'oncogenic') 16
+   ('uncertain', 'uncertain') 598
 tier (ClinVar, ours):
    ('I', 'I') 460
    ('I', 'II') 82

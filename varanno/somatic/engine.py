@@ -49,7 +49,8 @@ class Knowledge:
     @classmethod
     def load(cls, civic_parquet=None, oncogenic_parquet=None, recurrence_parquet=None) -> "Knowledge":
         rd = lambda p: pq.read_table(p).to_pylist() if p else []
-        return cls(rd(civic_parquet), rd(oncogenic_parquet), rd(recurrence_parquet))
+        rec = recurrence_parquet if isinstance(recurrence_parquet, (list, tuple)) else [recurrence_parquet]
+        return cls(rd(civic_parquet), rd(oncogenic_parquet), [r for p in rec for r in rd(p)])
 
 
 @dataclass
@@ -66,13 +67,16 @@ def _af(row: Mapping) -> Optional[float]:
     return None
 
 
+ROLE_SOURCES = ("generoles", "tcga_roles", "cohort_roles")   # gene-role bundles, as annotated column prefixes
+
+
 def oncogenicity(row: Mapping, kb: Knowledge, rules: dict, germline_rules: dict, have_frequency_data: bool = False) -> OncResult:
     cfg = rules["oncogenicity"]
     ev: list[Evidence] = []
     gene, csq = row.get("csq_gene"), row.get("csq_consequence")
     # curated-source roles, plus cohort-derived roles when the licence profile let them be annotated
-    tsg = bool(row.get("generoles_tsg")) or bool(row.get("cohort_roles_tsg"))
-    onco = bool(row.get("generoles_oncogene")) or bool(row.get("cohort_roles_oncogene"))
+    tsg = any(row.get(f"{s}_tsg") for s in ROLE_SOURCES)
+    onco = any(row.get(f"{s}_oncogene") for s in ROLE_SOURCES)
 
     if have_frequency_data:
         f, af = cfg["frequency"], _af(row)

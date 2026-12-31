@@ -109,6 +109,18 @@ sources:
     commercial_use: "yes"
     url: https://github.com/pranavanam/annotate
     reviewed: 2026-12-31
+  tcga:
+    layer: somatic-recurrence
+    licence: NIH open access (unrestricted-access tier of the Genomic Data Commons); cite TCGA and GDC, no re-identification
+    commercial_use: "yes"
+    url: https://gdc.cancer.gov/access-data/data-access-policies
+    reviewed: 2026-12-31
+  tcga_roles:
+    layer: derived-gene-roles
+    licence: derived by varanno from TCGA open-access counts (same terms as tcga)
+    commercial_use: "yes"
+    url: https://gdc.cancer.gov/access-data/data-access-policies
+    reviewed: 2026-12-31
   msk_met:
     layer: somatic-recurrence
     licence: ODbL-1.0 via cBioPortal (share-alike for derived databases); study terms to be read in full
