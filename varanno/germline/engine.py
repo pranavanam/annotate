@@ -144,6 +144,10 @@ def splice_evidence(row: Mapping, rules: dict, missense_ev: list[Evidence]) -> l
         return missense_ev + [Evidence("PP3", 1, name, f"{name} splice change {score:.2f} >= {cfg['pathogenic_min']}")]
     if not low:
         return missense_ev
+    if row.get("csq_other_coding"):
+        # silent or intronic on the reported transcript, coding on another:
+        # no benign evidence from the absence of a splice effect
+        return missense_ev
     ev = missense_ev + [Evidence("BP4", -1, name, f"{name} splice change {score:.2f} <= {cfg['benign_max']}")]
     b = cfg.get("bp7") or {}
     off = row.get("csq_intron_offset")

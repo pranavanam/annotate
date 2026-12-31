@@ -49,6 +49,7 @@ class Consequence:
     exon: Optional[str] = None          # "3/11", coding and non-coding exons counted
     intron_offset: Optional[int] = None  # intronic: +n bases after the donor exon, -n before the acceptor exon
     exon_edge: Optional[int] = None      # exonic: +n = n-th base from the donor end, -n = n-th from the acceptor end
+    other_coding: Optional[bool] = None  # not coding here, but inside the coding sequence of another transcript
     note: Optional[str] = None
 
     def to_dict(self) -> dict:
@@ -167,7 +168,15 @@ class Transcript:
 class GeneModels:
     """Transcripts indexed by chromosome for overlap queries."""
 
-    def __init__(self, rows: list[dict]):
+    def __init__(self, rows: list[dict], other_cds: Optional[list[dict]] = None):
+        # merged coding regions of the transcripts that are not loaded, per chromosome
+        self._other: Optional[dict[str, tuple[list[int], list[int]]]] = None
+        if other_cds is not None:
+            self._other = {}
+            for r in sorted(other_cds, key=lambda r: (r["chrom"], r["start"])):
+                st, en = self._other.setdefault(r["chrom"], ([], []))
+                st.append(r["start"])
+                en.append(r["end"])
         self.by_chrom: dict[str, list[Transcript]] = {}
         for r in rows:
             self.by_chrom.setdefault(r["chrom"], []).append(Transcript(r))
@@ -179,7 +188,16 @@ class GeneModels:
 
     @classmethod
     def load(cls, parquet_path: str | Path) -> "GeneModels":
-        return cls(pq.read_table(parquet_path).to_pylist())
+        other = Path(parquet_path).with_name("other_cds.parquet")
+        return cls(pq.read_table(parquet_path).to_pylist(), pq.read_table(other).to_pylist() if other.exists() else None)
+
+    def in_other_coding(self, chrom: str, lo: int, hi: int) -> Optional[bool]:
+        """True if lo..hi touches coding sequence of a transcript that is not loaded; None if unknown."""
+        if self._other is None:
+            return None
+        st, en = self._other.get(chrom, ([], []))
+        i = bisect_right(st, hi) - 1
+        return i >= 0 and en[i] >= lo
 
     def overlapping(self, chrom: str, start: int, end: int) -> list[Transcript]:
         ts = self.by_chrom.get(chrom)
@@ -213,6 +231,10 @@ class GeneModels:
             c.intron_offset, c.exon_edge = t.splice_position(pos - (0 if ref else 1), end)
             if SEVERITY.get(c.consequence, 0) > SEVERITY.get(best.consequence, -1):
                 best = c
+        # asked only where this transcript is not coding; a shared coding exon
+        # read in another frame by another transcript is not looked for
+        if best.consequence in ("intergenic", "other", "intron", "utr") or (best.consequence == "splice_region" and best.intron_offset is not None):
+            best.other_coding = self.in_other_coding(chrom, pos - (0 if ref else 1), end)
         return best
 
 

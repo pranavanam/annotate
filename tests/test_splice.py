@@ -96,3 +96,22 @@ def test_ingest_keeps_one_row_per_variant(tmp_path):
     assert m["rows"] == 1 and m["commercial_use"] == "yes" and "GPL" in m["licence"]
     out = pq.read_table(tmp_path / "bundles" / "openspliceai" / "test-model" / "data.parquet").to_pylist()
     assert out[0]["ref"] == "A" and abs(out[0]["ds_max"] - 0.3) < 1e-6 and abs(out[0]["ds_ag"] - 0.2) < 1e-6
+
+
+def test_coding_in_another_transcript_blocks_benign_splice_evidence():
+    from varanno.consequence import GeneModels
+    from varanno.ingest.genemodels import merge_regions
+    assert merge_regions({"1": [(10, 20), (19, 30), (40, 50)], "2": [(5, 6)]}, pad=2) == [
+        {"chrom": "1", "start": 8, "end": 32}, {"chrom": "1", "start": 38, "end": 52}, {"chrom": "2", "start": 3, "end": 8}]
+    gm, g, row = build("+")
+    mid = row["exon_ends"][0] + 50
+    alt = _other(g[mid - 1])
+    assert gm.annotate("1", mid, g[mid - 1], alt).other_coding is None          # regions not loaded: unknown
+    gm2 = GeneModels([row], other_cds=[{"chrom": "1", "start": mid - 5, "end": mid + 5}])
+    c = gm2.annotate("1", mid, g[mid - 1], alt)
+    assert c.consequence == "intron" and c.other_coding is True
+    assert gm2.annotate("1", mid + 20, g[mid + 19], _other(g[mid + 19])).other_coding is False
+    quiet = {"csq_consequence": "intron", "csq_intron_offset": 50, COL: 0.0}
+    assert ev(quiet | {"csq_other_coding": True}) == []
+    assert ev(quiet | {"csq_other_coding": False}) == [("BP4", -1), ("BP7", -1)]
+    assert ev({"csq_consequence": "intron", "csq_other_coding": True, COL: 0.5}) == [("PP3", 1)]

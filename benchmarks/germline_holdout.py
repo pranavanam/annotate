@@ -49,7 +49,7 @@ import os
 os.makedirs(f"{kdir}/genemodels"); os.symlink(os.path.dirname(p["ensembl"]), f"{kdir}/genemodels/v")
 build_pathogenic_aa(kdir, "old", gm=gm, clinvar_parquet=old)
 known = KnownMissense.load(f"{kdir}/pathogenic_aa/old/data.parquet")
-tab, by_csq, codes = Counter(), Counter(), Counter()
+tab, by_csq, codes, wrong_benign = Counter(), Counter(), Counter(), Counter()
 for r in rows:
     d = dict(zip(cols, r))
     if len(d["ref"]) > 300 or len(d["alt"]) > 300:
@@ -66,6 +66,8 @@ for r in rows:
     by_csq[(kind, d["new_class"], call)] += 1
     for e in res.evidence:
         codes[(d["new_class"], e.code)] += 1
+    if d["new_class"] == "P" and call == "B":
+        wrong_benign[(kind, "+".join(sorted(e.code for e in res.evidence)))] += 1
 g = lambda a, b: tab.get((a, b), 0)
 P, B = sum(g("P", x) for x in ("P", "B", "VUS")), sum(g("B", x) for x in ("P", "B", "VUS"))
 out = {
@@ -80,6 +82,9 @@ out = {
 print(json.dumps(out, indent=2))
 print("by consequence (kind, truth, call):")
 for k, v in sorted(by_csq.items()):
+    print("  ", k, v)
+print("pathogenic called benign, by consequence and evidence:")
+for k, v in sorted(wrong_benign.items()):
     print("  ", k, v)
 print("evidence codes by truth class:")
 for k, v in sorted(codes.items()):
