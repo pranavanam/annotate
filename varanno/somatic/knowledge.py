@@ -115,11 +115,16 @@ def build_pathogenic_aa(bundle_root, version: str, gm: GeneModels | None = None,
     p = _paths(bundle_root)
     gm = gm or GeneModels.load(p.get("ensembl") or p["genemodels"])
     src = str(clinvar_parquet or p["clinvar"])
-    rows = []
-    for chrom, pos, ref, alt, sig, stars, vid in duckdb.sql(
-            f"SELECT chrom,pos,ref,alt,clnsig,stars,variation_id FROM read_parquet('{src}') "
-            f"WHERE stars >= {int(min_stars)} AND length(ref) <= 3 AND length(alt) <= 3 AND {CLASS_SQL.format(c='clnsig')} = 'P'").fetchall():
+    rows, benign = [], set()
+    for chrom, pos, ref, alt, sig, stars, vid, cls in duckdb.sql(
+            f"SELECT chrom,pos,ref,alt,clnsig,stars,variation_id,{CLASS_SQL.format(c='clnsig')} FROM read_parquet('{src}') "
+            f"WHERE stars >= {int(min_stars)} AND length(ref) <= 3 AND length(alt) <= 3 AND {CLASS_SQL.format(c='clnsig')} IN ('P','B')").fetchall():
         c = gm.annotate(chrom, pos, ref, alt)
+        if cls == "B":
+            # residues with a benign missense change, for the PM1 hotspot test
+            if c.consequence == "missense" and c.protein_pos:
+                benign.add((c.gene, c.protein_pos))
+            continue
         if c.consequence == "missense" and c.aa_change:
             rows.append({"gene": c.gene, "protein_pos": c.protein_pos, "aa_change": c.aa_change, "chrom": chrom, "pos": pos,
                          "ref": ref, "alt": alt, "record": f"VCV{vid}", "stars": stars,
@@ -130,5 +135,7 @@ def build_pathogenic_aa(bundle_root, version: str, gm: GeneModels | None = None,
         [("gene", pa.string()), ("protein_pos", pa.int32()), ("aa_change", pa.string()), ("chrom", pa.string()), ("pos", pa.int32()),
          ("ref", pa.string()), ("alt", pa.string()), ("record", pa.string()), ("stars", pa.int8()), ("strength", pa.string())])),
         folder / "data.parquet", compression="zstd")
+    pq.write_table(pa.Table.from_pylist([{"gene": g, "protein_pos": n} for g, n in sorted(benign)], schema=pa.schema(
+        [("gene", pa.string()), ("protein_pos", pa.int32())])), folder / "benign_residues.parquet", compression="zstd")
     return write_manifest(folder, load_registry()["pathogenic_aa"], version, src, len(rows),
-                          {"key": "knowledge", "min_stars": min_stars, "clinvar_input": Path(src).parent.name})
+                          {"key": "knowledge", "min_stars": min_stars, "benign_missense_residues": len(benign), "clinvar_input": Path(src).parent.name})

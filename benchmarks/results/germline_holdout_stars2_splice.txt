@@ -17,17 +17,17 @@
   "chromosomes": "all",
   "pathogenic": 3412,
   "benign": 6574,
-  "pathogenic_called_pathogenic": 1591,
-  "pathogenic_left_uncertain": 1799,
-  "pathogenic_called_benign": 22,
-  "benign_called_benign": 4176,
-  "benign_left_uncertain": 2392,
-  "benign_called_pathogenic": 6,
-  "sensitivity": 0.4663,
-  "specificity": 0.6352,
-  "serious_discordance": 0.0028,
-  "precision_of_pathogenic_calls": 0.9962,
-  "precision_of_benign_calls": 0.9948
+  "pathogenic_called_pathogenic": 1766,
+  "pathogenic_left_uncertain": 1627,
+  "pathogenic_called_benign": 19,
+  "benign_called_benign": 4173,
+  "benign_left_uncertain": 2394,
+  "benign_called_pathogenic": 7,
+  "sensitivity": 0.5176,
+  "specificity": 0.6348,
+  "serious_discordance": 0.0026,
+  "precision_of_pathogenic_calls": 0.9961,
+  "precision_of_benign_calls": 0.9955
 }
 by consequence (kind, truth, call):
    ('intron', 'B', 'B') 654
@@ -40,12 +40,12 @@ by consequence (kind, truth, call):
    ('loss of function', 'B', 'VUS') 8
    ('loss of function', 'P', 'P') 1351
    ('loss of function', 'P', 'VUS') 385
-   ('missense', 'B', 'B') 131
-   ('missense', 'B', 'P') 1
-   ('missense', 'B', 'VUS') 820
-   ('missense', 'P', 'B') 8
-   ('missense', 'P', 'P') 239
-   ('missense', 'P', 'VUS') 1204
+   ('missense', 'B', 'B') 128
+   ('missense', 'B', 'P') 2
+   ('missense', 'B', 'VUS') 822
+   ('missense', 'P', 'B') 5
+   ('missense', 'P', 'P') 414
+   ('missense', 'P', 'VUS') 1032
    ('other', 'B', 'B') 9
    ('other', 'B', 'VUS') 118
    ('other', 'P', 'VUS') 86
@@ -65,14 +65,15 @@ pathogenic called benign, by consequence and evidence:
    ('intron', 'BP4+BP7') 3
    ('intron', 'BP4+BP7+PM2_Supporting') 8
    ('missense', 'BA1') 2
-   ('missense', 'BP4+PM2_Supporting') 5
-   ('missense', 'BP4+PM5_Supporting') 1
+   ('missense', 'BP4+PM2_Supporting') 3
    ('splice_region', 'BP4+BP7+PM2_Supporting') 1
    ('synonymous', 'BP4+BP7') 1
 evidence codes by truth class:
    ('B', 'BA1') 213
    ('B', 'BP4') 5427
    ('B', 'BP7') 3855
+   ('B', 'PM1') 9
+   ('B', 'PM1_Supporting') 23
    ('B', 'PM2_Supporting') 3153
    ('B', 'PM5') 6
    ('B', 'PM5_Supporting') 10
@@ -84,6 +85,8 @@ evidence codes by truth class:
    ('P', 'BA1') 3
    ('P', 'BP4') 70
    ('P', 'BP7') 13
+   ('P', 'PM1') 345
+   ('P', 'PM1_Supporting') 292
    ('P', 'PM2_Supporting') 3196
    ('P', 'PM5') 230
    ('P', 'PM5_Supporting') 313

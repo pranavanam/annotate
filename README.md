@@ -16,7 +16,7 @@ change them without touching code.
 | Bundles | Each source is ingested into a versioned Parquet bundle with a manifest (release, checksum, licence). Every run records the exact versions used. | `bundles/<source>/<version>/` |
 | Consequences | Gene, consequence, protein change, exon, and for truncating variants whether decay (NMD) is predicted and how much protein is lost. MANE Select transcripts, own caller, no VEP needed. | `varanno/consequence.py` |
 | Annotation | DuckDB join of a VCF against variant-level sources (ClinVar, gnomAD, AlphaMissense) and gene-level sources (ClinGen dosage, GenCC, gene roles). | `varanno/annotate.py` |
-| Germline class | ACMG/AMP points (Tavtigian 2020): BA1, BS1 (gene overrides), PM2, PP3/BP4 (AlphaMissense at ClinGen-calibrated thresholds; splice predictor), BP7, PVS1 (Abou Tayoun 2018 decision tree), PS1, PM5. | `varanno/germline/` |
+| Germline class | ACMG/AMP points (Tavtigian 2020): BA1, BS1 (gene overrides), PM2, PP3/BP4 (AlphaMissense at ClinGen-calibrated thresholds; splice predictor), BP7, PVS1 (Abou Tayoun 2018 decision tree), PS1, PM5, PM1 (hotspots counted from ClinVar). | `varanno/germline/` |
 | Somatic class | Oncogenicity points (ClinGen/CGC/VICC, Horak 2022) and AMP/ASCO/CAP tier from matched CIViC evidence, with the tumour type taken into account. | `varanno/somatic/` |
 | Benchmarks | Hold-out test across two ClinVar releases; somatic test against ClinVar's somatic fields. | `benchmarks/` |
 
@@ -64,7 +64,7 @@ Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work var
 
 ## Measured on 31 December 2026
 
-All numbers are from real data on one 4-core machine. 138 tests pass.
+All numbers are from real data on one 4-core machine. 140 tests pass.
 
 **Data loaded**
 
@@ -88,13 +88,13 @@ variant, and PS1/PM5 only see the December 2025 release.
 | | One star or more | Two stars or more |
 |---|---|---|
 | Variants scored | 208,329 | 9,986 |
-| Pathogenic variants called pathogenic or likely pathogenic | 69.4% (37,402 of 53,868) | 46.6% (1,591 of 3,412) |
-| Of our pathogenic calls, share that ClinVar agrees with | 99.65% | 99.62% |
-| Benign variants called benign or likely benign | 68.8% (106,267 of 154,461) | 63.5% (4,176 of 6,574) |
-| Of our benign calls, share that ClinVar agrees with | 99.85% | 99.48% |
-| Pathogenic called benign | 162 | 22 |
-| Benign called pathogenic | 132 | 6 |
-| Opposite calls, share of all | 0.14% | 0.28% |
+| Pathogenic variants called pathogenic or likely pathogenic | 71.5% (38,498 of 53,868) | 51.8% (1,766 of 3,412) |
+| Of our pathogenic calls, share that ClinVar agrees with | 99.65% | 99.61% |
+| Benign variants called benign or likely benign | 68.8% (106,233 of 154,461) | 63.5% (4,173 of 6,574) |
+| Of our benign calls, share that ClinVar agrees with | 99.86% | 99.55% |
+| Pathogenic called benign | 153 | 19 |
+| Benign called pathogenic | 137 | 7 |
+| Opposite calls, share of all | 0.14% | 0.26% |
 
 Before the splice predictor the benign row was 4.8% and 4.9%, with 76 and 12
 pathogenic variants called benign (`benchmarks/results/holdout_1star.txt`).
@@ -126,14 +126,21 @@ variants and intronic ones at +7/-21 or deeper; 0.2 or more gives PP3.
 
 What is still left uncertain:
 
-- Missense: 6,817 of 8,126 pathogenic missense variants stay uncertain. PM1
-  (hotspots and domains), functional data and case-level evidence are not built.
+- Missense: 5,749 of 8,126 pathogenic missense variants stay uncertain.
+  PM1 (hotspot) is counted from the older ClinVar release: residues within 8
+  either side carrying a pathogenic missense change, none carrying a benign
+  one. It lifted pathogenic missense calls from 1,239 to 2,335 and wrong ones
+  from 1 to 6. The numbers (window 8, four residues for moderate, two for
+  supporting) were the first ones tried; 40 settings were then compared on the
+  hold-out and the first was kept, as more aggressive ones bought little.
+  Functional data and case-level evidence are not built.
 - Loss of function: 36,162 of 43,785 are called. The rest are mostly in genes
   with no ClinGen or GenCC support for loss of function as the mechanism.
 
 A rule decision the numbers inform: in genes that have a definitive or strong
 GenCC disease link but no ClinGen dosage verdict, the draft applies PVS1 at
-full strength. Lowering it one level instead cuts pathogenic sensitivity from
+full strength. Lowering it one level instead (measured before the splice and
+hotspot rules were added) cuts pathogenic sensitivity from
 69.4% to 21.1% and wrong pathogenic calls from 132 to 6 (precision 99.65% to
 99.95%). This is `lof.presumed_strength_drop` in `germline/rules.yaml` and is
 for the clinical geneticist to decide.

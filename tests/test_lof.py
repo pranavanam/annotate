@@ -90,3 +90,21 @@ def test_ps1_and_pm5_never_use_the_variants_own_record():
     weaker = base | {"pos": 161, "ref": "C", "alt": "T", "csq_aa_change": "A70V", "csq_protein_pos": 70}
     assert [(e.code, e.points) for e in classify(weaker, R, known=k).evidence] == [("PM5_Supporting", 1)]
     assert classify(neighbour, R).evidence == []          # no table loaded, no evidence
+
+
+def test_pm1_hotspot_counts_neighbouring_pathogenic_residues_and_respects_benign_ones():
+    from varanno.germline.engine import KnownMissense, hotspot_evidence
+    k = lambda pos: {"gene": "G", "protein_pos": pos, "aa_change": f"A{pos}V", "chrom": "1", "pos": pos, "ref": "C", "alt": "T",
+                     "record": f"VCV{pos}", "stars": 2, "strength": "pathogenic"}
+    row = {"csq_gene": "G", "csq_consequence": "missense", "csq_protein_pos": 100, "csq_aa_change": "A100V"}
+    code = lambda known, r=row: [(e.code, e.points) for e in hotspot_evidence(r, R, known)]
+    assert code(KnownMissense([k(p) for p in (95, 97, 103, 108)])) == [("PM1", 2)]
+    assert code(KnownMissense([k(p) for p in (95, 103)])) == [("PM1_Supporting", 1)]
+    assert code(KnownMissense([k(95)])) == []
+    # the variant's own residue belongs to PS1/PM5, and residues beyond the window do not count
+    assert code(KnownMissense([k(100), k(100), k(109), k(91), k(95)])) == []
+    # a benign missense change in the window switches the criterion off
+    assert code(KnownMissense([k(p) for p in (95, 97, 103, 108)], [{"gene": "G", "protein_pos": 99}])) == []
+    assert code(KnownMissense([k(p) for p in (95, 97, 103, 108)], [{"gene": "G", "protein_pos": 150}])) == [("PM1", 2)]
+    assert code(KnownMissense([k(p) for p in (95, 97, 103, 108)]), row | {"csq_consequence": "synonymous"}) == []
+    assert code(None) == []

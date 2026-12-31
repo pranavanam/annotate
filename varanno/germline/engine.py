@@ -211,17 +211,42 @@ def lof_evidence(row: Mapping, rules: dict) -> list[Evidence]:
 
 
 class KnownMissense:
-    """ClinVar pathogenic missense changes indexed by gene, for PS1 and PM5."""
+    """ClinVar pathogenic missense changes indexed by gene, for PS1, PM5 and
+    PM1, with the residues that carry a benign missense change."""
 
-    def __init__(self, rows: list[dict]):
+    def __init__(self, rows: list[dict], benign_residues: Optional[list[dict]] = None):
         self.by_gene: dict[str, list[dict]] = {}
         for r in rows:
             self.by_gene.setdefault(r["gene"], []).append(r)
+        self.benign: dict[str, list[int]] = {}
+        for r in benign_residues or []:
+            self.benign.setdefault(r["gene"], []).append(r["protein_pos"])
 
     @classmethod
     def load(cls, parquet_path) -> "KnownMissense":
         import pyarrow.parquet as pq
-        return cls(pq.read_table(parquet_path).to_pylist())
+        b = Path(parquet_path).with_name("benign_residues.parquet")
+        return cls(pq.read_table(parquet_path).to_pylist(), pq.read_table(b).to_pylist() if b.exists() else None)
+
+
+def hotspot_evidence(row: Mapping, rules: dict, known: Optional[KnownMissense]) -> list[Evidence]:
+    """PM1: the residue sits among known pathogenic missense changes with no
+    benign missense change nearby. The variant's own residue is not counted,
+    so PM1 never repeats what PS1 or PM5 already said."""
+    cfg = (rules.get("known_missense") or {}).get("pm1")
+    gene, ppos = row.get("csq_gene"), row.get("csq_protein_pos")
+    if not cfg or known is None or not ppos or row.get("csq_consequence") != "missense":
+        return []
+    w = cfg["window"]
+    near = {k["protein_pos"] for k in known.by_gene.get(gene, []) if 0 < abs(k["protein_pos"] - ppos) <= w}
+    n_benign = sum(1 for b in known.benign.get(gene, []) if abs(b - ppos) <= w)
+    if n_benign > cfg["max_benign"]:
+        return []
+    for level, code in (("moderate", "PM1"), ("supporting", "PM1_Supporting")):
+        if cfg.get(level) and len(near) >= cfg[level]["min_residues"]:
+            return [Evidence(code, cfg[level]["points"], "clinvar",
+                             f"{len(near)} residues with a pathogenic missense change within {w} residues, {n_benign} with a benign one")]
+    return []
 
 
 def known_missense_evidence(row: Mapping, rules: dict, known: Optional[KnownMissense]) -> list[Evidence]:
@@ -261,7 +286,7 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known
         max_af = row.get("gnomad_af_grpmax")
         if max_af is None:
             max_af = row.get("gnomad_af")
-    ev = (lof_evidence(row, rules) + known_missense_evidence(row, rules, known)
+    ev = (lof_evidence(row, rules) + known_missense_evidence(row, rules, known) + hotspot_evidence(row, rules, known)
           + frequency_evidence(max_af, gene, rules, have_frequency_data)
           + splice_evidence(row, rules, predictor_evidence(row, rules)))
     version = str(rules.get("version", ""))

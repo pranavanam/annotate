@@ -179,3 +179,9 @@ def test_deletion_in_a_repeat_next_to_a_splice_site_is_not_loss_of_function():
     # without the reference windows the same call is a splice-site loss
     gm3 = GeneModels([dict(row2, exon_window_seqs=None)])
     assert gm3.annotate("1", e1, g2[e1 - 1:e1 + 4], g2[e1 - 1]).consequence == "splice_donor"
+
+
+def test_identical_alleles_change_nothing():
+    gm, g, row = build("+")
+    p = row["exon_ends"][0] + 1
+    assert gm.annotate("1", p, g[p - 1], g[p - 1]).consequence == "intergenic"

@@ -217,6 +217,8 @@ class GeneModels:
             ref, alt = ref[:-1], alt[:-1]
         end = pos + len(ref) - 1 if ref else pos  # insertion sits between pos-1 and pos
         best = Consequence()
+        if not ref and not alt:
+            return best                           # reference and alternate are the same: nothing changes
         for t in self.overlapping(chrom, pos - (0 if ref else 1), end):
             c = _one(t, pos, ref, alt)
             if (not ref or not alt) and SEVERITY[c.consequence] >= SEVERITY["splice_region"]:
