@@ -15,6 +15,11 @@ classes:            # inclusive point ranges
   likely_benign: {min: -6, max: -1}
   benign: {max: -7}
 
+# A computational prediction on its own never moves a variant out of
+# uncertain. Under the raw points scheme one BP4 (-1) would give likely
+# benign; on chromosome 21 that mislabelled 5 of 737 known pathogenic SNVs.
+predictor_alone_is_uncertain: true
+
 frequency:
   # BA1: stand-alone benign. ACMG default 5% (Ghosh et al. 2018). Applied to
   # the highest frequency across populations, so no ancestry can hide it.

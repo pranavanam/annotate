@@ -66,3 +66,14 @@ def test_broken_interval_table_is_refused(tmp_path):
     p = tmp_path / "r.yaml"; p.write_text(yaml.safe_dump(rules))
     with pytest.raises(ValueError, match="contiguous"):
         load_rules(p)
+
+
+def test_benign_prediction_alone_stays_uncertain_but_counts_with_other_evidence():
+    alone = classify({AM: 0.01}, R)
+    assert (alone.points, alone.classification) == (-3, "uncertain")
+    rules = copy.deepcopy(R)
+    rules["genes"] = {"G": {"frequency": {"bs1_min_af": 0.001}}}
+    both = classify({"gene": "G", "max_af": 0.002, AM: 0.01}, rules, have_frequency_data=True)
+    assert both.classification == "benign"
+    rules["predictor_alone_is_uncertain"] = False
+    assert classify({AM: 0.01}, rules).classification == "likely_benign"

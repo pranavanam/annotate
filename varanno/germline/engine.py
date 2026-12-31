@@ -130,4 +130,7 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False) -> Re
         if e.standalone:
             return Result("benign", e.points, [e], version)
     pts = sum(e.points for e in ev)
-    return Result(class_for(pts, rules), pts, ev, version)
+    cls = class_for(pts, rules)
+    if rules.get("predictor_alone_is_uncertain") and ev and all(e.code in ("PP3", "BP4") for e in ev):
+        cls = "uncertain"
+    return Result(cls, pts, ev, version)
