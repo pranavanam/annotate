@@ -26,6 +26,7 @@ def main(argv=None) -> int:
     c.add_argument("annotated")
     c.add_argument("--out", required=True)
     c.add_argument("--rules", help="rules file; default is the packaged draft")
+    c.add_argument("--bundles", default="bundles", help="for the known pathogenic missense table (PS1, PM5)")
 
     so = sub.add_parser("somatic", help="oncogenicity and AMP tier for an annotated Parquet file")
     so.add_argument("annotated")
@@ -88,7 +89,7 @@ def main(argv=None) -> int:
         print(json.dumps(build(args.bundles, args.version), indent=2))
     elif args.cmd == "classify":
         from .germline.run import classify_file
-        print(json.dumps(classify_file(args.annotated, args.out, args.rules), indent=2))
+        print(json.dumps(classify_file(args.annotated, args.out, args.rules, args.bundles), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile), indent=2))

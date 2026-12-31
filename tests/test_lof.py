@@ -34,10 +34,17 @@ def test_decision_tree_in_established_gene(row, want):
     assert codes(row | EST) == [want]
 
 
-def test_presumed_mechanism_lowers_strength_one_level():
-    assert codes({"csq_lof_type": "nonsense", "csq_nmd": "predicted"} | PRES) == [("PVS1_Strong", 4)]
-    assert codes({"csq_lof_type": "nonsense", "csq_nmd": "escape", "csq_frac_lost": 0.05} | PRES) == [("PVS1_Supporting", 1)]
-    assert codes({"csq_lof_type": "start_loss"} | PRES) == []
+def test_presumed_mechanism_strength_follows_the_rule_setting():
+    row = {"csq_lof_type": "nonsense", "csq_nmd": "predicted"} | PRES
+    assert "presumed" in lof_evidence(row, R)[0].detail
+    r = copy.deepcopy(R)
+    r["lof"]["presumed_strength_drop"] = 0
+    assert [(e.code, e.points) for e in lof_evidence(row, r)] == [("PVS1", 8)]
+    r["lof"]["presumed_strength_drop"] = 1
+    assert [(e.code, e.points) for e in lof_evidence(row, r)] == [("PVS1_Strong", 4)]
+    small = {"csq_lof_type": "nonsense", "csq_nmd": "escape", "csq_frac_lost": 0.05} | PRES
+    assert [(e.code, e.points) for e in lof_evidence(small, r)] == [("PVS1_Supporting", 1)]
+    assert lof_evidence({"csq_lof_type": "start_loss"} | PRES, r) == []
 
 
 def test_no_pvs1_without_mechanism_or_without_lof():
@@ -55,11 +62,31 @@ def test_truncating_variant_absent_from_population_is_likely_pathogenic():
     row = {"csq_gene": "G", "csq_lof_type": "frameshift", "csq_nmd": "predicted"} | EST
     r = classify(row, R, have_frequency_data=True)
     assert r.classification == "likely_pathogenic" and r.points == 9
-    # in a gene where loss of function is only presumed it stays uncertain
-    r = classify({"csq_gene": "G", "csq_lof_type": "frameshift", "csq_nmd": "predicted"} | PRES, R, have_frequency_data=True)
+    # with the cautious setting, a gene where loss of function is only presumed stays uncertain
+    r2 = copy.deepcopy(R)
+    r2["lof"]["presumed_strength_drop"] = 1
+    r = classify({"csq_gene": "G", "csq_lof_type": "frameshift", "csq_nmd": "predicted"} | PRES, r2, have_frequency_data=True)
     assert r.classification == "uncertain" and r.points == 5
 
 
 def test_common_truncating_variant_is_benign():
     row = {"csq_gene": "G", "csq_lof_type": "nonsense", "csq_nmd": "predicted", "max_af": 0.2} | EST
     assert classify(row, R, have_frequency_data=True).classification == "benign"
+
+
+def test_ps1_and_pm5_never_use_the_variants_own_record():
+    from varanno.germline.engine import KnownMissense
+    k = KnownMissense([{"gene": "G", "protein_pos": 50, "aa_change": "R50W", "chrom": "1", "pos": 100, "ref": "C", "alt": "T",
+                        "record": "VCV1", "stars": 2, "strength": "pathogenic"},
+                       {"gene": "G", "protein_pos": 70, "aa_change": "A70T", "chrom": "1", "pos": 160, "ref": "G", "alt": "A",
+                        "record": "VCV2", "stars": 1, "strength": "likely_pathogenic"}])
+    base = {"csq_gene": "G", "csq_consequence": "missense", "chrom": "1"}
+    own = base | {"pos": 100, "ref": "C", "alt": "T", "csq_aa_change": "R50W", "csq_protein_pos": 50}
+    assert classify(own, R, known=k).evidence == []
+    same_aa = base | {"pos": 100, "ref": "CG", "alt": "TA", "csq_aa_change": "R50W", "csq_protein_pos": 50}
+    assert [(e.code, e.points) for e in classify(same_aa, R, known=k).evidence] == [("PS1", 4)]
+    neighbour = base | {"pos": 101, "ref": "G", "alt": "A", "csq_aa_change": "R50Q", "csq_protein_pos": 50}
+    assert [(e.code, e.points) for e in classify(neighbour, R, known=k).evidence] == [("PM5", 2)]
+    weaker = base | {"pos": 161, "ref": "C", "alt": "T", "csq_aa_change": "A70V", "csq_protein_pos": 70}
+    assert [(e.code, e.points) for e in classify(weaker, R, known=k).evidence] == [("PM5_Supporting", 1)]
+    assert classify(neighbour, R).evidence == []          # no table loaded, no evidence

@@ -163,7 +163,44 @@ def lof_evidence(row: Mapping, rules: dict) -> list[Evidence]:
     return [Evidence("PVS1" + _SUFFIX[level], cfg["points"][level], "consequence", why)]
 
 
-def classify(row: Mapping, rules: dict, have_frequency_data: bool = False) -> Result:
+class KnownMissense:
+    """ClinVar pathogenic missense changes indexed by gene, for PS1 and PM5."""
+
+    def __init__(self, rows: list[dict]):
+        self.by_gene: dict[str, list[dict]] = {}
+        for r in rows:
+            self.by_gene.setdefault(r["gene"], []).append(r)
+
+    @classmethod
+    def load(cls, parquet_path) -> "KnownMissense":
+        import pyarrow.parquet as pq
+        return cls(pq.read_table(parquet_path).to_pylist())
+
+
+def known_missense_evidence(row: Mapping, rules: dict, known: Optional[KnownMissense]) -> list[Evidence]:
+    cfg = rules.get("known_missense")
+    aa, gene = row.get("csq_aa_change"), row.get("csq_gene")
+    if not cfg or known is None or not aa or row.get("csq_consequence") != "missense":
+        return []
+    key = (row.get("chrom"), row.get("pos"), row.get("ref"), row.get("alt"))
+    others = [k for k in known.by_gene.get(gene, []) if (k["chrom"], k["pos"], k["ref"], k["alt"]) != key]
+    rank = lambda k: (k["strength"] != "pathogenic", -k["stars"])
+    same = sorted((k for k in others if k["aa_change"] == aa), key=rank)
+    if same:
+        k = same[0]
+        pts = cfg["ps1"][k["strength"]]
+        return [Evidence("PS1" if pts >= 4 else "PS1_Moderate", pts, "clinvar",
+                         f"same protein change as {k['record']} ({k['strength'].replace('_', ' ')}, {k['stars']} stars)")]
+    near = sorted((k for k in others if k["protein_pos"] == row.get("csq_protein_pos")), key=rank)
+    if near:
+        k = near[0]
+        pts = cfg["pm5"][k["strength"]]
+        return [Evidence("PM5" if pts >= 2 else "PM5_Supporting", pts, "clinvar",
+                         f"different missense at the residue of {k['record']} {k['aa_change']} ({k['strength'].replace('_', ' ')})")]
+    return []
+
+
+def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known: Optional[KnownMissense] = None) -> Result:
     """Classify one annotated variant row.
 
     row keys used: gene (or csq_gene, clinvar_gene), max_af, the csq_* columns
@@ -177,7 +214,8 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False) -> Re
         max_af = row.get("gnomad_af_grpmax")
         if max_af is None:
             max_af = row.get("gnomad_af")
-    ev = lof_evidence(row, rules) + frequency_evidence(max_af, gene, rules, have_frequency_data) + predictor_evidence(row, rules)
+    ev = (lof_evidence(row, rules) + known_missense_evidence(row, rules, known)
+          + frequency_evidence(max_af, gene, rules, have_frequency_data) + predictor_evidence(row, rules))
     version = str(rules.get("version", ""))
     for e in ev:
         if e.standalone:

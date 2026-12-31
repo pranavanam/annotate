@@ -92,3 +92,9 @@ sources:
     commercial_use: "yes"
     url: https://github.com/pranavanam/annotate
     reviewed: 2026-12-31
+  pathogenic_aa:
+    layer: derived-known-pathogenic
+    licence: derived by varanno from ClinVar (public domain)
+    commercial_use: "yes"
+    url: https://github.com/pranavanam/annotate
+    reviewed: 2026-12-31

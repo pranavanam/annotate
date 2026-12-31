@@ -102,5 +102,33 @@ def build(bundle_root, version: str) -> dict:
          ("source", pa.string()), ("record", pa.string()), ("strength", pa.string())])),
         f2 / "data.parquet", compression="zstd")
     m2 = write_manifest(f2, reg["oncogenic"], version, p["clinvar"], len(known), {"key": "knowledge"})
-    return {"generoles": {"rows": m1["rows"], "tsg": sum(r["tsg"] for r in role_rows), "oncogene": sum(r["oncogene"] for r in role_rows)},
+    m3 = build_pathogenic_aa(bundle_root, version, gm=gm)
+    return {"pathogenic_aa": {"rows": m3["rows"]}, "generoles": {"rows": m1["rows"], "tsg": sum(r["tsg"] for r in role_rows), "oncogene": sum(r["oncogene"] for r in role_rows)},
             "oncogenic": {"rows": m2["rows"]}}
+
+
+def build_pathogenic_aa(bundle_root, version: str, gm: GeneModels | None = None, clinvar_parquet=None, min_stars: int = 1) -> dict:
+    """Protein changes of ClinVar pathogenic and likely pathogenic missense
+    variants, for the germline PS1 and PM5 criteria. clinvar_parquet lets a
+    benchmark build this from an older release than the one in the bundles."""
+    from ..benchmark.temporal import CLASS_SQL
+    p = _paths(bundle_root)
+    gm = gm or GeneModels.load(p.get("ensembl") or p["genemodels"])
+    src = str(clinvar_parquet or p["clinvar"])
+    rows = []
+    for chrom, pos, ref, alt, sig, stars, vid in duckdb.sql(
+            f"SELECT chrom,pos,ref,alt,clnsig,stars,variation_id FROM read_parquet('{src}') "
+            f"WHERE stars >= {int(min_stars)} AND length(ref) <= 3 AND length(alt) <= 3 AND {CLASS_SQL.format(c='clnsig')} = 'P'").fetchall():
+        c = gm.annotate(chrom, pos, ref, alt)
+        if c.consequence == "missense" and c.aa_change:
+            rows.append({"gene": c.gene, "protein_pos": c.protein_pos, "aa_change": c.aa_change, "chrom": chrom, "pos": pos,
+                         "ref": ref, "alt": alt, "record": f"VCV{vid}", "stars": stars,
+                         "strength": "pathogenic" if sig.startswith("Pathogenic") and "Likely" not in sig else "likely_pathogenic"})
+    folder = Path(bundle_root) / "pathogenic_aa" / version
+    folder.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.Table.from_pylist(rows, schema=pa.schema(
+        [("gene", pa.string()), ("protein_pos", pa.int32()), ("aa_change", pa.string()), ("chrom", pa.string()), ("pos", pa.int32()),
+         ("ref", pa.string()), ("alt", pa.string()), ("record", pa.string()), ("stars", pa.int8()), ("strength", pa.string())])),
+        folder / "data.parquet", compression="zstd")
+    return write_manifest(folder, load_registry()["pathogenic_aa"], version, src, len(rows),
+                          {"key": "knowledge", "min_stars": min_stars, "clinvar_input": Path(src).parent.name})
