@@ -227,3 +227,25 @@ def test_open_cohort_counts_from_calls_reach_the_commercial_profile(tmp_path):
     assert load_knowledge(tmp_path / "b", "commercial").recurrence["GENE1"][11][want.aa_change] == 3
     r = recurrence.derive_roles(out, tmp_path / "b", "t", source="tcga_roles", min_truncating=1)
     assert r["commercial_use"] == "yes"
+
+
+def test_functional_evidence_from_civic_gives_os2():
+    item = lambda rec, sig, direction="SUPPORTS": {"record": rec, "gene": "BRAF", "match_type": "aa_sub", "aa_change": "V600E",
+                                                    "evidence_type": "FUNCTIONAL", "direction": direction, "significance": sig}
+    row = {"csq_gene": "BRAF", "csq_consequence": "missense", "csq_aa_change": "V600E", "csq_protein_pos": 600}
+    code = lambda civic, r=row: [(e.code, e.points) for e in oncogenicity(r, Knowledge(civic, []), R, G).evidence]
+    assert code([item("EID1", "GAIN_OF_FUNCTION")]) == [("OS2_Moderate", 2)]
+    assert code([item("EID1", "GAIN_OF_FUNCTION"), item("EID2", "NEOMORPHIC")]) == [("OS2", 4)]
+    assert code([item("EID1", "GAIN_OF_FUNCTION"), item("EID1", "GAIN_OF_FUNCTION")]) == [("OS2_Moderate", 2)]   # one record twice
+    assert code([item("EID1", "GAIN_OF_FUNCTION", "DOES_NOT_SUPPORT")]) == []
+    assert code([item("EID1", "UNALTERED_FUNCTION")]) == []
+    # loss of function counts only in a tumour suppressor
+    assert code([item("EID1", "LOSS_OF_FUNCTION")]) == []
+    assert code([item("EID1", "LOSS_OF_FUNCTION")], row | {"generoles_tsg": True}) == [("OS2_Moderate", 2)]
+    assert code([item("EID1", "GAIN_OF_FUNCTION")], row | {"csq_aa_change": "V600K"}) == []
+
+
+def test_gene_roles_are_read_from_every_role_source():
+    lof = {"csq_gene": "TSG1", "csq_lof_type": "nonsense", "csq_nmd": "predicted"}
+    code = lambda r: [e.code for e in oncogenicity(r, Knowledge([], []), R, G).evidence]
+    assert code(lof) == [] and code(lof | {"tcga_roles_tsg": True}) == ["OVS1"] and code(lof | {"cohort_roles_tsg": True}) == ["OVS1"]

@@ -1,5 +1,5 @@
 # Somatic rules as data. Draft, not clinically validated.
-version: 0.1-draft
+version: 0.2-draft
 
 # Oncogenicity: ClinGen/CGC/VICC standard operating procedure
 # (Horak et al. 2022, Genet Med 24:986). Points as in that paper.
@@ -34,12 +34,17 @@ oncogenicity:
     # OM3: same change seen change_min_samples times at a quieter residue (2 points)
     # OP3: a rarer change at a residue with at least hotspot_min_samples (1 point)
     hotspot_min_samples: 10
+  # OS2: functional studies, from CIViC functional evidence for this exact
+  # protein change: gain of function or neomorphic in any gene, loss of
+  # function or dominant negative in a tumour suppressor. One accepted item
+  # counts as moderate, two or more as strong.
+  functional: {one_item: 2, several_items: 4}
   protein_length_change: 2  # OM2: in-frame indel or stop-loss in a known cancer gene
   computational: 1          # OP1 / SBP1 from the calibrated predictor, one point either way
   synonymous: -1            # SBP2
   # A computational prediction alone never moves a variant out of uncertain.
   predictor_alone_is_uncertain: true
-  # Not built yet: OS2 (functional studies), OM1 (functional domain), OP2, SBS2.
+  # Not built yet: OM1 (functional domain), OP2, SBS2.
 
 # Clinical actionability: AMP/ASCO/CAP 2017 (Li et al., J Mol Diagn 19:4).
 # CIViC evidence levels map to tiers the way CIViC documents the relationship.
@@ -51,3 +56,12 @@ tiers:
   # variants that change the protein.
   protein_altering: [missense, stop_gained, frameshift, inframe_insertion, inframe_deletion,
                      splice_donor, splice_acceptor, start_lost, stop_lost]
+
+# Germline or somatic, from the matched normal. Draft numbers for review.
+# A variant called germline is reported with its germline (ACMG) class; the
+# others with oncogenicity and tier. Without a normal nothing is concluded.
+origin:
+  min_normal_depth: 10        # below this the normal cannot rule a variant in or out
+  germline_min_normal_vaf: 0.25
+  somatic_max_normal_vaf: 0.02
+  somatic_max_normal_alt_reads: 1
