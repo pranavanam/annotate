@@ -1,0 +1,76 @@
+# Source registry. Every annotation source carries its licence, so a build
+# profile can exclude restricted sources automatically.
+#
+# commercial_use:
+#   yes      stated terms allow use in a commercial product
+#   no       academic / non-commercial only without a paid licence
+#   confirm  terms not yet read in full; treated as "no" in the commercial profile
+#
+# Terms were last reviewed on the date in `reviewed`. Re-read before launch.
+sources:
+  clinvar:
+    layer: classifications
+    licence: public-domain (NCBI)
+    commercial_use: "yes"
+    url: https://ftp.ncbi.nlm.nih.gov/pub/clinvar/vcf_GRCh38/clinvar.vcf.gz
+    reviewed: 2026-12-31
+  clingen:
+    layer: classifications
+    licence: CC0
+    commercial_use: "yes"
+    url: https://clinicalgenome.org
+    reviewed: 2026-12-31
+  gencc:
+    layer: gene-disease
+    licence: CC0
+    commercial_use: "yes"
+    url: https://thegencc.org
+    reviewed: 2026-12-31
+  gnomad:
+    layer: population-frequency
+    licence: open (no restrictions stated)
+    commercial_use: "yes"
+    url: https://gnomad.broadinstitute.org
+    reviewed: 2026-12-31
+  alphamissense:
+    layer: prediction
+    licence: CC BY 4.0
+    commercial_use: "yes"
+    url: https://zenodo.org/records/10813168
+    reviewed: 2026-12-31
+  civic:
+    layer: somatic-evidence
+    licence: CC0
+    commercial_use: "yes"
+    url: https://civicdb.org
+    reviewed: 2026-12-31
+  cadd:
+    layer: prediction
+    licence: free for non-commercial use; commercial licence from University of Washington
+    commercial_use: "no"
+    url: https://cadd.gs.washington.edu
+    reviewed: 2026-12-31
+  spliceai:
+    layer: prediction
+    licence: PolyForm Strict (code), CC BY-NC 4.0 (models); commercial licence from Illumina
+    commercial_use: "no"
+    url: https://github.com/Illumina/SpliceAI
+    reviewed: 2026-12-31
+  cosmic:
+    layer: somatic-recurrence
+    licence: free for academic use; commercial licence through QIAGEN
+    commercial_use: "no"
+    url: https://cancer.sanger.ac.uk/cosmic
+    reviewed: 2026-12-31
+  oncokb:
+    layer: somatic-evidence
+    licence: free for academic research; paid for commercial and clinical use; AI training prohibited
+    commercial_use: "no"
+    url: https://www.oncokb.org
+    reviewed: 2026-12-31
+  pangolin:
+    layer: prediction
+    licence: GPL-3.0 (confirm implications for precomputed scores)
+    commercial_use: confirm
+    url: https://github.com/tkzeng/Pangolin
+    reviewed: 2026-12-31

@@ -1,0 +1,11 @@
+##fileformat=VCFv4.1
+##fileDate=2026-12-28
+##source=ClinVar
+##reference=GRCh38
+##INFO=<ID=ALLELEID,Number=1,Type=Integer,Description="x">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+1	1000	111	G	A	.	.	ALLELEID=9001;CLNDN=Disease_one;CLNHGVS=NC_000001.11:g.1000G>A;CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic;CLNVC=single_nucleotide_variant;GENEINFO=GENE1:101;MC=SO:0001583|missense_variant;ORIGIN=1
+1	2000	222	CAG	C	.	.	ALLELEID=9002;CLNDN=Disease_two;CLNREVSTAT=criteria_provided,_single_submitter;CLNSIG=Likely_benign;GENEINFO=GENE2:102|GENE3:103;MC=SO:0001589|frameshift_variant,SO:0001627|intron_variant
+7	3000	333	A	T	.	.	ALLELEID=9003;CLNREVSTAT=no_assertion_criteria_provided;CLNSIG=Uncertain_significance;ONC=Oncogenic;ONCREVSTAT=criteria_provided,_single_submitter;SCI=Tier_I_-_Strong;SCIREVSTAT=criteria_provided,_single_submitter
+MT	500	444	A	G	.	.	ALLELEID=9004;CLNREVSTAT=criteria_provided,_multiple_submitters,_no_conflicts;CLNSIG=Benign
+NW_009646201.1	10	555	A	G	.	.	ALLELEID=9005;CLNSIG=Benign
