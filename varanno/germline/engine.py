@@ -112,19 +112,72 @@ def predictor_evidence(row: Mapping, rules: dict) -> list[Evidence]:
     return []
 
 
+_LEVELS = ["supporting", "moderate", "strong", "very_strong"]
+_SUFFIX = {"very_strong": "", "strong": "_Strong", "moderate": "_Moderate", "supporting": "_Supporting"}
+
+
+def lof_mechanism(row: Mapping, rules: dict) -> Optional[str]:
+    """established, presumed or None, from ClinGen dosage and GenCC validity."""
+    cfg = rules.get("lof") or {}
+    hi = row.get("clingen_hi_score")
+    if hi is not None and int(hi) in cfg.get("clingen_hi_established", []):
+        return "established"
+    if row.get("gencc_best_classification") in cfg.get("presumed_gencc", []):
+        return "presumed"
+    return None
+
+
+def lof_evidence(row: Mapping, rules: dict) -> list[Evidence]:
+    """PVS1 at the strength the decision tree gives for this variant."""
+    cfg = rules.get("lof")
+    kind = row.get("csq_lof_type")
+    if not cfg or not kind:
+        return []
+    mech = lof_mechanism(row, rules)
+    if mech is None:
+        return []
+    nmd, frac = row.get("csq_nmd"), row.get("csq_frac_lost")
+    big = frac is not None and float(frac) > cfg["large_fraction"]
+    if kind == "start_loss":
+        level, why = cfg["start_loss"], "start codon lost"
+    elif kind == "splice_first_exon":
+        level, why = cfg["first_exon_splice"], "splice site of the exon holding the start codon"
+    elif nmd == "predicted":
+        level, why = "very_strong", f"{kind}, transcript predicted to undergo nonsense-mediated decay"
+    else:
+        level = "strong" if big else "moderate"
+        what = "in-frame exon skip" if nmd == "inframe" else f"{kind} escaping nonsense-mediated decay"
+        pct = "unknown share" if frac is None else f"{float(frac):.0%}"
+        why = f"{what}, {pct} of the protein affected"
+    if mech == "presumed":
+        i = _LEVELS.index(level) - int(cfg.get("presumed_strength_drop", 1))
+        if i < 0:
+            return []
+        level = _LEVELS[i]
+        why += "; loss of function presumed from gene-disease validity, not ClinGen dosage curation"
+    else:
+        why += "; ClinGen haploinsufficiency established"
+    note = row.get("csq_note")
+    if note:
+        why += f" ({note})"
+    return [Evidence("PVS1" + _SUFFIX[level], cfg["points"][level], "consequence", why)]
+
+
 def classify(row: Mapping, rules: dict, have_frequency_data: bool = False) -> Result:
     """Classify one annotated variant row.
 
-    row keys used: gene (or clinvar_gene), max_af, and each predictor's column.
+    row keys used: gene (or csq_gene, clinvar_gene), max_af, the csq_* columns
+    from the consequence step, clingen_hi_score, gencc_best_classification
+    and each predictor's column.
     """
-    gene = row.get("gene") or row.get("clinvar_gene")
+    gene = row.get("gene") or row.get("csq_gene") or row.get("clinvar_gene")
     max_af = row.get("max_af")
     if max_af is None:
         # gnomAD's group-maximum frequency; fall back to the overall frequency.
         max_af = row.get("gnomad_af_grpmax")
         if max_af is None:
             max_af = row.get("gnomad_af")
-    ev = frequency_evidence(max_af, gene, rules, have_frequency_data) + predictor_evidence(row, rules)
+    ev = lof_evidence(row, rules) + frequency_evidence(max_af, gene, rules, have_frequency_data) + predictor_evidence(row, rules)
     version = str(rules.get("version", ""))
     for e in ev:
         if e.standalone:

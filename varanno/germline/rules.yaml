@@ -4,7 +4,7 @@
 # STATUS: draft, not clinically validated. Every threshold below must be
 # signed off before any clinical use.
 
-version: 0.1-draft
+version: 0.2-draft
 
 # Points framework: Tavtigian et al. 2020 (Hum Mutat 41:1734), the Bayesian
 # form of ACMG/AMP 2015. Supporting 1, moderate 2, strong 4, very strong 8.
@@ -48,6 +48,25 @@ predictors:
       - {min: 0.906, max: 0.971, points: 2}
       - {min: 0.972, max: 0.989, points: 3}
       - {min: 0.990, points: 4}
+
+# Loss of function (PVS1). Decision tree of Abou Tayoun et al. 2018
+# (Hum Mutat 39:1517), on the MANE Select transcript.
+lof:
+  points: {very_strong: 8, strong: 4, moderate: 2, supporting: 1}
+  # Loss of function must be a known disease mechanism for the gene.
+  # Established: ClinGen haploinsufficiency score 3 (sufficient evidence).
+  clingen_hi_established: [3]
+  # Presumed: the gene has a GenCC gene-disease classification at one of these
+  # levels but no ClinGen dosage verdict (most recessive disease genes). PVS1
+  # then applies with the strength lowered by this many levels. Set
+  # presumed_gencc to [] to require the ClinGen verdict.
+  presumed_gencc: [Definitive, Strong]
+  presumed_strength_drop: 1
+  # A truncation that escapes decay, or an in-frame exon skip, is strong when
+  # it removes more than this fraction of the protein, otherwise moderate.
+  large_fraction: 0.10
+  start_loss: supporting
+  first_exon_splice: moderate
 
 # Per-gene overrides, to be filled from ClinGen expert-panel specifications.
 genes: {}

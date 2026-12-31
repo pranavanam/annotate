@@ -1,0 +1,60 @@
+"""Somatic engine against ClinVar's somatic classifications.
+
+Usage: python benchmarks/somatic_clinvar.py BUNDLES
+
+Oncogenicity is scored against ClinVar's oncogenicity field. The engine never
+uses a variant's own ClinVar record, only other variants with the same
+protein change, so this is a leave-one-out test.
+Tiers are scored against ClinVar's somatic clinical impact field. Our tiers
+come from CIViC, an independent source. No tumour type is used on either
+side, so this compares the best tier in any tumour type.
+"""
+import sys
+from collections import Counter
+
+import duckdb
+
+from varanno.bundle import find_bundles
+from varanno.consequence import GeneModels
+from varanno.germline.engine import load_rules as germline_rules
+from varanno.somatic.engine import load_rules, oncogenicity, tier
+from varanno.somatic.run import load_knowledge
+
+root = sys.argv[1]
+p = {b["source"]: b["path"] for b in find_bundles(root)}
+gm = GeneModels.load(p["ensembl"])
+kb, R, G = load_knowledge(root), load_rules(), germline_rules()
+con = duckdb.connect()
+roles = {g: (t, o) for g, t, o in con.execute(f"SELECT gene,tsg,oncogene FROM read_parquet('{p['generoles']}')").fetchall()}
+extra, joins, have_freq = "", "", "gnomad" in p
+if "alphamissense" in p:
+    extra += ", am.am_pathogenicity"; joins += f" LEFT JOIN read_parquet('{p['alphamissense']}') am USING (chrom,pos,ref,alt)"
+if have_freq:
+    extra += ", g.af_grpmax, g.af"; joins += f" LEFT JOIN read_parquet('{p['gnomad']}') g USING (chrom,pos,ref,alt)"
+rows = con.execute(f"SELECT c.chrom,c.pos,c.ref,c.alt,c.oncogenicity,c.somatic_impact{extra} FROM read_parquet('{p['clinvar']}') c{joins} "
+                   "WHERE c.oncogenicity IS NOT NULL OR c.somatic_impact IS NOT NULL").fetchall()
+cols = [d[0] for d in con.description]
+onc, tr = Counter(), Counter()
+for r in rows:
+    d = dict(zip(cols, r))
+    c = gm.annotate(d["chrom"], d["pos"], d["ref"], d["alt"])
+    row = {f"csq_{k}": v for k, v in c.to_dict().items()} | {k: d[k] for k in ("chrom", "pos", "ref", "alt")}
+    row["alphamissense_am_pathogenicity"] = d.get("am_pathogenicity")
+    row["gnomad_af_grpmax"], row["gnomad_af"] = d.get("af_grpmax"), d.get("af")
+    row["generoles_tsg"], row["generoles_oncogene"] = roles.get(c.gene, (False, False))
+    o = oncogenicity(row, kb, R, G, have_frequency_data=have_freq)
+    t = tier(row, kb, R, o)
+    truth = {"Oncogenic": "oncogenic", "Likely_oncogenic": "oncogenic", "Oncogenic/Likely_oncogenic": "oncogenic",
+             "Uncertain_significance": "uncertain", "Benign": "benign", "Likely_benign": "benign"}.get(d["oncogenicity"])
+    if truth:
+        ours = {"likely_oncogenic": "oncogenic", "likely_benign": "benign"}.get(o.classification, o.classification)
+        onc[(truth, ours)] += 1
+    if d["somatic_impact"] and d["somatic_impact"].startswith("Tier_"):
+        tr[(d["somatic_impact"].split("_")[1], t.tier.split("-")[0])] += 1
+print("frequency data:", have_freq, "| predictor:", "alphamissense" in p)
+print("oncogenicity (ClinVar, ours):")
+for k, v in sorted(onc.items()):
+    print("  ", k, v)
+print("tier (ClinVar, ours):")
+for k, v in sorted(tr.items()):
+    print("  ", k, v)

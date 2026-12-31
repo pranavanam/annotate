@@ -26,6 +26,27 @@ def _input_table(vcf_path: str | Path) -> pa.Table:
                                             ("alt", pa.string()), ("input_id", pa.string())]))
 
 
+def add_consequences(variants: pa.Table, models_path: str) -> pa.Table:
+    """Append csq_* columns from the MANE Select gene models."""
+    from .consequence import Consequence, GeneModels
+    gm = GeneModels.load(models_path)
+    fields = list(Consequence().to_dict())
+    cols: dict[str, list] = {f: [] for f in fields}
+    cache: dict[tuple, dict] = {}
+    for c, p, r, a in zip(*(variants.column(k).to_pylist() for k in KEY)):
+        k = (c, p, r, a)
+        d = cache.get(k)
+        if d is None:
+            d = cache[k] = gm.annotate(c, p, r, a).to_dict()
+        for f in fields:
+            cols[f].append(d[f])
+    types = {"cds_pos": pa.int32(), "protein_pos": pa.int32(), "protein_len": pa.int32(), "frac_lost": pa.float32()}
+    for f in fields:
+        name = "csq_consequence" if f == "consequence" else f"csq_{f}"
+        variants = variants.append_column(name, pa.array(cols[f], type=types.get(f, pa.string())))
+    return variants
+
+
 def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path, profile: str = "commercial") -> dict:
     """Write annotated variants to out_path (.parquet or .tsv) and a run manifest beside it."""
     if profile not in ("commercial", "research"):
@@ -37,19 +58,31 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         (used if ok else excluded).append(b)
 
     con = duckdb.connect()
-    variants = _input_table(vcf_path)  # noqa: F841  (referenced by DuckDB below)
-    con.register("variants", variants)
+    variants = _input_table(vcf_path)
     select = ["v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id"]
+    # Transcript consequences come first: gene-level sources join on the gene they assign.
+    models = next((b for b in used if b.get("key") == "transcript"), None)
+    if models is not None:
+        variants = add_consequences(variants, models["path"])
+        select += [f'v."{c}"' for c in variants.column_names if c.startswith("csq_")]
+    con.register("variants", variants)
     joins = []
     for n, b in enumerate(used):
+        kind = b.get("key", "variant")
+        if kind == "transcript" or (kind == "gene" and models is None):
+            continue
         alias = f"s{n}"
         src = b["source"]
         path = b["path"].replace("'", "''")
         names = [r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{path}')").fetchall()]
+        keys = ("gene",) if kind == "gene" else KEY
         for col in names:
-            if col not in KEY:
+            if col not in keys:
                 select.append(f'{alias}."{col}" AS "{src}_{col}"')
-        on = " AND ".join(f"v.{k} = {alias}.{k}" for k in KEY)
+        if kind == "gene":
+            on = f"v.csq_gene = {alias}.gene"
+        else:
+            on = " AND ".join(f"v.{k} = {alias}.{k}" for k in KEY)
         joins.append(f"LEFT JOIN read_parquet('{path}') {alias} ON {on}")
     sql = f"SELECT {', '.join(select)} FROM variants v {' '.join(joins)}"
     out_path = Path(out_path)

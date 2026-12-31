@@ -1,0 +1,38 @@
+"""Somatic classification of every row of an annotated Parquet file."""
+from __future__ import annotations
+
+import json
+from collections import Counter
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from ..bundle import find_bundles
+from ..germline.engine import load_rules as load_germline_rules
+from .engine import Knowledge, load_rules, oncogenicity, tier
+
+
+def load_knowledge(bundle_root) -> Knowledge:
+    p = {b["source"]: b["path"] for b in find_bundles(bundle_root)}
+    return Knowledge.load(p.get("civic"), p.get("oncogenic"))
+
+
+def classify_file(annotated, out, bundle_root, tumour_type: str | None = None, rules_path=None) -> dict:
+    rules, grules = load_rules(rules_path), load_germline_rules()
+    kb = load_knowledge(bundle_root)
+    t = pq.read_table(annotated)
+    have_freq = any(c.startswith("gnomad_") for c in t.column_names)
+    onc_c, onc_p, onc_codes, tiers, basis, recs = [], [], [], [], [], []
+    for row in t.to_pylist():
+        o = oncogenicity(row, kb, rules, grules, have_frequency_data=have_freq)
+        tr = tier(row, kb, rules, o, tumour_type)
+        onc_c.append(o.classification); onc_p.append(o.points)
+        onc_codes.append(",".join(f"{e.code}({e.points:+d})" for e in o.evidence))
+        tiers.append(tr.tier); basis.append(tr.basis); recs.append(json.dumps(tr.records))
+    t = (t.append_column("oncogenicity_class", pa.array(onc_c)).append_column("oncogenicity_points", pa.array(onc_p, pa.int16()))
+          .append_column("oncogenicity_codes", pa.array(onc_codes)).append_column("amp_tier", pa.array(tiers))
+          .append_column("amp_tier_basis", pa.array(basis)).append_column("amp_tier_records", pa.array(recs)))
+    pq.write_table(t, out, compression="zstd")
+    return {"variants": t.num_rows, "tumour_type": tumour_type, "rules_version": str(rules.get("version")),
+            "frequency_data": have_freq, "oncogenicity": dict(Counter(onc_c)), "tiers": dict(Counter(tiers))}

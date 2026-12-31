@@ -1,0 +1,45 @@
+# Somatic rules as data. Draft, not clinically validated.
+version: 0.1-draft
+
+# Oncogenicity: ClinGen/CGC/VICC standard operating procedure
+# (Horak et al. 2022, Genet Med 24:986). Points as in that paper.
+oncogenicity:
+  classes:            # inclusive point ranges
+    oncogenic: {min: 10}
+    likely_oncogenic: {min: 6, max: 9}
+    uncertain: {min: 0, max: 5}
+    likely_benign: {min: -6, max: -1}
+    benign: {max: -7}
+  frequency:
+    sbvs1_min_af: 0.05      # stand-alone benign strength, -8
+    sbs1_min_af: 0.01       # -4
+    op4_max_af: 0.00001     # absent or extremely rare in population data, +1
+  null_variant:             # OVS1, in tumour suppressor genes only
+    decay_predicted: 8
+    escape_large: 4         # more than large_fraction of the protein affected
+    escape_small: 2
+    large_fraction: 0.10
+  same_amino_acid:          # OS1: same protein change as a known oncogenic variant
+    oncogenic: 4
+    likely_oncogenic: 2
+  same_residue:             # OM4: different missense at a residue with a known oncogenic missense
+    oncogenic: 2
+    likely_oncogenic: 1
+  protein_length_change: 2  # OM2: in-frame indel or stop-loss in a known cancer gene
+  computational: 1          # OP1 / SBP1 from the calibrated predictor, one point either way
+  synonymous: -1            # SBP2
+  # A computational prediction alone never moves a variant out of uncertain.
+  predictor_alone_is_uncertain: true
+  # Not built yet: OS2 (functional studies), OS3/OM3/OP3 (hotspot counts),
+  # OM1 (functional domain), OP2, SBS2.
+
+# Clinical actionability: AMP/ASCO/CAP 2017 (Li et al., J Mol Diagn 19:4).
+# CIViC evidence levels map to tiers the way CIViC documents the relationship.
+tiers:
+  evidence_types: [PREDICTIVE, DIAGNOSTIC, PROGNOSTIC]
+  same_tumour: {A: "I-A", B: "I-B", C: "II-C", D: "II-D"}
+  other_tumour: {A: "II-C", B: "II-C", C: "II-C", D: "II-D"}
+  # Gene-wide and exon-wide CIViC profiles ("KRAS MUTATION") count only for
+  # variants that change the protein.
+  protein_altering: [missense, stop_gained, frameshift, inframe_insertion, inframe_deletion,
+                     splice_donor, splice_acceptor, start_lost, stop_lost]

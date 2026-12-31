@@ -1,0 +1,225 @@
+"""Somatic classification: oncogenicity points and actionability tier.
+
+Two separate questions, answered separately:
+
+  oncogenicity   does this variant drive cancer? ClinGen/CGC/VICC points.
+  tier           is it clinically actionable, and how strong is the
+                 evidence? AMP/ASCO/CAP tiers from matched CIViC records.
+
+As in the germline engine, an existing classification of the very same
+variant is never fed back in as evidence, so results can be benchmarked
+against ClinVar without circularity. Draft. Not clinically validated.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+from importlib import resources
+from pathlib import Path
+from typing import Mapping, Optional
+
+import pyarrow.parquet as pq
+import yaml
+
+from ..germline.engine import Evidence, class_for, predictor_evidence
+
+
+def load_rules(path: str | Path | None = None) -> dict:
+    text = resources.files("varanno.somatic").joinpath("rules.yaml").read_text() if path is None else Path(path).read_text()
+    return yaml.safe_load(text)
+
+
+class Knowledge:
+    """CIViC records and known oncogenic protein changes, indexed by gene."""
+
+    def __init__(self, civic_rows: list[dict], oncogenic_rows: list[dict]):
+        self.civic: dict[str, list[dict]] = {}
+        for r in civic_rows:
+            if r.get("gene") and r.get("match_type") != "other":
+                self.civic.setdefault(r["gene"], []).append(r)
+        self.known: dict[str, list[dict]] = {}
+        for r in oncogenic_rows:
+            self.known.setdefault(r["gene"], []).append(r)
+
+    @classmethod
+    def load(cls, civic_parquet=None, oncogenic_parquet=None) -> "Knowledge":
+        rd = lambda p: pq.read_table(p).to_pylist() if p else []
+        return cls(rd(civic_parquet), rd(oncogenic_parquet))
+
+
+@dataclass
+class OncResult:
+    classification: str
+    points: int
+    evidence: list[Evidence] = field(default_factory=list)
+
+
+def _af(row: Mapping) -> Optional[float]:
+    for k in ("max_af", "gnomad_af_grpmax", "gnomad_af"):
+        if row.get(k) is not None:
+            return float(row[k])
+    return None
+
+
+def oncogenicity(row: Mapping, kb: Knowledge, rules: dict, germline_rules: dict, have_frequency_data: bool = False) -> OncResult:
+    cfg = rules["oncogenicity"]
+    ev: list[Evidence] = []
+    gene, csq = row.get("csq_gene"), row.get("csq_consequence")
+    tsg, onco = bool(row.get("generoles_tsg")), bool(row.get("generoles_oncogene"))
+
+    if have_frequency_data:
+        f, af = cfg["frequency"], _af(row)
+        if af is not None and af >= f["sbvs1_min_af"]:
+            e = Evidence("SBVS1", -8, "frequency", f"population allele frequency {af:.4g} above {f['sbvs1_min_af']}", standalone=True)
+            return OncResult("benign", -8, [e])
+        if af is not None and af >= f["sbs1_min_af"]:
+            ev.append(Evidence("SBS1", -4, "frequency", f"population allele frequency {af:.4g} above {f['sbs1_min_af']}"))
+        elif af is None or af <= f["op4_max_af"]:
+            ev.append(Evidence("OP4", 1, "frequency", "absent from population data" if af is None else f"population allele frequency {af:.2g}"))
+
+    lof = row.get("csq_lof_type")
+    if lof in ("nonsense", "frameshift", "splice") and tsg:
+        n, frac = cfg["null_variant"], row.get("csq_frac_lost")
+        if row.get("csq_nmd") == "predicted":
+            ev.append(Evidence("OVS1", n["decay_predicted"], "consequence", f"{lof} variant in a tumour suppressor, decay predicted"))
+        else:
+            big = frac is not None and float(frac) > n["large_fraction"]
+            pts = n["escape_large"] if big else n["escape_small"]
+            code = "OVS1_Strong" if big else "OVS1_Moderate"
+            ev.append(Evidence(code, pts, "consequence", f"{lof} variant in a tumour suppressor that escapes decay"))
+
+    aa, ppos = row.get("csq_aa_change"), row.get("csq_protein_pos")
+    key = (row.get("chrom"), row.get("pos"), row.get("ref"), row.get("alt"))
+    others = [k for k in kb.known.get(gene, []) if (k["chrom"], k["pos"], k["ref"], k["alt"]) != key] if gene else []
+    rank = {"oncogenic": 0, "likely_oncogenic": 1}
+    same = sorted((k for k in others if aa and k["aa_change"] == aa), key=lambda k: rank[k["strength"]])
+    if same:
+        k = same[0]
+        pts = cfg["same_amino_acid"][k["strength"]]
+        ev.append(Evidence("OS1" if pts >= 4 else "OS1_Moderate", pts, k["source"],
+                           f"same protein change as {k['record']} ({k['strength'].replace('_', ' ')})"))
+    elif csq == "missense" and ppos:
+        near = sorted((k for k in others if k["protein_pos"] == ppos and k["consequence"] == "missense"), key=lambda k: rank[k["strength"]])
+        if near:
+            k = near[0]
+            pts = cfg["same_residue"][k["strength"]]
+            ev.append(Evidence("OM4" if pts >= 2 else "OM4_Supporting", pts, k["source"],
+                               f"different missense at the residue of {k['record']} {k['aa_change']}"))
+
+    if csq in ("inframe_insertion", "inframe_deletion", "stop_lost") and (tsg or onco):
+        ev.append(Evidence("OM2", cfg["protein_length_change"], "consequence", "protein length change in a known cancer gene"))
+    if csq == "synonymous":
+        ev.append(Evidence("SBP2", cfg["synonymous"], "consequence", "synonymous change away from the splice sites"))
+    for p in predictor_evidence(row, germline_rules):
+        up = p.points > 0
+        ev.append(Evidence("OP1" if up else "SBP1", cfg["computational"] * (1 if up else -1), p.source, p.detail))
+
+    pts = sum(e.points for e in ev)
+    cls = class_for(pts, {"classes": cfg["classes"]})
+    if cfg.get("predictor_alone_is_uncertain") and ev and all(e.code in ("OP1", "SBP1") for e in ev):
+        cls = "uncertain"
+    return OncResult(cls, pts, ev)
+
+
+# --- actionability ----------------------------------------------------------
+
+def _exon_number(row: Mapping) -> Optional[int]:
+    e = row.get("csq_exon")
+    return int(str(e).split("/")[0]) if e else None
+
+
+def matches(row: Mapping, kb: Knowledge, rules: dict) -> list[tuple[dict, str]]:
+    """CIViC records whose molecular profile this variant satisfies, with how."""
+    gene, csq = row.get("csq_gene"), row.get("csq_consequence")
+    if not gene:
+        return []
+    aa, ppos, lof = row.get("csq_aa_change"), row.get("csq_protein_pos"), row.get("csq_lof_type")
+    altering = csq in rules["tiers"]["protein_altering"]
+    exon = _exon_number(row)
+    out = []
+    for r in kb.civic.get(gene, []):
+        mt = r["match_type"]
+        if mt == "aa_sub":
+            ok = aa is not None and aa == r["aa_change"]
+        elif mt in ("codon", "codons"):
+            ok = csq in ("missense", "stop_gained", "inframe_deletion", "inframe_insertion") and ppos in (r["codons"] or [])
+        elif mt == "frameshift":
+            ok = csq == "frameshift" and ppos in (r["codons"] or [])
+        elif mt == "exon":
+            ok = altering and exon == r["exon"]
+        elif mt == "exon_deletion":
+            ok = csq == "inframe_deletion" and exon == r["exon"]
+        elif mt == "exon_insertion":
+            ok = csq == "inframe_insertion" and exon == r["exon"]
+        elif mt == "gene":
+            ok = altering
+        elif mt == "lof":
+            ok = lof in ("nonsense", "frameshift", "splice")
+        else:
+            ok = False
+        if ok:
+            out.append((r, "exact" if mt in ("aa_sub", "frameshift") else "category"))
+    return out
+
+
+_WORD = re.compile(r"[a-z0-9]+")
+_STOP = {"cancer", "carcinoma", "of", "the", "and", "tumor", "tumour", "neoplasm", "cell", "disease"}
+
+
+def same_tumour(tumour_type: Optional[str], disease: Optional[str]) -> bool:
+    """Loose text match of a reported tumour type to a CIViC disease name.
+    Placeholder for a proper disease-ontology match."""
+    if not tumour_type or not disease:
+        return False
+    a, b = tumour_type.lower(), disease.lower()
+    if a in b or b in a:
+        return True
+    wa, wb = set(_WORD.findall(a)) - _STOP, set(_WORD.findall(b)) - _STOP
+    return bool(wa) and (wa <= wb or (bool(wb) and wb <= wa))
+
+
+_ORDER = ["I-A", "I-B", "II-C", "II-D"]
+_AMP = {"TIER_I_LEVEL_A": "I-A", "TIER_I_LEVEL_B": "I-B", "TIER_II_LEVEL_C": "II-C", "TIER_II_LEVEL_D": "II-D"}
+
+
+@dataclass
+class TierResult:
+    tier: str                      # I-A, I-B, II-C, II-D, III or IV
+    basis: str
+    records: list[dict] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def tier(row: Mapping, kb: Knowledge, rules: dict, onc: OncResult, tumour_type: Optional[str] = None) -> TierResult:
+    """AMP/ASCO/CAP tier. Without a tumour type the best tier in any tumour
+    type is reported and the basis says so."""
+    if onc.classification in ("benign", "likely_benign"):
+        return TierResult("IV", f"{onc.classification.replace('_', ' ')} by oncogenicity evidence")
+    cfg = rules["tiers"]
+    scored = []
+    for r, how in matches(row, kb, rules):
+        if r["evidence_type"] not in cfg["evidence_types"] or r["direction"] != "SUPPORTS":
+            continue
+        same = True if tumour_type is None else same_tumour(tumour_type, r["disease"])
+        if r["kind"] == "assertion" and r["amp_level"] in _AMP:
+            t = _AMP[r["amp_level"]]
+            if not same and t.startswith("I-"):
+                t = "II-C"
+        else:
+            t = (cfg["same_tumour"] if same else cfg["other_tumour"]).get(r["level"])
+        if t is None:
+            continue
+        scored.append((_ORDER.index(t), 0 if how == "exact" else 1, -(r["rating"] or 0),
+                       {"record": r["record"], "tier": t, "match": how, "profile": r["profile"], "type": r["evidence_type"],
+                        "significance": r["significance"], "disease": r["disease"], "therapies": r["therapies"],
+                        "level": r["level"], "same_tumour": same if tumour_type else None, "link": r["link"]}))
+    if not scored:
+        return TierResult("III", "no matched clinical evidence")
+    scored.sort(key=lambda s: s[:3])
+    best = scored[0][3]
+    basis = f"{best['record']}: {best['profile']}, {best['significance']}" + (f" to {best['therapies']}" if best["therapies"] else "") + f" in {best['disease']}"
+    if tumour_type is None:
+        basis += " (best tier in any tumour type; no tumour type given)"
+    return TierResult(best["tier"], basis, [s[3] for s in scored[:25]])

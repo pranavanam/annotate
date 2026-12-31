@@ -1,0 +1,139 @@
+import json
+
+import pytest
+
+from varanno.germline.engine import load_rules as germline_rules
+from varanno.ingest.civic import ingest, parse_profile
+from varanno.somatic.engine import Knowledge, load_rules, matches, oncogenicity, same_tumour, tier
+
+R, G = load_rules(), germline_rules()
+
+
+@pytest.mark.parametrize("name,mt,aa,codons,exon", [
+    ("BRAF V600E", "aa_sub", "V600E", [600], None),
+    ("VHL R167W (c.499C>T)", "aa_sub", "R167W", [167], None),
+    ("VHL R161* (c.481C>T)", "aa_sub", "R161*", [161], None),
+    ("DNMT3A R882", "codon", None, [882], None),
+    ("KRAS G12/G13", "codons", None, [12, 13], None),
+    ("NPM1 W288FS", "frameshift", None, [288], None),
+    ("KIT Exon 11 Mutation", "exon", None, None, 11),
+    ("EGFR Exon 19 Deletion", "exon_deletion", None, None, 19),
+    ("ERBB2 Exon 20 Insertion", "exon_insertion", None, None, 20),
+    ("KRAS Mutation", "gene", None, None, None),
+    ("PTEN Loss-of-function", "lof", None, None, None),
+    ("ERBB2 Amplification", "other", None, None, None),
+    ("EML4::ALK Fusion", "other", None, None, None),
+    ("EGFR L858R AND EGFR T790M", "other", None, None, None),
+])
+def test_profile_parsing(name, mt, aa, codons, exon):
+    p = parse_profile(name)
+    assert (p["match_type"], p["aa_change"], p["codons"], p["exon"]) == (mt, aa, codons, exon)
+
+
+def ev(profile, level="A", typ="PREDICTIVE", disease="Melanoma", record="EID1", direction="SUPPORTS", **kw):
+    p = parse_profile(profile)
+    return {"record": record, "kind": "evidence", "gene": p["gene"], "profile": profile, "match_type": p["match_type"],
+            "aa_change": p["aa_change"], "codons": p["codons"], "exon": p["exon"], "evidence_type": typ, "level": level,
+            "direction": direction, "significance": "SENSITIVITYRESPONSE", "rating": 4, "origin": "SOMATIC",
+            "disease": disease, "doid": None, "therapies": "Vemurafenib", "amp_level": None, "citation": None, "link": None} | kw
+
+
+KNOWN = [{"gene": "BRAF", "protein_pos": 600, "aa_change": "V600E", "consequence": "missense", "chrom": "7", "pos": 140753336,
+          "ref": "A", "alt": "T", "source": "clinvar", "record": "VCV13961", "strength": "oncogenic"}]
+KB = Knowledge([ev("BRAF V600E"), ev("BRAF V600", level="B", record="EID2"), ev("KRAS Mutation", level="B", record="EID3", disease="Colorectal Cancer"),
+                ev("PTEN Loss-of-function", level="D", record="EID4", disease="Glioblastoma"),
+                ev("EGFR Exon 19 Deletion", record="EID5", disease="Lung Non-small Cell Carcinoma"),
+                ev("BRAF V600E", record="EID6", direction="DOES_NOT_SUPPORT")], KNOWN)
+V600E = {"chrom": "7", "pos": 140753336, "ref": "A", "alt": "T", "csq_gene": "BRAF", "csq_consequence": "missense",
+         "csq_aa_change": "V600E", "csq_protein_pos": 600, "generoles_oncogene": True}
+
+
+def test_exact_and_codon_matches():
+    got = {(r["record"], how) for r, how in matches(V600E, KB, R)}
+    assert got == {("EID1", "exact"), ("EID2", "category"), ("EID6", "exact")}
+    v600k = V600E | {"csq_aa_change": "V600K", "ref": "AC", "alt": "TT"}
+    assert {r["record"] for r, _ in matches(v600k, KB, R)} == {"EID2"}
+
+
+def test_gene_wide_profile_needs_a_protein_change():
+    assert matches({"csq_gene": "KRAS", "csq_consequence": "synonymous"}, KB, R) == []
+    assert len(matches({"csq_gene": "KRAS", "csq_consequence": "missense", "csq_aa_change": "A59T", "csq_protein_pos": 59}, KB, R)) == 1
+
+
+def test_exon_deletion_profile():
+    row = {"csq_gene": "EGFR", "csq_consequence": "inframe_deletion", "csq_exon": "19/28"}
+    assert [r["record"] for r, _ in matches(row, KB, R)] == ["EID5"]
+    assert matches(row | {"csq_exon": "20/28"}, KB, R) == []
+    assert matches(row | {"csq_consequence": "missense"}, KB, R) == []
+
+
+def test_tier_depends_on_tumour_type():
+    o = oncogenicity(V600E, KB, R, G)
+    assert tier(V600E, KB, R, o, "melanoma").tier == "I-A"
+    assert tier(V600E, KB, R, o, "Skin Melanoma").tier == "I-A"
+    assert tier(V600E, KB, R, o, "colorectal cancer").tier == "II-C"
+    t = tier(V600E, KB, R, o)
+    assert t.tier == "I-A" and "no tumour type given" in t.basis
+    # evidence that does not support the association never sets the tier
+    assert all(r["record"] != "EID6" for r in t.records)
+
+
+def test_no_evidence_is_tier_three_and_benign_is_tier_four():
+    row = {"csq_gene": "TTN", "csq_consequence": "missense"}
+    o = oncogenicity(row, KB, R, G)
+    assert tier(row, KB, R, o).tier == "III"
+    common = {"csq_gene": "KRAS", "csq_consequence": "missense", "max_af": 0.2}
+    o = oncogenicity(common, KB, R, G, have_frequency_data=True)
+    assert o.classification == "benign" and [e.code for e in o.evidence] == ["SBVS1"]
+    assert tier(common, KB, R, o, "colorectal cancer").tier == "IV"
+
+
+def test_same_protein_change_counts_only_from_another_variant():
+    # the known record itself: no OS1
+    assert [e.code for e in oncogenicity(V600E, KB, R, G).evidence] == []
+    other = V600E | {"ref": "AC", "alt": "TT"}       # another nucleotide change giving V600E
+    assert [(e.code, e.points) for e in oncogenicity(other, KB, R, G).evidence] == [("OS1", 4)]
+    v600k = other | {"csq_aa_change": "V600K"}
+    assert [(e.code, e.points) for e in oncogenicity(v600k, KB, R, G).evidence] == [("OM4", 2)]
+
+
+def test_null_variant_in_tumour_suppressor():
+    row = {"csq_gene": "PTEN", "csq_consequence": "stop_gained", "csq_lof_type": "nonsense", "csq_nmd": "predicted", "generoles_tsg": True}
+    o = oncogenicity(row, KB, R, G, have_frequency_data=True)
+    assert [(e.code, e.points) for e in o.evidence] == [("OP4", 1), ("OVS1", 8)] and o.classification == "likely_oncogenic"
+    assert tier(row, KB, R, o, "glioblastoma").tier == "II-D"
+    # the same change in a gene with no tumour-suppressor role gets no OVS1
+    o = oncogenicity(row | {"generoles_tsg": False}, KB, R, G)
+    assert o.evidence == []
+
+
+def test_predictor_alone_stays_uncertain():
+    row = {"csq_gene": "X", "csq_consequence": "missense", "alphamissense_am_pathogenicity": 0.01}
+    o = oncogenicity(row, KB, R, G)
+    assert [e.code for e in o.evidence] == ["SBP1"] and o.classification == "uncertain"
+
+
+@pytest.mark.parametrize("a,b,want", [("melanoma", "Skin Melanoma", True), ("Lung adenocarcinoma", "Lung Adenocarcinoma", True),
+                                      ("colorectal cancer", "Colorectal Cancer", True), ("breast cancer", "Melanoma", False),
+                                      (None, "Melanoma", False)])
+def test_same_tumour(a, b, want):
+    assert same_tumour(a, b) is want
+
+
+def test_civic_ingest_keeps_accepted_only(tmp_path):
+    recs = [
+        {"name": "EID1", "status": "ACCEPTED", "evidenceLevel": "A", "evidenceType": "PREDICTIVE", "evidenceDirection": "SUPPORTS",
+         "significance": "SENSITIVITYRESPONSE", "evidenceRating": 5, "variantOrigin": "SOMATIC", "link": "https://civicdb.org/evidence/1",
+         "disease": {"name": "Melanoma", "doid": "1909"}, "therapies": [{"name": "Vemurafenib"}],
+         "molecularProfile": {"name": "BRAF V600E"}, "source": {"citation": "Chapman et al., 2011"}},
+        {"name": "EID2", "status": "SUBMITTED", "evidenceType": "PREDICTIVE", "molecularProfile": {"name": "BRAF V600K"}},
+        {"name": "AID7", "status": "ACCEPTED", "assertionType": "PREDICTIVE", "assertionDirection": "SUPPORTS", "ampLevel": "TIER_I_LEVEL_A",
+         "significance": "SENSITIVITYRESPONSE", "disease": {"name": "Melanoma"}, "therapies": [], "molecularProfile": {"name": "BRAF V600E"}},
+    ]
+    f = tmp_path / "civic.jsonl"
+    f.write_text("\n".join(json.dumps(r) for r in recs))
+    m = ingest(f, tmp_path / "b", "test")
+    assert (m["rows"], m["not_accepted_skipped"], m["matchable_to_small_variants"], m["key"]) == (2, 1, 2, "profile")
+    kb = Knowledge.load(tmp_path / "b" / "civic" / "test" / "data.parquet")
+    o = oncogenicity(V600E, kb, R, G)
+    assert tier(V600E, kb, R, o, "melanoma").tier == "I-A"
