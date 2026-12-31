@@ -14,6 +14,12 @@ sources:
     commercial_use: "yes"
     url: https://ftp.ncbi.nlm.nih.gov/pub/clinvar/vcf_GRCh38/clinvar.vcf.gz
     reviewed: 2026-12-31
+  ensembl:
+    layer: gene-models
+    licence: no restrictions (EMBL-EBI terms of use); MANE is a joint NCBI/EMBL-EBI public set
+    commercial_use: "yes"
+    url: https://ftp.ensembl.org/pub/current_gff3/homo_sapiens/
+    reviewed: 2026-12-31
   clingen:
     layer: classifications
     licence: CC0
@@ -73,4 +79,34 @@ sources:
     licence: GPL-3.0 (confirm implications for precomputed scores)
     commercial_use: confirm
     url: https://github.com/tkzeng/Pangolin
+    reviewed: 2026-12-31
+  generoles:
+    layer: derived-gene-roles
+    licence: derived by varanno from ClinGen, GenCC and CIViC (all CC0)
+    commercial_use: "yes"
+    url: https://github.com/pranavanam/annotate
+    reviewed: 2026-12-31
+  oncogenic:
+    layer: derived-known-oncogenic
+    licence: derived by varanno from ClinVar (public domain) and CIViC (CC0)
+    commercial_use: "yes"
+    url: https://github.com/pranavanam/annotate
+    reviewed: 2026-12-31
+  pathogenic_aa:
+    layer: derived-known-pathogenic
+    licence: derived by varanno from ClinVar (public domain)
+    commercial_use: "yes"
+    url: https://github.com/pranavanam/annotate
+    reviewed: 2026-12-31
+  msk_met:
+    layer: somatic-recurrence
+    licence: ODbL-1.0 via cBioPortal (share-alike for derived databases); study terms to be read in full
+    commercial_use: confirm
+    url: https://www.cbioportal.org/study/summary?id=msk_met_2021
+    reviewed: 2026-12-31
+  cohort_roles:
+    layer: derived-gene-roles
+    licence: derived by varanno from the MSK-MET counts (same terms as msk_met)
+    commercial_use: confirm
+    url: https://www.cbioportal.org/study/summary?id=msk_met_2021
     reviewed: 2026-12-31

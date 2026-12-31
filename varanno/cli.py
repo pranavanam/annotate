@@ -14,11 +14,30 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "alphamissense", "gnomad"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
     i.add_argument("--part", help="gnomad only: name of this chunk, e.g. chr21")
+    i.add_argument("--cds", help="genemodels only: the Ensembl CDS FASTA matching the GFF3")
+    i.add_argument("--genome", help="genemodels only: GRCh38 FASTA, to resolve indels in repeats at exon edges")
+
+    c = sub.add_parser("classify", help="germline classification of an annotated Parquet file")
+    c.add_argument("annotated")
+    c.add_argument("--out", required=True)
+    c.add_argument("--rules", help="rules file; default is the packaged draft")
+    c.add_argument("--bundles", default="bundles", help="for the known pathogenic missense table (PS1, PM5)")
+
+    so = sub.add_parser("somatic", help="oncogenicity and AMP tier for an annotated Parquet file")
+    so.add_argument("annotated")
+    so.add_argument("--out", required=True)
+    so.add_argument("--bundles", default="bundles")
+    so.add_argument("--profile", choices=PROFILES, default="commercial")
+    so.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
+
+    k = sub.add_parser("build-knowledge", help="derive gene roles and known oncogenic changes from the bundles")
+    k.add_argument("--bundles", default="bundles")
+    k.add_argument("--version", required=True)
 
     a = sub.add_parser("annotate", help="annotate a VCF against the bundles")
     a.add_argument("vcf")
@@ -32,7 +51,30 @@ def main(argv=None) -> int:
             flag = "use " if src.allowed(args.profile) else "skip"
             print(f"{flag}  {name:14} {src.layer:22} {src.licence}")
     elif args.cmd == "ingest":
-        from .ingest import alphamissense, clinvar, gnomad
+        from .ingest import alphamissense, clinvar, genelevel, genemodels, gnomad
+        if args.source == "genemodels":
+            if not args.cds:
+                ap.error("genemodels needs --cds")
+            print(json.dumps(genemodels.ingest(args.file, args.bundles, args.cds, args.version, genome_fasta=args.genome), indent=2))
+            return 0
+        if args.source == "civic":
+            from .ingest import civic
+            if not args.version:
+                ap.error("civic needs --version, the download date")
+            print(json.dumps(civic.ingest(args.file.split(","), args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "clinvar-xml":
+            from .ingest import clinvar_xml
+            print(json.dumps(clinvar_xml.ingest(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "clingen":
+            print(json.dumps(genelevel.ingest_clingen_dosage(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "gencc":
+            if not args.version:
+                ap.error("gencc needs --version, the download date")
+            print(json.dumps(genelevel.ingest_gencc(args.file, args.bundles, args.version), indent=2))
+            return 0
         mod = {"clinvar": clinvar, "alphamissense": alphamissense, "gnomad": gnomad}[args.source]
         kw = {"version": args.version} if args.version else {}
         if args.source == "gnomad":
@@ -40,6 +82,15 @@ def main(argv=None) -> int:
                 ap.error("gnomad needs --version, e.g. v4.1-exomes")
             kw["part"] = args.part or "all"
         print(json.dumps(mod.ingest(args.file, args.bundles, **kw), indent=2))
+    elif args.cmd == "somatic":
+        from .somatic.run import classify_file as somatic_file
+        print(json.dumps(somatic_file(args.annotated, args.out, args.bundles, args.tumour_type, profile=args.profile), indent=2))
+    elif args.cmd == "build-knowledge":
+        from .somatic.knowledge import build
+        print(json.dumps(build(args.bundles, args.version), indent=2))
+    elif args.cmd == "classify":
+        from .germline.run import classify_file
+        print(json.dumps(classify_file(args.annotated, args.out, args.rules, args.bundles), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile), indent=2))

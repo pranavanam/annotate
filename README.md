@@ -1,71 +1,153 @@
 # varanno
 
-Open variant annotation engine for germline and somatic variants, built only
-on sources a company may use in clinical reports.
+Open variant annotation and classification for germline and somatic variants,
+built only on sources a company may use in clinical reports. Paid sources are
+kept behind a licence gate so they can be added as plug-ins.
 
-Phase 1 (foundation) is in place:
+Everything here is a **draft for research use. Nothing is clinically
+validated.** Rules live in data files so a clinical geneticist can review and
+change them without touching code.
 
-- **Source registry** (`varanno/sources.yaml`): every source carries its licence.
-  The `commercial` profile uses only sources marked `yes`; `confirm` counts as no.
-- **Normalisation** (`varanno/normalize.py`): chromosome naming, allele trimming,
-  left-alignment when a reference is supplied.
-- **Versioned bundles** (`bundles/<source>/<version>/`): Parquet data plus a
-  manifest with the release, checksum and licence.
-- **ClinVar ingest**: germline classification, review stars, oncogenicity and
-  somatic clinical impact.
-- **AlphaMissense ingest**: one row per variant, highest score across transcripts.
-  Tested on a fixture only; the real file has not been run yet.
-- **Annotation**: a DuckDB join of a VCF against all permitted bundles. Each run
-  writes a `.run.json` that pins the exact source versions used.
+## What it does
 
-## Also in place (draft, not clinically validated)
+| Step | What you get | Where |
+|---|---|---|
+| Sources | Every source carries its licence. The `commercial` profile uses only sources cleared for commercial use; `research` uses everything loaded. | `varanno/sources.yaml` |
+| Bundles | Each source is ingested into a versioned Parquet bundle with a manifest (release, checksum, licence). Every run records the exact versions used. | `bundles/<source>/<version>/` |
+| Consequences | Gene, consequence, protein change, exon, and for truncating variants whether decay (NMD) is predicted and how much protein is lost. MANE Select transcripts, own caller, no VEP needed. | `varanno/consequence.py` |
+| Annotation | DuckDB join of a VCF against variant-level sources (ClinVar, gnomAD, AlphaMissense) and gene-level sources (ClinGen dosage, GenCC, gene roles). | `varanno/annotate.py` |
+| Germline class | ACMG/AMP points (Tavtigian 2020): BA1, BS1 (gene overrides), PM2, PP3/BP4 (AlphaMissense at ClinGen-calibrated thresholds), PVS1 (Abou Tayoun 2018 decision tree), PS1, PM5. | `varanno/germline/` |
+| Somatic class | Oncogenicity points (ClinGen/CGC/VICC, Horak 2022) and AMP/ASCO/CAP tier from matched CIViC evidence, with the tumour type taken into account. | `varanno/somatic/` |
+| Benchmarks | Hold-out test across two ClinVar releases; somatic test against ClinVar's somatic fields. | `benchmarks/` |
 
-- **Hold-out benchmark** (`varanno/benchmark/temporal.py`): truth set from two ClinVar
-  releases, plus a scorer. Not yet run on real data.
-- **Germline points engine** (`varanno/germline/`): rules live in `rules.yaml`.
-  Implements BA1, BS1 (gene overrides only), PM2 at supporting strength and
-  PP3/BP4 from AlphaMissense at ClinGen-calibrated thresholds. PVS1, PS, PM1, PM5,
-  segregation and de novo criteria are not built.
+An existing classification of the same variant (ClinVar, CIViC) is reported
+beside our call but is never used as evidence for it. That is what makes the
+benchmarks below honest.
 
 ## Use
 
 ```
 make setup
-make test                      # tests run locally; there is no GitHub Actions workflow
-curl -o downloads/clinvar.vcf.gz https://ftp.ncbi.nlm.nih.gov/pub/clinvar/vcf_GRCh38/clinvar.vcf.gz
-.venv/bin/varanno ingest clinvar downloads/clinvar.vcf.gz
-.venv/bin/varanno annotate sample.vcf --out annotated.parquet --profile commercial
-.venv/bin/varanno sources --profile commercial
+make test          # tests run locally; there is deliberately no GitHub Actions workflow
+
+V=.venv/bin/varanno
+$V ingest clinvar     downloads/clinvar.vcf.gz
+$V ingest genemodels  downloads/Homo_sapiens.GRCh38.116.chr.gff3.gz \
+       --cds downloads/Homo_sapiens.GRCh38.cds.all.fa.gz \
+       --genome downloads/Homo_sapiens.GRCh38.dna.primary_assembly.fa.gz
+$V ingest clingen     downloads/ClinGen_gene_curation_list_GRCh38.tsv
+$V ingest gencc       downloads/gencc.tsv --version 2026-12-31
+$V ingest alphamissense downloads/AlphaMissense_hg38.tsv.gz
+curl -s <gnomAD chrN sites VCF> | $V ingest gnomad - --version v4.1-exomes --part chrN   # one per chromosome
+$V ingest civic       downloads/civic_evidence.jsonl,downloads/civic_assertions.jsonl --version 2026-12-31
+$V build-knowledge --version 2026-12-31      # gene roles, known oncogenic and pathogenic protein changes
+
+$V annotate sample.vcf --out annotated.parquet --profile commercial
+$V classify annotated.parquet --out germline.parquet
+$V somatic  annotated.parquet --out somatic.parquet --tumour-type "lung adenocarcinoma"
 ```
+
+Where the files come from: ClinVar VCF and monthly XML releases from
+`ftp.ncbi.nlm.nih.gov/pub/clinvar/`; gene models, CDS and genome from
+`ftp.ensembl.org/pub/current_*`; ClinGen dosage from `ftp.clinicalgenome.org`;
+GenCC from `thegencc.org/download`; gnomAD and AlphaMissense from their Google
+buckets; CIViC accepted evidence and assertions exported from its API as JSON
+lines. An older ClinVar release for the hold-out is loaded with
+`$V ingest clinvar-xml ClinVarVCVRelease_2025-12.xml.gz --bundles bundles_old`.
 
 Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work varanno sources`
 
 ## Measured on 31 December 2026
 
-ClinVar release 2026-12-28: 4,627,834 variants ingested in 57 seconds into a
-110 MB Parquet file. One million variants annotated in 3.5 seconds on one machine.
+All numbers are from real data on one 4-core machine. 127 tests pass.
 
-## Real-data checks, 31 December 2026
+**Data loaded**
 
-- AlphaMissense: 71,034,269 variants ingested in 1 min 52 s. The copy on the
-  Google bucket still carries a CC BY-NC-SA header, so the ingest marks it
-  non-commercial. Use the Zenodo copy (CC BY 4.0) for a commercial bundle.
-- gnomAD v4.1 exomes, chromosome 21: streamed 2.25 GB in 3 minutes into a 24 MB
-  part file (838,522 variants with an observed allele).
-- Calibrated AlphaMissense evidence against ClinVar missense variants at two
-  stars or more: 70.0% of 25,317 pathogenic variants receive PP3 and 3.8%
-  wrongly receive BP4; 75.6% of 40,965 benign variants receive BP4 and 2.4%
-  wrongly receive PP3. This is a sanity check, not an independent test,
-  because the calibration itself used ClinVar.
-- Draft engine on chromosome 21 single-nucleotide variants (5,504 with a
-  confident ClinVar call): no benign variant was called pathogenic; 1,284 of
-  4,767 benign variants were called benign or likely benign; 5 of 737
-  pathogenic variants were called likely benign on predictor evidence alone;
-  no pathogenic variant can be called pathogenic yet, because frequency plus
-  predictor evidence tops out at 5 points.
+- ClinVar 2026-12-28: 4,627,834 variants. ClinVar December 2025 (XML): 3,884,538.
+- gnomAD v4.1 exomes, all chromosomes: 76,174,532 variants, 185 GB streamed
+  into 2.0 GB in about 2 hours.
+- AlphaMissense: 71 million variants. Gene models: 19,229 MANE Select
+  transcripts (Ensembl 116), none dropped. ClinGen dosage: 1,555 genes.
+  GenCC: 6,138 genes. CIViC: 5,307 accepted records, 2,742 matchable to small
+  variants.
 
-## Not built yet
+**Consequences.** On a 10% sample of ClinVar (459,997 variants) our consequence
+agrees with ClinVar's own for 99.1%. Most of the rest are genes without a MANE
+Select transcript, and indels at exon edges that can be written two ways.
 
-Left-alignment against a real GRCh38 reference in the pipeline, transcript
-consequences (Ensembl VEP), the full gnomAD run, ClinGen, CIViC, the
-rest of the germline criteria, and the somatic engine.
+**Germline hold-out.** Truth is every variant that ClinVar classifies
+pathogenic or benign in December 2026 and that was uncertain, conflicting or
+absent in December 2025. The engine sees no ClinVar classification of the
+variant, and PS1/PM5 only see the December 2025 release.
+
+| | One star or more | Two stars or more |
+|---|---|---|
+| Variants scored | 208,329 | 9,986 |
+| Pathogenic variants called pathogenic or likely pathogenic | 69.4% (37,397 of 53,868) | 46.6% (1,590 of 3,412) |
+| Of our pathogenic calls, share that ClinVar agrees with | 99.65% | 99.62% |
+| Benign variants called benign or likely benign | 4.8% (7,437 of 154,461) | 4.9% (325 of 6,574) |
+| Of our benign calls, share that ClinVar agrees with | 98.99% | 96.44% |
+| Opposite calls (pathogenic called benign or the reverse) | 0.10% (208) | 0.18% (18) |
+
+What this says: when the engine commits to a call it is almost always right,
+but it leaves too much uncertain. The causes are specific:
+
+- Benign side: 79,001 of 79,320 new benign synonymous variants and 41,622 of
+  42,347 intronic ones stay uncertain. Calling them benign needs a splice
+  predictor (BP4 and BP7), and none is loaded. This is the largest single gap.
+- Missense: 6,817 of 8,126 pathogenic missense variants stay uncertain. PM1
+  (hotspots and domains), functional data and case-level evidence are not built.
+- Loss of function: 36,162 of 43,785 are called. The rest are mostly in genes
+  with no ClinGen or GenCC support for loss of function as the mechanism.
+
+A rule decision the numbers inform: in genes that have a definitive or strong
+GenCC disease link but no ClinGen dosage verdict, the draft applies PVS1 at
+full strength. Lowering it one level instead cuts pathogenic sensitivity from
+69.4% to 21.1% and wrong pathogenic calls from 132 to 6 (precision 99.65% to
+99.95%). This is `lof.presumed_strength_drop` in `germline/rules.yaml` and is
+for the clinical geneticist to decide.
+
+**Somatic, against ClinVar's somatic fields.** Oncogenicity is leave-one-out
+(a variant's own record is never used). Tiers come from CIViC, an independent
+source, and compare the best tier in any tumour type.
+
+| | Commercial profile | Research profile (adds hotspot counts and AlphaMissense) |
+|---|---|---|
+| ClinVar oncogenic or likely, called oncogenic or likely by us | 35.4% (627 of 1,773) | 58.0% (1,028 of 1,773) |
+| ClinVar uncertain, called oncogenic by us | 1.3% (8 of 617) | 2.6% (16 of 617) |
+| ClinVar Tier I, Tier I by us | 61.1% (460 of 753) | same |
+| ClinVar Tier I or II, Tier I or II by us | 62.6% (737 of 1,177) | same |
+
+The research profile uses recurrence counts from the MSK-MET cohort (25,775
+tumours, through cBioPortal, 741 genes fetched) for the hotspot criteria and
+for gene roles by the 20/20 rule. Its licence is ODbL with study terms still
+to be read, so it is marked `confirm` and the commercial profile leaves it out
+automatically. The commercial profile also lacks AlphaMissense here, only
+because the copy that could be downloaded is the non-commercial one.
+
+## Known limits
+
+- No splice predictor. SpliceAI is not free for commercial use; open
+  candidates (OpenSpliceAI, Pangolin) still need their licences confirmed and
+  their accuracy measured.
+- The commercially licensed AlphaMissense copy (Zenodo, CC BY 4.0) has not
+  been loaded, so the commercial profile currently runs without a missense
+  predictor.
+- AlphaMissense thresholds were transcribed from an extracted copy of
+  Bergquist 2025 Table 1 and must be checked against the printed table.
+- Gene roles (tumour suppressor or oncogene) in the commercial profile come
+  from provisional rules over ClinGen, GenCC and CIViC and cover about 130
+  genes. A curated open list is needed.
+- Tumour type is matched to CIViC disease names by text, not by a disease
+  ontology. Fusions, copy number, structural variants, tumour mutational
+  burden and microsatellite status are not handled; 2,565 CIViC records of
+  those kinds are stored but not matched.
+- Cohort protein numbering follows the cohort's transcripts, which for a few
+  genes differ from MANE Select.
+- Input VCFs are trimmed but not left-aligned against the reference. Tumour
+  and normal genotypes are not read; the VCF is treated as a list of sites.
+- No comparison against a paid product has been run yet. The hold-out sets
+  and scorers are ready for one.
+- Germline criteria not built: PS2/PM6 (de novo), PS3/BS3 (functional), PS4,
+  PM1, PM3, PM4, PP1/BS4 (segregation), PP2, BS2, BP7, and ClinGen
+  gene-specific rule sets.

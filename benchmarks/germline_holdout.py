@@ -1,0 +1,83 @@
+"""Germline engine on a temporal hold-out.
+
+Usage: python benchmarks/germline_holdout.py BUNDLES OLD_CLINVAR.parquet [min_stars] [chroms|all] [rules.yaml]
+
+Truth: variants that ClinVar classifies pathogenic or benign in the newest
+release at min_stars or more, and that were uncertain, conflicting or absent
+in the old release. The engine sees no ClinVar data at all, and every other
+input predates the new classifications, so the answers cannot have leaked.
+"chroms" (comma separated) limits the run to chromosomes whose frequency
+data is loaded.
+"""
+import json
+import sys
+import tempfile
+from collections import Counter
+
+import duckdb
+
+from varanno.benchmark import temporal
+from varanno.bundle import find_bundles
+from varanno.consequence import GeneModels
+from varanno.germline.engine import KnownMissense, classify, load_rules
+from varanno.somatic.knowledge import build_pathogenic_aa
+
+root, old = sys.argv[1], sys.argv[2]
+min_stars = int(sys.argv[3]) if len(sys.argv) > 3 else 2
+chroms = sys.argv[4].split(",") if len(sys.argv) > 4 and sys.argv[4] != "all" else None
+p = {b["source"]: b["path"] for b in find_bundles(root)}
+truth = tempfile.mktemp(suffix=".parquet")
+summary = temporal.build(old, p["clinvar"], truth, min_stars=min_stars)
+con = duckdb.connect()
+where = "" if not chroms else " WHERE t.chrom IN (" + ",".join(f"'{c}'" for c in chroms) + ")"
+gn = ", g.af_grpmax, g.af, g.chrom IS NOT NULL AS in_gnomad" if "gnomad" in p else ""
+gj = f" LEFT JOIN read_parquet('{p['gnomad']}') g USING (chrom,pos,ref,alt)" if "gnomad" in p else ""
+rows = con.execute(
+    f"SELECT t.chrom,t.pos,t.ref,t.alt,t.new_class,t.old_class, am.am_pathogenicity{gn} FROM read_parquet('{truth}') t "
+    f"LEFT JOIN read_parquet('{p['alphamissense']}') am USING (chrom,pos,ref,alt){gj}{where}").fetchall()
+cols = [d[0] for d in con.description]
+gm = GeneModels.load(p["ensembl"])
+hi = dict(con.execute(f"SELECT gene,hi_score FROM read_parquet('{p['clingen']}')").fetchall())
+gc = dict(con.execute(f"SELECT gene,best_classification FROM read_parquet('{p['gencc']}')").fetchall())
+R = load_rules(sys.argv[5]) if len(sys.argv) > 5 else load_rules()
+# PS1 and PM5 may only know what ClinVar knew at the old release
+kdir = tempfile.mkdtemp()
+import os
+os.makedirs(f"{kdir}/genemodels"); os.symlink(os.path.dirname(p["ensembl"]), f"{kdir}/genemodels/v")
+build_pathogenic_aa(kdir, "old", gm=gm, clinvar_parquet=old)
+known = KnownMissense.load(f"{kdir}/pathogenic_aa/old/data.parquet")
+tab, by_csq, codes = Counter(), Counter(), Counter()
+for r in rows:
+    d = dict(zip(cols, r))
+    if len(d["ref"]) > 300 or len(d["alt"]) > 300:
+        continue
+    c = gm.annotate(d["chrom"], d["pos"], d["ref"], d["alt"])
+    row = {f"csq_{k}": v for k, v in c.to_dict().items()}
+    row |= {k: d[k] for k in ("chrom", "pos", "ref", "alt")}
+    row |= {"alphamissense_am_pathogenicity": d["am_pathogenicity"], "gnomad_af_grpmax": d.get("af_grpmax"), "gnomad_af": d.get("af"),
+            "clingen_hi_score": hi.get(c.gene), "gencc_best_classification": gc.get(c.gene)}
+    res = classify(row, R, have_frequency_data="gnomad" in p, known=known)
+    call = {"pathogenic": "P", "likely_pathogenic": "P", "benign": "B", "likely_benign": "B"}.get(res.classification, "VUS")
+    tab[(d["new_class"], call)] += 1
+    kind = "loss of function" if c.lof_type else c.consequence if c.consequence in ("missense", "synonymous", "intron") else "other"
+    by_csq[(kind, d["new_class"], call)] += 1
+    for e in res.evidence:
+        codes[(d["new_class"], e.code)] += 1
+g = lambda a, b: tab.get((a, b), 0)
+P, B = sum(g("P", x) for x in ("P", "B", "VUS")), sum(g("B", x) for x in ("P", "B", "VUS"))
+out = {
+    "truth_set": summary, "scored": P + B, "chromosomes": chroms or "all", "pathogenic": P, "benign": B,
+    "pathogenic_called_pathogenic": g("P", "P"), "pathogenic_left_uncertain": g("P", "VUS"), "pathogenic_called_benign": g("P", "B"),
+    "benign_called_benign": g("B", "B"), "benign_left_uncertain": g("B", "VUS"), "benign_called_pathogenic": g("B", "P"),
+    "sensitivity": round(g("P", "P") / P, 4) if P else None, "specificity": round(g("B", "B") / B, 4) if B else None,
+    "serious_discordance": round((g("P", "B") + g("B", "P")) / (P + B), 5) if P + B else None,
+    "precision_of_pathogenic_calls": round(g("P", "P") / (g("P", "P") + g("B", "P")), 4) if g("P", "P") + g("B", "P") else None,
+    "precision_of_benign_calls": round(g("B", "B") / (g("B", "B") + g("P", "B")), 4) if g("B", "B") + g("P", "B") else None,
+}
+print(json.dumps(out, indent=2))
+print("by consequence (kind, truth, call):")
+for k, v in sorted(by_csq.items()):
+    print("  ", k, v)
+print("evidence codes by truth class:")
+for k, v in sorted(codes.items()):
+    print("  ", k, v)

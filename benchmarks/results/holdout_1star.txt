@@ -1,0 +1,76 @@
+{
+  "truth_set": {
+    "truth_rows": 208505,
+    "by_move": {
+      "ABSENT->B": 149237,
+      "ABSENT->P": 51267,
+      "CONFLICT->B": 2783,
+      "CONFLICT->P": 1305,
+      "VUS->B": 2446,
+      "VUS->P": 1467
+    },
+    "serious_flips_p_b": 34,
+    "min_stars": 1
+  },
+  "scored": 208329,
+  "chromosomes": "all",
+  "pathogenic": 53868,
+  "benign": 154461,
+  "pathogenic_called_pathogenic": 37397,
+  "pathogenic_left_uncertain": 16395,
+  "pathogenic_called_benign": 76,
+  "benign_called_benign": 7437,
+  "benign_left_uncertain": 146892,
+  "benign_called_pathogenic": 132,
+  "sensitivity": 0.6942,
+  "specificity": 0.0481,
+  "serious_discordance": 0.001,
+  "precision_of_pathogenic_calls": 0.9965,
+  "precision_of_benign_calls": 0.9899
+}
+by consequence (kind, truth, call):
+   ('intron', 'B', 'B') 725
+   ('intron', 'B', 'VUS') 41622
+   ('intron', 'P', 'B') 1
+   ('intron', 'P', 'VUS') 341
+   ('loss of function', 'B', 'B') 22
+   ('loss of function', 'B', 'P') 131
+   ('loss of function', 'B', 'VUS') 179
+   ('loss of function', 'P', 'P') 36162
+   ('loss of function', 'P', 'VUS') 7623
+   ('missense', 'B', 'B') 5998
+   ('missense', 'B', 'P') 1
+   ('missense', 'B', 'VUS') 9317
+   ('missense', 'P', 'B') 74
+   ('missense', 'P', 'P') 1235
+   ('missense', 'P', 'VUS') 6817
+   ('other', 'B', 'B') 373
+   ('other', 'B', 'VUS') 16773
+   ('other', 'P', 'B') 1
+   ('other', 'P', 'VUS') 1577
+   ('synonymous', 'B', 'B') 319
+   ('synonymous', 'B', 'VUS') 79001
+   ('synonymous', 'P', 'VUS') 37
+evidence codes by truth class:
+   ('B', 'BA1') 1614
+   ('B', 'BP4') 11507
+   ('B', 'PM2_Supporting') 120636
+   ('B', 'PM5') 13
+   ('B', 'PM5_Supporting') 37
+   ('B', 'PP3') 505
+   ('B', 'PVS1') 131
+   ('B', 'PVS1_Moderate') 33
+   ('B', 'PVS1_Strong') 24
+   ('B', 'PVS1_Supporting') 4
+   ('P', 'BA1') 4
+   ('P', 'BP4') 252
+   ('P', 'PM2_Supporting') 53007
+   ('P', 'PM5') 1083
+   ('P', 'PM5_Supporting') 1483
+   ('P', 'PP3') 5888
+   ('P', 'PS1') 94
+   ('P', 'PS1_Moderate') 148
+   ('P', 'PVS1') 36161
+   ('P', 'PVS1_Moderate') 3301
+   ('P', 'PVS1_Strong') 3521
+   ('P', 'PVS1_Supporting') 229

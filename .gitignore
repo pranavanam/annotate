@@ -4,3 +4,4 @@ __pycache__/
 bundles/
 downloads/
 .pytest_cache/
+.tmp/

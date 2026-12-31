@@ -1,0 +1,75 @@
+{
+  "truth_set": {
+    "truth_rows": 9991,
+    "by_move": {
+      "ABSENT->B": 4269,
+      "ABSENT->P": 1900,
+      "CONFLICT->B": 2020,
+      "CONFLICT->P": 1266,
+      "VUS->B": 285,
+      "VUS->P": 251
+    },
+    "serious_flips_p_b": 34,
+    "min_stars": 2
+  },
+  "scored": 9986,
+  "chromosomes": "all",
+  "pathogenic": 3412,
+  "benign": 6574,
+  "pathogenic_called_pathogenic": 1590,
+  "pathogenic_left_uncertain": 1810,
+  "pathogenic_called_benign": 12,
+  "benign_called_benign": 325,
+  "benign_left_uncertain": 6243,
+  "benign_called_pathogenic": 6,
+  "sensitivity": 0.466,
+  "specificity": 0.0494,
+  "serious_discordance": 0.0018,
+  "precision_of_pathogenic_calls": 0.9962,
+  "precision_of_benign_calls": 0.9644
+}
+by consequence (kind, truth, call):
+   ('intron', 'B', 'B') 130
+   ('intron', 'B', 'VUS') 1226
+   ('intron', 'P', 'B') 1
+   ('intron', 'P', 'VUS') 39
+   ('loss of function', 'B', 'B') 1
+   ('loss of function', 'B', 'P') 5
+   ('loss of function', 'B', 'VUS') 8
+   ('loss of function', 'P', 'P') 1351
+   ('loss of function', 'P', 'VUS') 385
+   ('missense', 'B', 'B') 135
+   ('missense', 'B', 'P') 1
+   ('missense', 'B', 'VUS') 816
+   ('missense', 'P', 'B') 11
+   ('missense', 'P', 'P') 239
+   ('missense', 'P', 'VUS') 1201
+   ('other', 'B', 'B') 36
+   ('other', 'B', 'VUS') 821
+   ('other', 'P', 'VUS') 180
+   ('synonymous', 'B', 'B') 23
+   ('synonymous', 'B', 'VUS') 3372
+   ('synonymous', 'P', 'VUS') 5
+evidence codes by truth class:
+   ('B', 'BA1') 213
+   ('B', 'BP4') 631
+   ('B', 'PM2_Supporting') 3153
+   ('B', 'PM5') 6
+   ('B', 'PM5_Supporting') 10
+   ('B', 'PP3') 33
+   ('B', 'PVS1') 5
+   ('B', 'PVS1_Moderate') 5
+   ('B', 'PVS1_Strong') 1
+   ('B', 'PVS1_Supporting') 1
+   ('P', 'BA1') 3
+   ('P', 'BP4') 60
+   ('P', 'PM2_Supporting') 3196
+   ('P', 'PM5') 230
+   ('P', 'PM5_Supporting') 313
+   ('P', 'PP3') 1010
+   ('P', 'PS1') 17
+   ('P', 'PS1_Moderate') 24
+   ('P', 'PVS1') 1351
+   ('P', 'PVS1_Moderate') 169
+   ('P', 'PVS1_Strong') 166
+   ('P', 'PVS1_Supporting') 19

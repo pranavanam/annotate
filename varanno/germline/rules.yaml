@@ -4,7 +4,7 @@
 # STATUS: draft, not clinically validated. Every threshold below must be
 # signed off before any clinical use.
 
-version: 0.1-draft
+version: 0.2-draft
 
 # Points framework: Tavtigian et al. 2020 (Hum Mutat 41:1734), the Bayesian
 # form of ACMG/AMP 2015. Supporting 1, moderate 2, strong 4, very strong 8.
@@ -48,6 +48,38 @@ predictors:
       - {min: 0.906, max: 0.971, points: 2}
       - {min: 0.972, max: 0.989, points: 3}
       - {min: 0.990, points: 4}
+
+# Loss of function (PVS1). Decision tree of Abou Tayoun et al. 2018
+# (Hum Mutat 39:1517), on the MANE Select transcript.
+lof:
+  points: {very_strong: 8, strong: 4, moderate: 2, supporting: 1}
+  # Loss of function must be a known disease mechanism for the gene.
+  # Established: ClinGen haploinsufficiency score 3 (sufficient evidence).
+  clingen_hi_established: [3]
+  # Presumed: the gene has a GenCC gene-disease classification at one of these
+  # levels but no ClinGen dosage verdict (most recessive disease genes).
+  # presumed_strength_drop lowers PVS1 by that many levels for such genes.
+  # Measured on the chromosome 3 hold-out (README): with 0, 68% of new
+  # pathogenic variants are called and 2 of 1,819 pathogenic calls are wrong;
+  # with 1, 16% are called and none are wrong. 0 is the draft default and is
+  # a decision for the clinical geneticist. Set presumed_gencc to [] to
+  # require the ClinGen verdict.
+  presumed_gencc: [Definitive, Strong]
+  presumed_strength_drop: 0
+  # A truncation that escapes decay, or an in-frame exon skip, is strong when
+  # it removes more than this fraction of the protein, otherwise moderate.
+  large_fraction: 0.10
+  start_loss: supporting
+  first_exon_splice: moderate
+
+# Same or neighbouring protein change already classified in ClinVar.
+# PS1: same amino-acid change from a different nucleotide change.
+# PM5: a different missense change at the same residue.
+# The variant's own ClinVar record is never used. A likely pathogenic
+# comparison variant gives one strength level less.
+known_missense:
+  ps1: {pathogenic: 4, likely_pathogenic: 2}
+  pm5: {pathogenic: 2, likely_pathogenic: 1}
 
 # Per-gene overrides, to be filled from ClinGen expert-panel specifications.
 genes: {}

@@ -11,6 +11,7 @@ Each chromosome is written as its own part file under the same version.
 """
 from __future__ import annotations
 
+import fcntl
 import gzip
 import hashlib
 import json
@@ -78,12 +79,14 @@ def ingest(path: str | Path, bundle_root: str | Path, version: str, part: str = 
     folder = Path(bundle_root) / "gnomad" / version
     (folder / "parts").mkdir(parents=True, exist_ok=True)
     out = folder / "parts" / f"{part}.parquet"
+    # written under another name first, so a reader never sees a half-written part
+    tmp = folder / "parts" / f"{part}.partial"
     raw = sys.stdin.buffer if str(path) == "-" else open(path, "rb")
     hr = _HashingReader(raw)
     rows = kept_pass = 0
     buf: list[dict] = []
     try:
-        with gzip.open(hr, "rt", encoding="utf-8") as fh, pq.ParquetWriter(out, SCHEMA, compression="zstd") as w:
+        with gzip.open(hr, "rt", encoding="utf-8") as fh, pq.ParquetWriter(tmp, SCHEMA, compression="zstd") as w:
             for line in fh:
                 if line.startswith("#"):
                     continue
@@ -101,8 +104,12 @@ def ingest(path: str | Path, bundle_root: str | Path, version: str, part: str = 
     finally:
         if raw is not sys.stdin.buffer:
             raw.close()
+    tmp.replace(out)
     src = load_registry()["gnomad"]
     mpath = folder / "manifest.json"
+    # chromosomes are ingested in parallel: take a lock so no part is lost from the manifest
+    lock = open(folder / ".manifest.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
     m = json.loads(mpath.read_text()) if mpath.exists() else {
         "source": "gnomad", "version": version, "layer": src.layer, "licence": src.licence,
         "commercial_use": src.commercial_use, "url": src.url, "genome_build": "GRCh38", "parts": {},
@@ -112,4 +119,5 @@ def ingest(path: str | Path, bundle_root: str | Path, version: str, part: str = 
     m["rows"] = sum(p["rows"] for p in m["parts"].values())
     m["data_glob"] = "parts/*.parquet"
     mpath.write_text(json.dumps(m, indent=2) + "\n")
+    lock.close()
     return m
