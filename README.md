@@ -13,6 +13,8 @@ Phase 1 (foundation) is in place:
   manifest with the release, checksum and licence.
 - **ClinVar ingest**: germline classification, review stars, oncogenicity and
   somatic clinical impact.
+- **AlphaMissense ingest**: one row per variant, highest score across transcripts.
+  Tested on a fixture only; the real file has not been run yet.
 - **Annotation**: a DuckDB join of a VCF against all permitted bundles. Each run
   writes a `.run.json` that pins the exact source versions used.
 
@@ -37,5 +39,5 @@ ClinVar release 2026-12-28: 4,627,834 variants ingested in 57 seconds into a
 ## Not built yet
 
 Left-alignment against a real GRCh38 reference in the pipeline, transcript
-consequences (Ensembl VEP), gnomAD, AlphaMissense, ClinGen, CIViC, the
+consequences (Ensembl VEP), gnomAD, ClinGen, CIViC, the
 benchmark harness, and the rule engines.

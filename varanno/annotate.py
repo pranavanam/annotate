@@ -56,6 +56,13 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
     out_path.parent.mkdir(parents=True, exist_ok=True)
     target = str(out_path).replace("'", "''")
     fmt = "(FORMAT PARQUET, COMPRESSION ZSTD)" if out_path.suffix == ".parquet" else "(FORMAT CSV, DELIMITER '\t', HEADER)"
+    # A source with two rows for one variant would silently multiply the output.
+    n_out = con.execute(f"SELECT count(*) FROM ({sql})").fetchone()[0]
+    if n_out != variants.num_rows:
+        raise RuntimeError(
+            f"annotation produced {n_out} rows for {variants.num_rows} input variants; "
+            "a source bundle has duplicate variant keys"
+        )
     con.execute(f"COPY ({sql}) TO '{target}' {fmt}")
 
     keep = ("source", "version", "licence", "commercial_use", "input_sha256", "rows")

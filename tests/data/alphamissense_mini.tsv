@@ -1,0 +1,8 @@
+# Copyright 2023 DeepMind Technologies Limited
+#
+# Licensed under CC BY 4.0 license
+#CHROM	POS	REF	ALT	genome	uniprot_id	transcript_id	protein_variant	am_pathogenicity	am_class
+chr1	1000	G	A	hg38	P00001	ENST0001.1	V10M	0.9123	likely_pathogenic
+chr1	1000	G	T	hg38	P00001	ENST0001.1	V10L	0.1	likely_benign
+chr1	1000	G	A	hg38	P00002	ENST0002.1	A7T	0.4	ambiguous
+chr7	3000	A	T	hg38	P00003	ENST0003.1	K5N	0.5501	ambiguous

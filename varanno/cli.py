@@ -14,7 +14,7 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar"])
+    i.add_argument("source", choices=["clinvar", "alphamissense"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
@@ -31,8 +31,10 @@ def main(argv=None) -> int:
             flag = "use " if src.allowed(args.profile) else "skip"
             print(f"{flag}  {name:14} {src.layer:22} {src.licence}")
     elif args.cmd == "ingest":
-        from .ingest import clinvar
-        print(json.dumps(clinvar.ingest(args.file, args.bundles, args.version), indent=2))
+        from .ingest import alphamissense, clinvar
+        mod = {"clinvar": clinvar, "alphamissense": alphamissense}[args.source]
+        kw = {"version": args.version} if args.version else {}
+        print(json.dumps(mod.ingest(args.file, args.bundles, **kw), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile), indent=2))
