@@ -118,7 +118,13 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False) -> Re
     row keys used: gene (or clinvar_gene), max_af, and each predictor's column.
     """
     gene = row.get("gene") or row.get("clinvar_gene")
-    ev = frequency_evidence(row.get("max_af"), gene, rules, have_frequency_data) + predictor_evidence(row, rules)
+    max_af = row.get("max_af")
+    if max_af is None:
+        # gnomAD's group-maximum frequency; fall back to the overall frequency.
+        max_af = row.get("gnomad_af_grpmax")
+        if max_af is None:
+            max_af = row.get("gnomad_af")
+    ev = frequency_evidence(max_af, gene, rules, have_frequency_data) + predictor_evidence(row, rules)
     version = str(rules.get("version", ""))
     for e in ev:
         if e.standalone:

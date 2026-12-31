@@ -45,8 +45,27 @@ Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work var
 ClinVar release 2026-12-28: 4,627,834 variants ingested in 57 seconds into a
 110 MB Parquet file. One million variants annotated in 3.5 seconds on one machine.
 
+## Real-data checks, 31 December 2026
+
+- AlphaMissense: 71,034,269 variants ingested in 1 min 52 s. The copy on the
+  Google bucket still carries a CC BY-NC-SA header, so the ingest marks it
+  non-commercial. Use the Zenodo copy (CC BY 4.0) for a commercial bundle.
+- gnomAD v4.1 exomes, chromosome 21: streamed 2.25 GB in 3 minutes into a 24 MB
+  part file (838,522 variants with an observed allele).
+- Calibrated AlphaMissense evidence against ClinVar missense variants at two
+  stars or more: 70.0% of 25,317 pathogenic variants receive PP3 and 3.8%
+  wrongly receive BP4; 75.6% of 40,965 benign variants receive BP4 and 2.4%
+  wrongly receive PP3. This is a sanity check, not an independent test,
+  because the calibration itself used ClinVar.
+- Draft engine on chromosome 21 single-nucleotide variants (5,504 with a
+  confident ClinVar call): no benign variant was called pathogenic; 1,284 of
+  4,767 benign variants were called benign or likely benign; 5 of 737
+  pathogenic variants were called likely benign on predictor evidence alone;
+  no pathogenic variant can be called pathogenic yet, because frequency plus
+  predictor evidence tops out at 5 points.
+
 ## Not built yet
 
 Left-alignment against a real GRCh38 reference in the pipeline, transcript
-consequences (Ensembl VEP), gnomAD, ClinGen, CIViC, the
+consequences (Ensembl VEP), the full gnomAD run, ClinGen, CIViC, the
 rest of the germline criteria, and the somatic engine.

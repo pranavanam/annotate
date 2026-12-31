@@ -31,6 +31,17 @@ def _leading_hash_lines(path) -> int:
     return n
 
 
+def _file_licence(path) -> str | None:
+    """Return the licence named in the file's own header, if any."""
+    with open_text(path) as fh:
+        for line in fh:
+            if not line.startswith("#"):
+                break
+            if "Licensed under" in line:
+                return line.lstrip("# ").strip()
+    return None
+
+
 def ingest(tsv_path: str | Path, bundle_root: str | Path, version: str = "2023-09-19") -> dict:
     folder = Path(bundle_root) / "alphamissense" / version
     folder.mkdir(parents=True, exist_ok=True)
@@ -60,4 +71,14 @@ def ingest(tsv_path: str | Path, bundle_root: str | Path, version: str = "2023-0
         """
     )
     rows = con.execute(f"SELECT count(*) FROM read_parquet('{out}')").fetchone()[0]
-    return write_manifest(folder, load_registry()["alphamissense"], version, tsv_path, rows)
+    # The predictions were relicensed to CC BY 4.0 on Zenodo, but older copies
+    # still carry a non-commercial header. Trust the file in hand: a copy that
+    # says NC is kept out of the commercial profile.
+    extra = {}
+    stated = _file_licence(tsv_path)
+    if stated:
+        extra["licence_in_file"] = stated
+        if "NC" in stated.upper().replace("-", " ").split():
+            extra["commercial_use"] = "no"
+            extra["licence"] = stated + " (this copy; the Zenodo record is CC BY 4.0)"
+    return write_manifest(folder, load_registry()["alphamissense"], version, tsv_path, rows, extra)

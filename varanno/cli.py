@@ -14,10 +14,11 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "alphamissense"])
+    i.add_argument("source", choices=["clinvar", "alphamissense", "gnomad"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
+    i.add_argument("--part", help="gnomad only: name of this chunk, e.g. chr21")
 
     a = sub.add_parser("annotate", help="annotate a VCF against the bundles")
     a.add_argument("vcf")
@@ -31,9 +32,13 @@ def main(argv=None) -> int:
             flag = "use " if src.allowed(args.profile) else "skip"
             print(f"{flag}  {name:14} {src.layer:22} {src.licence}")
     elif args.cmd == "ingest":
-        from .ingest import alphamissense, clinvar
-        mod = {"clinvar": clinvar, "alphamissense": alphamissense}[args.source]
+        from .ingest import alphamissense, clinvar, gnomad
+        mod = {"clinvar": clinvar, "alphamissense": alphamissense, "gnomad": gnomad}[args.source]
         kw = {"version": args.version} if args.version else {}
+        if args.source == "gnomad":
+            if not args.version:
+                ap.error("gnomad needs --version, e.g. v4.1-exomes")
+            kw["part"] = args.part or "all"
         print(json.dumps(mod.ingest(args.file, args.bundles, **kw), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate

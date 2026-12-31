@@ -46,3 +46,13 @@ def test_duplicate_keys_in_a_bundle_are_refused(tmp_path):
     (dst / "manifest.json").write_text(json.dumps(m))
     with pytest.raises(RuntimeError, match="duplicate variant keys"):
         annotate(DATA / "sample.vcf", b, tmp_path / "o.parquet")
+
+
+def test_copy_with_noncommercial_header_is_kept_out_of_commercial_builds(tmp_path):
+    src = (DATA / "alphamissense_mini.tsv").read_text().replace("CC BY 4.0", "CC BY-NC-SA 4.0")
+    f = tmp_path / "am_nc.tsv"; f.write_text(src)
+    b = tmp_path / "bundles"
+    m = alphamissense.ingest(f, b)
+    assert m["commercial_use"] == "no" and "NC" in m["licence_in_file"]
+    run = annotate(DATA / "sample.vcf", b, tmp_path / "o.parquet", "commercial")
+    assert run["sources_excluded_by_licence"] == ["alphamissense"]

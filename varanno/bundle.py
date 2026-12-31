@@ -54,6 +54,6 @@ def find_bundles(root: str | Path) -> list[dict]:
             continue
         latest = versions[-1]
         m = json.loads((latest / "manifest.json").read_text())
-        m["path"] = str(latest / "data.parquet")
+        m["path"] = str(latest / m.get("data_glob", "data.parquet"))
         out.append(m)
     return out
