@@ -168,3 +168,22 @@ def test_recurrence_ingest_and_licence_gate(tmp_path):
     assert (m["rows"], m["commercial_use"], m["content"]) == (1, "confirm", "recurrence")
     assert load_knowledge(tmp_path / "b", "commercial").recurrence == {}
     assert load_knowledge(tmp_path / "b", "research").recurrence == {"BRAF": {600: {"V600E": 804}}}
+
+
+def test_gene_roles_by_the_twenty_twenty_rule(tmp_path):
+    import pyarrow.parquet as pq
+    from varanno.ingest import recurrence
+    genes = [
+        {"gene": "TSG1", "changes": [["R10*", "Nonsense_Mutation", 10, 30], ["A5T", "Missense_Mutation", 5, 40]]},
+        {"gene": "ONC1", "changes": [["G12D", "Missense_Mutation", 12, 80], ["A50T", "Missense_Mutation", 50, 3], ["Q9*", "Nonsense_Mutation", 9, 1]]},
+        {"gene": "QUIET", "changes": [["A5T", "Missense_Mutation", 5, 2], ["Q9*", "Nonsense_Mutation", 9, 1]]},
+    ]
+    f = tmp_path / "c.jsonl"
+    f.write_text("\n".join(json.dumps(g) for g in genes))
+    m = recurrence.derive_roles(f, tmp_path / "b", "v")
+    assert (m["tsg"], m["oncogene"], m["commercial_use"], m["key"]) == (1, 1, "confirm", "gene")
+    rows = {r["gene"]: (r["tsg"], r["oncogene"]) for r in pq.read_table(tmp_path / "b/cohort_roles/v/data.parquet").to_pylist()}
+    assert rows == {"TSG1": (True, False), "ONC1": (False, True)}
+    # the engine accepts a cohort-derived role when it was annotated
+    row = {"csq_gene": "TSG1", "csq_lof_type": "nonsense", "csq_nmd": "predicted", "cohort_roles_tsg": True}
+    assert [e.code for e in oncogenicity(row, KB, R, G).evidence] == ["OVS1"]

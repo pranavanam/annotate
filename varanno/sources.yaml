@@ -104,3 +104,9 @@ sources:
     commercial_use: confirm
     url: https://www.cbioportal.org/study/summary?id=msk_met_2021
     reviewed: 2026-12-31
+  cohort_roles:
+    layer: derived-gene-roles
+    licence: derived by varanno from the MSK-MET counts (same terms as msk_met)
+    commercial_use: confirm
+    url: https://www.cbioportal.org/study/summary?id=msk_met_2021
+    reviewed: 2026-12-31

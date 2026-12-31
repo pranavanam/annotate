@@ -26,10 +26,11 @@ gm = GeneModels.load(p["ensembl"])
 profile = sys.argv[2] if len(sys.argv) > 2 else "commercial"
 kb, R, G = load_knowledge(root, profile), load_rules(), germline_rules()
 con = duckdb.connect()
-roles = {g: (t, o) for g, t, o in con.execute(f"SELECT gene,tsg,oncogene FROM read_parquet('{p['generoles']}')").fetchall()}
-extra, joins, have_freq = "", "", "gnomad" in p
 allowed = {b["source"] for b in find_bundles(root) if profile == "research" or b.get("commercial_use") == "yes"}
 p = {k: v for k, v in p.items() if k in allowed}
+roles = {g: (t, o) for g, t, o in con.execute(f"SELECT gene,tsg,oncogene FROM read_parquet('{p['generoles']}')").fetchall()}
+roles2 = {g: (t, o) for g, t, o in con.execute(f"SELECT gene,tsg,oncogene FROM read_parquet('{p['cohort_roles']}')").fetchall()} if "cohort_roles" in p else {}
+extra, joins, have_freq = "", "", "gnomad" in p
 if "alphamissense" in p:
     extra += ", am.am_pathogenicity"; joins += f" LEFT JOIN read_parquet('{p['alphamissense']}') am USING (chrom,pos,ref,alt)"
 if have_freq:
@@ -45,6 +46,7 @@ for r in rows:
     row["alphamissense_am_pathogenicity"] = d.get("am_pathogenicity")
     row["gnomad_af_grpmax"], row["gnomad_af"] = d.get("af_grpmax"), d.get("af")
     row["generoles_tsg"], row["generoles_oncogene"] = roles.get(c.gene, (False, False))
+    row["cohort_roles_tsg"], row["cohort_roles_oncogene"] = roles2.get(c.gene, (False, False))
     o = oncogenicity(row, kb, R, G, have_frequency_data=have_freq)
     t = tier(row, kb, R, o)
     truth = {"Oncogenic": "oncogenic", "Likely_oncogenic": "oncogenic", "Oncogenic/Likely_oncogenic": "oncogenic",

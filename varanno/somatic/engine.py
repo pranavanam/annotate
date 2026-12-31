@@ -70,7 +70,9 @@ def oncogenicity(row: Mapping, kb: Knowledge, rules: dict, germline_rules: dict,
     cfg = rules["oncogenicity"]
     ev: list[Evidence] = []
     gene, csq = row.get("csq_gene"), row.get("csq_consequence")
-    tsg, onco = bool(row.get("generoles_tsg")), bool(row.get("generoles_oncogene"))
+    # curated-source roles, plus cohort-derived roles when the licence profile let them be annotated
+    tsg = bool(row.get("generoles_tsg")) or bool(row.get("cohort_roles_tsg"))
+    onco = bool(row.get("generoles_oncogene")) or bool(row.get("cohort_roles_oncogene"))
 
     if have_frequency_data:
         f, af = cfg["frequency"], _af(row)

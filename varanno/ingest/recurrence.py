@@ -44,3 +44,45 @@ def ingest(jsonl_path, bundle_root, source: str, version: str, cohort_samples: i
     pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), folder / "data.parquet", compression="zstd")
     return write_manifest(folder, load_registry()[source], version, jsonl_path, len(rows),
                           {"key": "knowledge", "content": "recurrence", "cohort_samples": cohort_samples, "genes_with_mutations": genes})
+
+
+TRUNCATING = ("Nonsense_Mutation", "Frame_Shift_Del", "Frame_Shift_Ins", "Splice_Site")
+
+
+def derive_roles(jsonl_path, bundle_root, version: str, min_fraction: float = 0.20, min_truncating: int = 20,
+                 recurrent_position: int = 10) -> dict:
+    """Gene roles by the 20/20 rule of Vogelstein et al. 2013 (Science 339:1546).
+
+    Tumour suppressor: at least 20% of the gene's mutations are truncating.
+    Oncogene: at least 20% are missense changes at recurrently hit residues,
+    and the gene is not a tumour suppressor by the first test.
+    """
+    rows = []
+    with open(jsonl_path, encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            g = json.loads(line)
+            ch = g.get("changes") or []
+            total = sum(c[3] for c in ch)
+            if not total:
+                continue
+            trunc = sum(c[3] for c in ch if c[1] in TRUNCATING)
+            per_pos: dict[int, int] = {}
+            for c in ch:
+                if c[1] == "Missense_Mutation" and c[2]:
+                    per_pos[c[2]] = per_pos.get(c[2], 0) + c[3]
+            recurrent = sum(n for n in per_pos.values() if n >= recurrent_position)
+            tsg = trunc >= min_truncating and trunc / total >= min_fraction
+            onc = not tsg and recurrent >= min_truncating and recurrent / total >= min_fraction
+            if tsg or onc:
+                rows.append({"gene": g["gene"], "tsg": tsg, "oncogene": onc, "mutations": total,
+                             "truncating_fraction": round(trunc / total, 3), "recurrent_missense_fraction": round(recurrent / total, 3)})
+    rows.sort(key=lambda r: r["gene"])
+    folder = Path(bundle_root) / "cohort_roles" / version
+    folder.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.Table.from_pylist(rows, schema=pa.schema(
+        [("gene", pa.string()), ("tsg", pa.bool_()), ("oncogene", pa.bool_()), ("mutations", pa.int32()),
+         ("truncating_fraction", pa.float32()), ("recurrent_missense_fraction", pa.float32())])), folder / "data.parquet", compression="zstd")
+    return write_manifest(folder, load_registry()["cohort_roles"], version, jsonl_path, len(rows),
+                          {"key": "gene", "rule": "20/20 (Vogelstein 2013)", "tsg": sum(r["tsg"] for r in rows), "oncogene": sum(r["oncogene"] for r in rows)})
