@@ -43,6 +43,8 @@ curl -s <gnomAD chrN sites VCF> | $V ingest gnomad - --version v4.1-exomes --par
        --genome GRCh38.fa --genemodels bundles/genemodels/ensembl-116/data.parquet --out splice_scores.parquet
 $V ingest splice      splice_scores.parquet --version openspliceai-mane-400nt   # scorer runs in its own environment, see the file header
 $V ingest civic       downloads/civic_evidence.jsonl,downloads/civic_assertions.jsonl --version 2026-12-31
+python -c "from varanno.ingest import recurrence as r; r.from_occurrences('tcga_calls.tsv', GENEMODELS, 'tcga_counts.jsonl'); \
+  r.ingest('tcga_counts.jsonl', 'bundles', 'tcga', 'gdc-46', 10190); r.derive_roles('tcga_counts.jsonl', 'bundles', 'gdc-46', source='tcga_roles')"
 $V build-knowledge --version 2026-12-31      # gene roles, known oncogenic and pathogenic protein changes
 
 $V annotate sample.vcf --out annotated.parquet --profile commercial
@@ -62,7 +64,7 @@ Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work var
 
 ## Measured on 31 December 2026
 
-All numbers are from real data on one 4-core machine. 137 tests pass.
+All numbers are from real data on one 4-core machine. 138 tests pass.
 
 **Data loaded**
 
@@ -140,19 +142,28 @@ for the clinical geneticist to decide.
 (a variant's own record is never used). Tiers come from CIViC, an independent
 source, and compare the best tier in any tumour type.
 
-| | Commercial profile | Research profile (adds hotspot counts and AlphaMissense) |
+| | Commercial profile | Research profile (adds MSK-MET counts and AlphaMissense) |
 |---|---|---|
-| ClinVar oncogenic or likely, called oncogenic or likely by us | 35.4% (627 of 1,773) | 58.0% (1,028 of 1,773) |
-| ClinVar uncertain, called oncogenic by us | 1.3% (8 of 617) | 2.6% (16 of 617) |
+| ClinVar oncogenic or likely, called oncogenic or likely by us | 48.2% (854 of 1,773) | 59.7% (1,058 of 1,773) |
+| ClinVar uncertain, called oncogenic by us | 2.6% (16 of 617) | 3.2% (20 of 617) |
 | ClinVar Tier I, Tier I by us | 61.1% (460 of 753) | same |
 | ClinVar Tier I or II, Tier I or II by us | 62.6% (737 of 1,177) | same |
 
-The research profile uses recurrence counts from the MSK-MET cohort (25,775
-tumours, through cBioPortal, 741 genes fetched) for the hotspot criteria and
-for gene roles by the 20/20 rule. Its licence is ODbL with study terms still
-to be read, so it is marked `confirm` and the commercial profile leaves it out
-automatically. The commercial profile also lacks AlphaMissense here, only
-because the copy that could be downloaded is the non-commercial one.
+Hotspot evidence and gene roles (20/20 rule) in the commercial profile come
+from TCGA: 205,322 open-access mutation calls in 740 cancer genes across
+10,190 tumours, fetched from the NCI Genomic Data Commons (release 46) and
+put through varanno's own consequence step, so protein numbering is MANE
+Select. GDC open-access data carries no use restriction beyond citation and
+no re-identification; only counts are stored. Before TCGA was added the
+commercial profile called 35.4% (627 of 1,773).
+
+The research profile adds recurrence counts from the MSK-MET cohort (25,775
+tumours, through cBioPortal) to the TCGA counts. Its licence is ODbL with
+study terms still to be read, so it is marked `confirm` and the commercial
+profile leaves it out automatically. The commercial profile also lacks
+AlphaMissense here, only because the copy that could be downloaded is the
+non-commercial one. The hotspot thresholds of the standard were written for
+about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
 ## Known limits
 

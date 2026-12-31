@@ -15,10 +15,11 @@ from .engine import Knowledge, load_rules, oncogenicity, tier
 
 def load_knowledge(bundle_root, profile: str = "commercial") -> Knowledge:
     """Knowledge the licence profile allows. A recurrence cohort whose terms
-    are not cleared for commercial use is left out of the commercial profile."""
+    are not cleared for commercial use is left out of the commercial profile.
+    Counts from every allowed cohort are added together."""
     ok = [b for b in find_bundles(bundle_root) if profile == "research" or b.get("commercial_use") == "yes"]
     p = {b["source"]: b["path"] for b in ok}
-    rec = next((b["path"] for b in ok if b.get("content") == "recurrence"), None)
+    rec = [b["path"] for b in ok if b.get("content") == "recurrence"]
     return Knowledge.load(p.get("civic"), p.get("oncogenic"), rec)
 
 

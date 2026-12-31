@@ -46,10 +46,54 @@ def ingest(jsonl_path, bundle_root, source: str, version: str, cohort_samples: i
                           {"key": "knowledge", "content": "recurrence", "cohort_samples": cohort_samples, "genes_with_mutations": genes})
 
 
+_TYPE = {"missense": "Missense_Mutation", "inframe_deletion": "In_Frame_Del", "inframe_insertion": "In_Frame_Ins",
+         "stop_gained": "Nonsense_Mutation", "splice_donor": "Splice_Site", "splice_acceptor": "Splice_Site",
+         "synonymous": "Silent", "start_lost": "Translation_Start_Site", "stop_lost": "Nonstop_Mutation"}
+
+
+def from_occurrences(tsv_path, genemodels_parquet, out_jsonl) -> dict:
+    """Turn per-tumour mutation calls into the per-gene counts read by ingest().
+
+    Input: tab-separated chrom, pos, ref, alt, case id (GRCh38; '-' for an
+    empty allele, as GDC writes indels). Each variant is put through
+    varanno's own consequence step, so protein numbering is MANE Select and
+    matches what a patient variant will be compared with. A case counts once
+    per protein change. Only counts leave this function.
+    """
+    from ..consequence import GeneModels
+    gm = GeneModels.load(genemodels_parquet)
+    cases: dict[tuple, set] = {}
+    all_cases, cache = set(), {}
+    with open(tsv_path, encoding="utf-8") as fh:
+        for line in fh:
+            chrom, pos, ref, alt, case = line.rstrip("\n").split("\t")
+            all_cases.add(case)
+            key = (chrom, pos, ref, alt)
+            c = cache.get(key)
+            if c is None:
+                c = cache[key] = gm.annotate(chrom.removeprefix("chr"), int(pos), "" if ref == "-" else ref, "" if alt == "-" else alt)
+            if not c.gene:
+                continue
+            kind = _TYPE.get(c.consequence)
+            if c.consequence == "frameshift":
+                kind = "Frame_Shift_Del" if len(ref.strip("-")) > len(alt.strip("-")) else "Frame_Shift_Ins"
+            if kind is None:
+                continue
+            label = c.aa_change or f"{c.protein_pos}_{c.consequence}"
+            cases.setdefault((c.gene, label, kind, c.protein_pos), set()).add(case)
+    genes: dict[str, list] = {}
+    for (gene, label, kind, ppos), who in cases.items():
+        genes.setdefault(gene, []).append([label, kind, ppos, len(who)])
+    with open(out_jsonl, "w", encoding="utf-8") as out:
+        for gene in sorted(genes):
+            out.write(json.dumps({"gene": gene, "changes": sorted(genes[gene], key=lambda c: -c[3])}) + "\n")
+    return {"genes": len(genes), "protein_changes": len(cases), "cases_with_a_mutation": len(all_cases)}
+
+
 TRUNCATING = ("Nonsense_Mutation", "Frame_Shift_Del", "Frame_Shift_Ins", "Splice_Site")
 
 
-def derive_roles(jsonl_path, bundle_root, version: str, min_fraction: float = 0.20, min_truncating: int = 20,
+def derive_roles(jsonl_path, bundle_root, version: str, source: str = "cohort_roles", min_fraction: float = 0.20, min_truncating: int = 20,
                  recurrent_position: int = 10) -> dict:
     """Gene roles by the 20/20 rule of Vogelstein et al. 2013 (Science 339:1546).
 
@@ -79,10 +123,10 @@ def derive_roles(jsonl_path, bundle_root, version: str, min_fraction: float = 0.
                 rows.append({"gene": g["gene"], "tsg": tsg, "oncogene": onc, "mutations": total,
                              "truncating_fraction": round(trunc / total, 3), "recurrent_missense_fraction": round(recurrent / total, 3)})
     rows.sort(key=lambda r: r["gene"])
-    folder = Path(bundle_root) / "cohort_roles" / version
+    folder = Path(bundle_root) / source / version
     folder.mkdir(parents=True, exist_ok=True)
     pq.write_table(pa.Table.from_pylist(rows, schema=pa.schema(
         [("gene", pa.string()), ("tsg", pa.bool_()), ("oncogene", pa.bool_()), ("mutations", pa.int32()),
          ("truncating_fraction", pa.float32()), ("recurrent_missense_fraction", pa.float32())])), folder / "data.parquet", compression="zstd")
-    return write_manifest(folder, load_registry()["cohort_roles"], version, jsonl_path, len(rows),
+    return write_manifest(folder, load_registry()[source], version, jsonl_path, len(rows),
                           {"key": "gene", "rule": "20/20 (Vogelstein 2013)", "tsg": sum(r["tsg"] for r in rows), "oncogene": sum(r["oncogene"] for r in rows)})

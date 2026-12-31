@@ -2,11 +2,11 @@ profile: research | hotspot data: True | frequency data: True | predictor: True
 oncogenicity (ClinVar, ours):
    ('benign', 'benign') 8
    ('benign', 'uncertain') 4
-   ('oncogenic', 'oncogenic') 1028
-   ('oncogenic', 'uncertain') 745
+   ('oncogenic', 'oncogenic') 1058
+   ('oncogenic', 'uncertain') 715
    ('uncertain', 'benign') 3
-   ('uncertain', 'oncogenic') 16
-   ('uncertain', 'uncertain') 598
+   ('uncertain', 'oncogenic') 20
+   ('uncertain', 'uncertain') 594
 tier (ClinVar, ours):
    ('I', 'I') 460
    ('I', 'II') 82
