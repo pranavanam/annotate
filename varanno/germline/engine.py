@@ -286,6 +286,13 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known
         max_af = row.get("gnomad_af_grpmax")
         if max_af is None:
             max_af = row.get("gnomad_af")
+    # The patient's own population counts too. gnomAD's group maximum leaves
+    # out the Ashkenazi, Finnish and Middle Eastern groups, so for a patient
+    # from one of those the population's own frequency can be the higher one.
+    # It can only raise the frequency used, never lower it.
+    own = row.get("patient_population_af")
+    if own is not None and rules["frequency"].get("patient_population", "include") == "include":
+        max_af = float(own) if max_af is None else max(float(max_af), float(own))
     ev = (lof_evidence(row, rules) + known_missense_evidence(row, rules, known) + hotspot_evidence(row, rules, known)
           + frequency_evidence(max_af, gene, rules, have_frequency_data)
           + splice_evidence(row, rules, predictor_evidence(row, rules)))

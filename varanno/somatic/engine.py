@@ -132,6 +132,15 @@ def oncogenicity(row: Mapping, kb: Knowledge, rules: dict, germline_rules: dict,
         elif n_pos >= h["hotspot_min_samples"]:
             ev.append(Evidence("OP3", 1, "recurrence", f"hotspot residue: {n_pos} tumours, {n_same} with this change"))
 
+    f_cfg = cfg.get("functional")
+    if f_cfg and aa and gene in kb.civic:
+        want = {"GAIN_OF_FUNCTION", "NEOMORPHIC"} | ({"LOSS_OF_FUNCTION", "DOMINANT_NEGATIVE"} if tsg else set())
+        items = sorted({r["record"] for r in kb.civic[gene] if r.get("evidence_type") == "FUNCTIONAL" and r.get("match_type") == "aa_sub"
+                        and r.get("aa_change") == aa and r.get("direction") == "SUPPORTS" and r.get("significance") in want})
+        if items:
+            pts = f_cfg["several_items"] if len(items) > 1 else f_cfg["one_item"]
+            ev.append(Evidence("OS2" if pts >= 4 else "OS2_Moderate", pts, "civic", f"functional evidence: {', '.join(items[:4])}"))
+
     if csq in ("inframe_insertion", "inframe_deletion", "stop_lost") and (tsg or onco):
         ev.append(Evidence("OM2", cfg["protein_length_change"], "consequence", "protein length change in a known cancer gene"))
     if csq == "synonymous":
@@ -249,3 +258,20 @@ def tier(row: Mapping, kb: Knowledge, rules: dict, onc: OncResult, tumour_type: 
     if tumour_type is None:
         basis += " (best tier in any tumour type; no tumour type given)"
     return TierResult(best["tier"], basis, [s[3] for s in scored[:25]])
+
+
+def origin(row: Mapping, rules: dict) -> tuple[str, str]:
+    """(germline | somatic | undetermined, reason) from the matched normal's reads."""
+    cfg = rules["origin"]
+    if "normal_dp" not in row and "normal_vaf" not in row:
+        return "undetermined", "no matched normal"
+    dp, vaf, alt = row.get("normal_dp"), row.get("normal_vaf"), row.get("normal_alt_reads")
+    if dp is None or dp < cfg["min_normal_depth"]:
+        return "undetermined", f"normal depth {dp if dp is not None else 'unknown'} is below {cfg['min_normal_depth']}"
+    if vaf is None:
+        vaf = (alt or 0) / dp
+    if vaf >= cfg["germline_min_normal_vaf"]:
+        return "germline", f"{vaf:.0%} of {dp} reads in the normal"
+    if vaf <= cfg["somatic_max_normal_vaf"] and (alt or 0) <= cfg["somatic_max_normal_alt_reads"]:
+        return "somatic", f"{alt or 0} of {dp} reads in the normal"
+    return "undetermined", f"{vaf:.1%} of {dp} reads in the normal: mosaic, clonal haematopoiesis or tumour cells in the normal"

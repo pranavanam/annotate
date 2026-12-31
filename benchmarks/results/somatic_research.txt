@@ -2,8 +2,8 @@ profile: research | hotspot data: True | frequency data: True | predictor: True
 oncogenicity (ClinVar, ours):
    ('benign', 'benign') 8
    ('benign', 'uncertain') 4
-   ('oncogenic', 'oncogenic') 1058
-   ('oncogenic', 'uncertain') 715
+   ('oncogenic', 'oncogenic') 1070
+   ('oncogenic', 'uncertain') 703
    ('uncertain', 'benign') 3
    ('uncertain', 'oncogenic') 20
    ('uncertain', 'uncertain') 594

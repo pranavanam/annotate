@@ -4,7 +4,7 @@
 # STATUS: draft, not clinically validated. Every threshold below must be
 # signed off before any clinical use.
 
-version: 0.4-draft
+version: 0.5-draft
 
 # Points framework: Tavtigian et al. 2020 (Hum Mutat 41:1734), the Bayesian
 # form of ACMG/AMP 2015. Supporting 1, moderate 2, strong 4, very strong 8.
@@ -30,6 +30,11 @@ frequency:
   # PM2 at supporting strength (ClinGen SVI recommendation v1.0, 2020).
   # Generic default; gene overrides are expected.
   pm2_max_af: 0.0001
+  # Patient ancestry. Frequency evidence always uses the highest frequency in
+  # any population: a variant common anywhere is not a cause of rare disease.
+  # "include" also counts the patient's own population where gnomAD's group
+  # maximum leaves it out; "report_only" just reports it beside the class.
+  patient_population: include
 
 predictors:
   # PP3/BP4 points by score interval, from Table 1 of Bergquist et al. 2025

@@ -85,15 +85,17 @@ def build(bundle_root, version: str) -> dict:
             known.append({"gene": c.gene, "protein_pos": c.protein_pos, "aa_change": c.aa_change, "consequence": c.consequence,
                           "chrom": chrom, "pos": pos, "ref": ref, "alt": alt, "source": "clinvar", "record": f"VCV{vid}",
                           "strength": "oncogenic" if onc == "Oncogenic" else "likely_oncogenic"})
-    for gene, aa, rec, lvl in con.execute(
-            f"SELECT gene, aa_change, record, level FROM read_parquet('{civic}') WHERE match_type='aa_sub' "
-            "AND evidence_type='ONCOGENIC' AND direction='SUPPORTS' AND significance='ONCOGENICITY'").fetchall():
+    for gene, aa, rec, lvl, sig in con.execute(
+            f"SELECT gene, aa_change, record, level, significance FROM read_parquet('{civic}') WHERE match_type='aa_sub' "
+            "AND evidence_type='ONCOGENIC' AND direction='SUPPORTS' "
+            # evidence items say ONCOGENICITY; assertions carry the class itself
+            "AND significance IN ('ONCOGENICITY','ONCOGENIC','LIKELY_ONCOGENIC')").fetchall():
         m = re.fullmatch(r"[A-Z](\d+)(.)", aa)
         known.append({"gene": gene, "protein_pos": int(m[1]), "aa_change": aa,
                       "consequence": "stop_gained" if aa.endswith("*") else "missense",
                       "chrom": None, "pos": None, "ref": None, "alt": None, "source": "civic", "record": rec,
                       # an accepted assertion is CIViC's own classification; a single evidence item is weaker
-                      "strength": "oncogenic" if rec.startswith("AID") else "likely_oncogenic"})
+                      "strength": "oncogenic" if rec.startswith("AID") and sig != "LIKELY_ONCOGENIC" else "likely_oncogenic"})
     f2 = Path(bundle_root) / "oncogenic" / version
     f2.mkdir(parents=True, exist_ok=True)
     pq.write_table(pa.Table.from_pylist(known, schema=pa.schema(

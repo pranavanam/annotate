@@ -16,14 +16,33 @@ from .vcf import read_vcf
 KEY = ("chrom", "pos", "ref", "alt")
 
 
-def _input_table(vcf_path: str | Path) -> pa.Table:
+CALL_FIELDS = (("gt", pa.string()), ("dp", pa.int32()), ("alt_reads", pa.int32()), ("vaf", pa.float32()))
+
+
+def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None) -> tuple[pa.Table, int]:
+    """Variants of the VCF. roles maps a role (sample, tumour, normal) to a
+    sample name; each role then gets <role>_gt, _dp, _alt_reads and _vaf
+    columns, and a variant none of them carries is left out and counted."""
+    from .vcf import read_vcf_calls
+    roles = roles or {}
     cols: dict[str, list] = {"chrom": [], "pos": [], "ref": [], "alt": [], "input_id": []}
-    for rec in read_vcf(vcf_path):
+    cols |= {f"{r}_{f}": [] for r in roles for f, _ in CALL_FIELDS}
+    dropped = 0
+    it = ((rec, {}) for rec in read_vcf(vcf_path)) if not roles else read_vcf_calls(vcf_path, list(roles.values()))
+    for rec, calls in it:
+        if roles and not any(c["gt"] in ("het", "hom", "hemi") or (c["alt_reads"] or 0) > 0 or (c["gt"] is None and (c["vaf"] or 0) > 0)
+                             for c in calls.values()):
+            dropped += 1
+            continue
         c, p, r, a = normalize(rec.chrom, rec.pos, rec.ref, rec.alt)
         cols["chrom"].append(c); cols["pos"].append(p); cols["ref"].append(r); cols["alt"].append(a)
         cols["input_id"].append(f"{rec.chrom}:{rec.pos}:{rec.ref}>{rec.alt}")
-    return pa.table(cols, schema=pa.schema([("chrom", pa.string()), ("pos", pa.int32()), ("ref", pa.string()),
-                                            ("alt", pa.string()), ("input_id", pa.string())]))
+        for role, name in roles.items():
+            for f, _ in CALL_FIELDS:
+                cols[f"{role}_{f}"].append(calls[name][f])
+    schema = [("chrom", pa.string()), ("pos", pa.int32()), ("ref", pa.string()), ("alt", pa.string()), ("input_id", pa.string())]
+    schema += [(f"{r}_{f}", t) for r in roles for f, t in CALL_FIELDS]
+    return pa.table(cols, schema=pa.schema(schema)), dropped
 
 
 def add_consequences(variants: pa.Table, models_path: str) -> pa.Table:
@@ -47,8 +66,12 @@ def add_consequences(variants: pa.Table, models_path: str) -> pa.Table:
     return variants
 
 
-def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path, profile: str = "commercial") -> dict:
-    """Write annotated variants to out_path (.parquet or .tsv) and a run manifest beside it."""
+def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path, profile: str = "commercial",
+             roles: dict[str, str] | None = None) -> dict:
+    """Write annotated variants to out_path (.parquet or .tsv) and a run manifest beside it.
+
+    roles, e.g. {"tumour": "T1", "normal": "N1"} or {"sample": "NA12878"}, adds
+    each sample's genotype, depth and allele fraction; see _input_table."""
     if profile not in ("commercial", "research"):
         raise ValueError(f"unknown profile {profile!r}")
     bundles = find_bundles(bundle_root)
@@ -58,8 +81,9 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         (used if ok else excluded).append(b)
 
     con = duckdb.connect()
-    variants = _input_table(vcf_path)
+    variants, not_carried = _input_table(vcf_path, roles)
     select = ["v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id"]
+    select += [f'v."{c}"' for c in variants.column_names if c.split("_")[0] in (roles or {})]
     # Transcript consequences come first: gene-level sources join on the gene they assign.
     models = next((b for b in used if b.get("key") == "transcript"), None)
     if models is not None:
@@ -106,6 +130,8 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         "profile": profile,
         "input": Path(vcf_path).name,
         "variants": variants.num_rows,
+        "samples": roles or None,
+        "variants_not_carried_by_the_samples": not_carried,
         "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "sources_used": [{k: b.get(k) for k in keep} for b in used],
         "sources_excluded_by_licence": [b["source"] for b in excluded],

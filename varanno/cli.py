@@ -27,6 +27,18 @@ def main(argv=None) -> int:
     c.add_argument("--out", required=True)
     c.add_argument("--rules", help="rules file; default is the packaged draft")
     c.add_argument("--bundles", default="bundles", help="for the known pathogenic missense table (PS1, PM5)")
+    c.add_argument("--ancestry", help="patient's population: afr amr asj eas fin mid nfe sas")
+
+    r = sub.add_parser("run", help="VCF to classified table in one step: germline sample, or tumour with matched normal")
+    r.add_argument("vcf")
+    r.add_argument("--out", required=True, help=".parquet")
+    r.add_argument("--bundles", default="bundles")
+    r.add_argument("--sample", help="germline run: sample name, if the VCF has several")
+    r.add_argument("--tumour", help="tumour run: tumour sample name")
+    r.add_argument("--normal", help="tumour run: matched normal sample name")
+    r.add_argument("--ancestry", help="patient's population: afr amr asj eas fin mid nfe sas")
+    r.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
+    r.add_argument("--profile", choices=PROFILES, default="commercial")
 
     so = sub.add_parser("somatic", help="oncogenicity and AMP tier for an annotated Parquet file")
     so.add_argument("annotated")
@@ -96,7 +108,11 @@ def main(argv=None) -> int:
         print(json.dumps(build(args.bundles, args.version), indent=2))
     elif args.cmd == "classify":
         from .germline.run import classify_file
-        print(json.dumps(classify_file(args.annotated, args.out, args.rules, args.bundles), indent=2))
+        print(json.dumps(classify_file(args.annotated, args.out, args.rules, args.bundles, ancestry=args.ancestry), indent=2))
+    elif args.cmd == "run":
+        from .pipeline import run
+        print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
+                             args.tumour_type, args.profile), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile), indent=2))

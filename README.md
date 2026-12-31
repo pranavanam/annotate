@@ -12,16 +12,18 @@ change them without touching code.
 
 | Step | What you get | Where |
 |---|---|---|
+| Run | One command from a VCF to a classified table, for a germline sample or a tumour with matched normal, with the patient's ancestry. | `varanno/pipeline.py` |
 | Sources | Every source carries its licence. The `commercial` profile uses only sources cleared for commercial use; `research` uses everything loaded. | `varanno/sources.yaml` |
 | Bundles | Each source is ingested into a versioned Parquet bundle with a manifest (release, checksum, licence). Every run records the exact versions used. | `bundles/<source>/<version>/` |
 | Consequences | Gene, consequence, protein change, exon, and for truncating variants whether decay (NMD) is predicted and how much protein is lost. MANE Select transcripts, own caller, no VEP needed. | `varanno/consequence.py` |
 | Annotation | DuckDB join of a VCF against variant-level sources (ClinVar, gnomAD, AlphaMissense) and gene-level sources (ClinGen dosage, GenCC, gene roles). | `varanno/annotate.py` |
 | Germline class | ACMG/AMP points (Tavtigian 2020): BA1, BS1 (gene overrides), PM2, PP3/BP4 (AlphaMissense at ClinGen-calibrated thresholds; splice predictor), BP7, PVS1 (Abou Tayoun 2018 decision tree), PS1, PM5, PM1 (hotspots counted from ClinVar). | `varanno/germline/` |
-| Somatic class | Oncogenicity points (ClinGen/CGC/VICC, Horak 2022) and AMP/ASCO/CAP tier from matched CIViC evidence, with the tumour type taken into account. | `varanno/somatic/` |
+| Somatic class | Oncogenicity points (ClinGen/CGC/VICC, Horak 2022; hotspots from TCGA, functional evidence and assertions from CIViC) and AMP/ASCO/CAP tier from matched CIViC evidence, with the tumour type taken into account. | `varanno/somatic/` |
 | Benchmarks | Hold-out test across two ClinVar releases; somatic test against ClinVar's somatic fields. | `benchmarks/` |
 
-An existing classification of the same variant (ClinVar, CIViC) is reported
-beside our call but is never used as evidence for it. That is what makes the
+An existing classification of the same variant (ClinVar, CIViC) is never used
+as evidence for our computed class. `run` shows it as the reported class,
+with ours beside it. That is what makes the
 benchmarks below honest.
 
 ## Use
@@ -47,6 +49,12 @@ python -c "from varanno.ingest import recurrence as r; r.from_occurrences('tcga_
   r.ingest('tcga_counts.jsonl', 'bundles', 'tcga', 'gdc-46', 10190); r.derive_roles('tcga_counts.jsonl', 'bundles', 'gdc-46', source='tcga_roles')"
 $V build-knowledge --version 2026-12-31      # gene roles, known oncogenic and pathogenic protein changes
 
+# one step, from a VCF with genotypes to a classified table
+$V run patient.vcf --out patient.parquet --ancestry sas                       # germline sample
+$V run pair.vcf --out pair.parquet --tumour T1 --normal N1 --ancestry sas \
+       --tumour-type "lung adenocarcinoma"                                       # tumour with matched normal
+
+# or step by step
 $V annotate sample.vcf --out annotated.parquet --profile commercial
 $V classify annotated.parquet --out germline.parquet
 $V somatic  annotated.parquet --out somatic.parquet --tumour-type "lung adenocarcinoma"
@@ -62,9 +70,27 @@ lines. An older ClinVar release for the hold-out is loaded with
 
 Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work varanno sources`
 
+**Patient-aware runs.** `run` reads each sample's genotype, depth and allele
+fraction (GT, AD, DP, AF as GATK, DeepVariant and Mutect2 write them) and
+drops variants the named samples do not carry.
+
+- Ancestry (`--ancestry`, one of afr amr asj eas fin mid nfe sas, from the
+  request form): the frequency in the patient's population is reported beside
+  the class. For the class itself the highest frequency in any population is
+  still what counts, because a variant common anywhere is not a cause of rare
+  disease; the patient's population is added to that maximum (gnomAD's own
+  group maximum leaves out Ashkenazi, Finnish and Middle Eastern), so ancestry
+  can make a call more cautious and never less.
+- Tumour with matched normal: a variant at 25% or more of the normal's reads
+  is germline and is reported with its germline class; at most one read and
+  2% in the normal is somatic and gets oncogenicity and tier; anything between
+  (mosaic, clonal haematopoiesis, tumour cells in the normal) or a normal
+  below 10 reads is left undetermined and said so. Tumour-only runs conclude
+  nothing about origin. These numbers are in `somatic/rules.yaml` for review.
+
 ## Measured on 31 December 2026
 
-All numbers are from real data on one 4-core machine. 140 tests pass.
+All numbers are from real data on one 4-core machine. 149 tests pass.
 
 **Data loaded**
 
@@ -151,7 +177,7 @@ source, and compare the best tier in any tumour type.
 
 | | Commercial profile | Research profile (adds MSK-MET counts and AlphaMissense) |
 |---|---|---|
-| ClinVar oncogenic or likely, called oncogenic or likely by us | 48.2% (854 of 1,773) | 59.7% (1,058 of 1,773) |
+| ClinVar oncogenic or likely, called oncogenic or likely by us | 49.2% (872 of 1,773) | 60.3% (1,070 of 1,773) |
 | ClinVar uncertain, called oncogenic by us | 2.6% (16 of 617) | 3.2% (20 of 617) |
 | ClinVar Tier I, Tier I by us | 61.1% (460 of 753) | same |
 | ClinVar Tier I or II, Tier I or II by us | 62.6% (737 of 1,177) | same |
@@ -195,6 +221,12 @@ about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
   those kinds are stored but not matched.
 - Cohort protein numbering follows the cohort's transcripts, which for a few
   genes differ from MANE Select.
+- Somatic callers that write read counts in their own fields (Strelka's
+  tier counts) are not read yet; GT, AD, DP and AF are.
+- `run` reports an existing expert classification of the same variant where
+  there is one (ClinVar at two stars or more for germline; a CIViC assertion
+  or ClinVar's somatic classification for tumours) and keeps our computed
+  class beside it. Which records qualify is a policy choice to confirm.
 - Input VCFs are trimmed but not left-aligned against the reference. Tumour
   and normal genotypes are not read; the VCF is treated as a list of sites.
 - No comparison against a paid product has been run yet. The hold-out sets
