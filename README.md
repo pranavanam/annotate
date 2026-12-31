@@ -18,6 +18,15 @@ Phase 1 (foundation) is in place:
 - **Annotation**: a DuckDB join of a VCF against all permitted bundles. Each run
   writes a `.run.json` that pins the exact source versions used.
 
+## Also in place (draft, not clinically validated)
+
+- **Hold-out benchmark** (`varanno/benchmark/temporal.py`): truth set from two ClinVar
+  releases, plus a scorer. Not yet run on real data.
+- **Germline points engine** (`varanno/germline/`): rules live in `rules.yaml`.
+  Implements BA1, BS1 (gene overrides only), PM2 at supporting strength and
+  PP3/BP4 from AlphaMissense at ClinGen-calibrated thresholds. PVS1, PS, PM1, PM5,
+  segregation and de novo criteria are not built.
+
 ## Use
 
 ```
@@ -40,4 +49,4 @@ ClinVar release 2026-12-28: 4,627,834 variants ingested in 57 seconds into a
 
 Left-alignment against a real GRCh38 reference in the pipeline, transcript
 consequences (Ensembl VEP), gnomAD, ClinGen, CIViC, the
-benchmark harness, and the rule engines.
+rest of the germline criteria, and the somatic engine.

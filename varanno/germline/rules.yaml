@@ -1,0 +1,48 @@
+# Germline classification rules as data. Changing a guideline is a change to
+# this file, reviewed by a clinical geneticist, not a code change.
+#
+# STATUS: draft, not clinically validated. Every threshold below must be
+# signed off before any clinical use.
+
+version: 0.1-draft
+
+# Points framework: Tavtigian et al. 2020 (Hum Mutat 41:1734), the Bayesian
+# form of ACMG/AMP 2015. Supporting 1, moderate 2, strong 4, very strong 8.
+classes:            # inclusive point ranges
+  pathogenic: {min: 10}
+  likely_pathogenic: {min: 6, max: 9}
+  uncertain: {min: 0, max: 5}
+  likely_benign: {min: -6, max: -1}
+  benign: {max: -7}
+
+frequency:
+  # BA1: stand-alone benign. ACMG default 5% (Ghosh et al. 2018). Applied to
+  # the highest frequency across populations, so no ancestry can hide it.
+  ba1_min_af: 0.05
+  # BS1: strong benign (-4). Disease-specific, so there is NO generic value.
+  # It fires only where a gene override sets bs1_min_af.
+  bs1_min_af: null
+  # PM2 at supporting strength (ClinGen SVI recommendation v1.0, 2020).
+  # Generic default; gene overrides are expected.
+  pm2_max_af: 0.0001
+
+predictors:
+  # PP3/BP4 points by score interval, from Table 1 of Bergquist et al. 2025
+  # (Genet Med 27:101402), the ClinGen SVI calibration. Intervals are
+  # inclusive. Benign evidence stops at -3 for AlphaMissense in that table.
+  # Transcribed from an extracted copy of the table: check against the
+  # printed table before clinical use.
+  alphamissense:
+    column: alphamissense_am_pathogenicity
+    intervals:
+      - {max: 0.070, points: -3}
+      - {min: 0.071, max: 0.099, points: -2}
+      - {min: 0.100, max: 0.169, points: -1}
+      - {min: 0.170, max: 0.791, points: 0}
+      - {min: 0.792, max: 0.905, points: 1}
+      - {min: 0.906, max: 0.971, points: 2}
+      - {min: 0.972, max: 0.989, points: 3}
+      - {min: 0.990, points: 4}
+
+# Per-gene overrides, to be filled from ClinGen expert-panel specifications.
+genes: {}
