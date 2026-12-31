@@ -32,7 +32,12 @@ def load_rules(path: str | Path | None = None) -> dict:
 class Knowledge:
     """CIViC records and known oncogenic protein changes, indexed by gene."""
 
-    def __init__(self, civic_rows: list[dict], oncogenic_rows: list[dict]):
+    def __init__(self, civic_rows: list[dict], oncogenic_rows: list[dict], recurrence_rows: list[dict] | None = None):
+        # gene -> protein position -> {protein change: tumour samples}
+        self.recurrence: dict[str, dict[int, dict[str, int]]] = {}
+        for r in recurrence_rows or []:
+            d = self.recurrence.setdefault(r["gene"], {}).setdefault(r["protein_pos"], {})
+            d[r["aa_change"]] = d.get(r["aa_change"], 0) + r["samples"]
         self.civic: dict[str, list[dict]] = {}
         for r in civic_rows:
             if r.get("gene") and r.get("match_type") != "other":
@@ -42,9 +47,9 @@ class Knowledge:
             self.known.setdefault(r["gene"], []).append(r)
 
     @classmethod
-    def load(cls, civic_parquet=None, oncogenic_parquet=None) -> "Knowledge":
+    def load(cls, civic_parquet=None, oncogenic_parquet=None, recurrence_parquet=None) -> "Knowledge":
         rd = lambda p: pq.read_table(p).to_pylist() if p else []
-        return cls(rd(civic_parquet), rd(oncogenic_parquet))
+        return cls(rd(civic_parquet), rd(oncogenic_parquet), rd(recurrence_parquet))
 
 
 @dataclass
@@ -105,6 +110,21 @@ def oncogenicity(row: Mapping, kb: Knowledge, rules: dict, germline_rules: dict,
             pts = cfg["same_residue"][k["strength"]]
             ev.append(Evidence("OM4" if pts >= 2 else "OM4_Supporting", pts, k["source"],
                                f"different missense at the residue of {k['record']} {k['aa_change']}"))
+
+    if csq == "missense" and aa and ppos and gene in kb.recurrence:
+        h = cfg["hotspot"]
+        at = kb.recurrence[gene].get(ppos, {})
+        n_pos, n_same = sum(at.values()), at.get(aa, 0)
+        have = {e.code.split("_")[0] for e in ev}
+        if n_same >= h["change_min_samples"] and n_pos >= h["position_min_samples"]:
+            if "OS1" not in have:      # the standard does not allow OS1 and OS3 together
+                ev = [e for e in ev if not e.code.startswith("OM4")]
+                ev.append(Evidence("OS3", 4, "recurrence", f"hotspot: {n_same} tumours with this change, {n_pos} at the residue"))
+        elif n_same >= h["change_min_samples"]:
+            if "OM4" not in have:
+                ev.append(Evidence("OM3", 2, "recurrence", f"hotspot: {n_same} tumours with this change, {n_pos} at the residue"))
+        elif n_pos >= h["hotspot_min_samples"]:
+            ev.append(Evidence("OP3", 1, "recurrence", f"hotspot residue: {n_pos} tumours, {n_same} with this change"))
 
     if csq in ("inframe_insertion", "inframe_deletion", "stop_lost") and (tsg or onco):
         ev.append(Evidence("OM2", cfg["protein_length_change"], "consequence", "protein length change in a known cancer gene"))

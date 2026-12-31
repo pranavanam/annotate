@@ -13,14 +13,18 @@ from ..germline.engine import load_rules as load_germline_rules
 from .engine import Knowledge, load_rules, oncogenicity, tier
 
 
-def load_knowledge(bundle_root) -> Knowledge:
-    p = {b["source"]: b["path"] for b in find_bundles(bundle_root)}
-    return Knowledge.load(p.get("civic"), p.get("oncogenic"))
+def load_knowledge(bundle_root, profile: str = "commercial") -> Knowledge:
+    """Knowledge the licence profile allows. A recurrence cohort whose terms
+    are not cleared for commercial use is left out of the commercial profile."""
+    ok = [b for b in find_bundles(bundle_root) if profile == "research" or b.get("commercial_use") == "yes"]
+    p = {b["source"]: b["path"] for b in ok}
+    rec = next((b["path"] for b in ok if b.get("content") == "recurrence"), None)
+    return Knowledge.load(p.get("civic"), p.get("oncogenic"), rec)
 
 
-def classify_file(annotated, out, bundle_root, tumour_type: str | None = None, rules_path=None) -> dict:
+def classify_file(annotated, out, bundle_root, tumour_type: str | None = None, rules_path=None, profile: str = "commercial") -> dict:
     rules, grules = load_rules(rules_path), load_germline_rules()
-    kb = load_knowledge(bundle_root)
+    kb = load_knowledge(bundle_root, profile)
     t = pq.read_table(annotated)
     have_freq = any(c.startswith("gnomad_") for c in t.column_names)
     onc_c, onc_p, onc_codes, tiers, basis, recs = [], [], [], [], [], []
@@ -35,4 +39,4 @@ def classify_file(annotated, out, bundle_root, tumour_type: str | None = None, r
           .append_column("amp_tier_basis", pa.array(basis)).append_column("amp_tier_records", pa.array(recs)))
     pq.write_table(t, out, compression="zstd")
     return {"variants": t.num_rows, "tumour_type": tumour_type, "rules_version": str(rules.get("version")),
-            "frequency_data": have_freq, "oncogenicity": dict(Counter(onc_c)), "tiers": dict(Counter(tiers))}
+            "frequency_data": have_freq, "profile": profile, "hotspot_data": bool(kb.recurrence), "oncogenicity": dict(Counter(onc_c)), "tiers": dict(Counter(tiers))}

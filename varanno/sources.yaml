@@ -98,3 +98,9 @@ sources:
     commercial_use: "yes"
     url: https://github.com/pranavanam/annotate
     reviewed: 2026-12-31
+  msk_met:
+    layer: somatic-recurrence
+    licence: ODbL-1.0 via cBioPortal (share-alike for derived databases); study terms to be read in full
+    commercial_use: confirm
+    url: https://www.cbioportal.org/study/summary?id=msk_met_2021
+    reviewed: 2026-12-31

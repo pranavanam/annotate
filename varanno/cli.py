@@ -32,6 +32,7 @@ def main(argv=None) -> int:
     so.add_argument("annotated")
     so.add_argument("--out", required=True)
     so.add_argument("--bundles", default="bundles")
+    so.add_argument("--profile", choices=PROFILES, default="commercial")
     so.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
 
     k = sub.add_parser("build-knowledge", help="derive gene roles and known oncogenic changes from the bundles")
@@ -83,7 +84,7 @@ def main(argv=None) -> int:
         print(json.dumps(mod.ingest(args.file, args.bundles, **kw), indent=2))
     elif args.cmd == "somatic":
         from .somatic.run import classify_file as somatic_file
-        print(json.dumps(somatic_file(args.annotated, args.out, args.bundles, args.tumour_type), indent=2))
+        print(json.dumps(somatic_file(args.annotated, args.out, args.bundles, args.tumour_type, profile=args.profile), indent=2))
     elif args.cmd == "build-knowledge":
         from .somatic.knowledge import build
         print(json.dumps(build(args.bundles, args.version), indent=2))

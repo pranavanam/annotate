@@ -137,3 +137,34 @@ def test_civic_ingest_keeps_accepted_only(tmp_path):
     kb = Knowledge.load(tmp_path / "b" / "civic" / "test" / "data.parquet")
     o = oncogenicity(V600E, kb, R, G)
     assert tier(V600E, kb, R, o, "melanoma").tier == "I-A"
+
+
+def test_hotspot_evidence_from_recurrence_counts():
+    rec = [{"gene": "BRAF", "protein_pos": 600, "aa_change": "V600E", "mutation_type": "Missense_Mutation", "samples": 800},
+           {"gene": "BRAF", "protein_pos": 600, "aa_change": "V600K", "mutation_type": "Missense_Mutation", "samples": 49},
+           {"gene": "BRAF", "protein_pos": 600, "aa_change": "V600R", "mutation_type": "Missense_Mutation", "samples": 3},
+           {"gene": "BRAF", "protein_pos": 469, "aa_change": "G469A", "mutation_type": "Missense_Mutation", "samples": 30},
+           {"gene": "BRAF", "protein_pos": 469, "aa_change": "G469V", "mutation_type": "Missense_Mutation", "samples": 4}]
+    kb = Knowledge([], [], rec)
+    row = lambda aa, pos: {"csq_gene": "BRAF", "csq_consequence": "missense", "csq_aa_change": aa, "csq_protein_pos": pos}
+    code = lambda aa, pos: [(e.code, e.points) for e in oncogenicity(row(aa, pos), kb, R, G).evidence]
+    assert code("V600E", 600) == [("OS3", 4)]
+    assert code("V600R", 600) == [("OP3", 1)]          # rare change at a hot residue
+    assert code("G469A", 469) == [("OM3", 2)]          # recurrent change, residue under 50
+    assert code("G469V", 469) == [("OP3", 1)]
+    assert code("A100T", 100) == []
+    # OS1 and OS3 are not counted together
+    kb2 = Knowledge([], KNOWN, rec)
+    other = V600E | {"ref": "AC", "alt": "TT"}
+    assert [e.code for e in oncogenicity(other, kb2, R, G).evidence] == ["OS1"]
+
+
+def test_recurrence_ingest_and_licence_gate(tmp_path):
+    from varanno.ingest import recurrence
+    from varanno.somatic.run import load_knowledge
+    f = tmp_path / "c.jsonl"
+    f.write_text(json.dumps({"gene": "BRAF", "changes": [["V600E", "Missense_Mutation", 600, 804], ["X1_splice", "Splice_Site", 1, 9]]}) + "\n")
+    m = recurrence.ingest(f, tmp_path / "b", "msk_met", "2021", 25775)
+    assert (m["rows"], m["commercial_use"], m["content"]) == (1, "confirm", "recurrence")
+    assert load_knowledge(tmp_path / "b", "commercial").recurrence == {}
+    assert load_knowledge(tmp_path / "b", "research").recurrence == {"BRAF": {600: {"V600E": 804}}}

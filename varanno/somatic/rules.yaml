@@ -25,13 +25,21 @@ oncogenicity:
   same_residue:             # OM4: different missense at a residue with a known oncogenic missense
     oncogenic: 2
     likely_oncogenic: 1
+  # Hotspots, from recurrence counts in a tumour cohort. Thresholds are the
+  # standard's, which were written for cancerhotspots.org (about 24,000
+  # tumours); the cohort used here should be of similar size.
+  hotspot:
+    position_min_samples: 50      # OS3 needs this many at the residue ...
+    change_min_samples: 10        # ... and this many with the same protein change (4 points)
+    # OM3: same change seen change_min_samples times at a quieter residue (2 points)
+    # OP3: a rarer change at a residue with at least hotspot_min_samples (1 point)
+    hotspot_min_samples: 10
   protein_length_change: 2  # OM2: in-frame indel or stop-loss in a known cancer gene
   computational: 1          # OP1 / SBP1 from the calibrated predictor, one point either way
   synonymous: -1            # SBP2
   # A computational prediction alone never moves a variant out of uncertain.
   predictor_alone_is_uncertain: true
-  # Not built yet: OS2 (functional studies), OS3/OM3/OP3 (hotspot counts),
-  # OM1 (functional domain), OP2, SBS2.
+  # Not built yet: OS2 (functional studies), OM1 (functional domain), OP2, SBS2.
 
 # Clinical actionability: AMP/ASCO/CAP 2017 (Li et al., J Mol Diagn 19:4).
 # CIViC evidence levels map to tiers the way CIViC documents the relationship.

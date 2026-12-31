@@ -1,6 +1,6 @@
 """Somatic engine against ClinVar's somatic classifications.
 
-Usage: python benchmarks/somatic_clinvar.py BUNDLES
+Usage: python benchmarks/somatic_clinvar.py BUNDLES [commercial|research]
 
 Oncogenicity is scored against ClinVar's oncogenicity field. The engine never
 uses a variant's own ClinVar record, only other variants with the same
@@ -23,10 +23,13 @@ from varanno.somatic.run import load_knowledge
 root = sys.argv[1]
 p = {b["source"]: b["path"] for b in find_bundles(root)}
 gm = GeneModels.load(p["ensembl"])
-kb, R, G = load_knowledge(root), load_rules(), germline_rules()
+profile = sys.argv[2] if len(sys.argv) > 2 else "commercial"
+kb, R, G = load_knowledge(root, profile), load_rules(), germline_rules()
 con = duckdb.connect()
 roles = {g: (t, o) for g, t, o in con.execute(f"SELECT gene,tsg,oncogene FROM read_parquet('{p['generoles']}')").fetchall()}
 extra, joins, have_freq = "", "", "gnomad" in p
+allowed = {b["source"] for b in find_bundles(root) if profile == "research" or b.get("commercial_use") == "yes"}
+p = {k: v for k, v in p.items() if k in allowed}
 if "alphamissense" in p:
     extra += ", am.am_pathogenicity"; joins += f" LEFT JOIN read_parquet('{p['alphamissense']}') am USING (chrom,pos,ref,alt)"
 if have_freq:
@@ -51,7 +54,7 @@ for r in rows:
         onc[(truth, ours)] += 1
     if d["somatic_impact"] and d["somatic_impact"].startswith("Tier_"):
         tr[(d["somatic_impact"].split("_")[1], t.tier.split("-")[0])] += 1
-print("frequency data:", have_freq, "| predictor:", "alphamissense" in p)
+print("profile:", profile, "| hotspot data:", bool(kb.recurrence), "| frequency data:", have_freq, "| predictor:", "alphamissense" in p)
 print("oncogenicity (ClinVar, ours):")
 for k, v in sorted(onc.items()):
     print("  ", k, v)
