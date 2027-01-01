@@ -86,6 +86,19 @@ def _variant(r: dict, mode: str) -> dict:
     }
 
 
+def _read_as(placed) -> str | None:
+    if isinstance(placed, dict):
+        return f"{placed['name']} ({placed['doid']})"
+    return placed
+
+
+def _tmb_line(t: dict | None) -> str | None:
+    if not t or t.get("per_megabase") is None:
+        return None
+    return (f"{t['per_megabase']} per megabase ({t['mutations']} mutations over {t['coding_megabases']} megabases of coding sequence), "
+            + (f"at or above the setting of {t['high_at']}" if t.get("high") else f"below the setting of {t['high_at']}, or not judged"))
+
+
 def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str | None = None, patient_id: str | None = None) -> dict:
     rows = pq.read_table(result_parquet).to_pylist()
     meta_path = Path(str(result_parquet) + ".run.json")
@@ -134,7 +147,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         "title": "Tumour variant report" if mode == "tumour" else "Germline variant report",
         "status": DISCLAIMER,
         "patient_id": patient_id, "mode": mode, "samples": run.get("samples"),
-        "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"),
+        "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"), "tumour_type_read_as": _read_as(run.get("tumour_type_read_as")), "tmb": run.get("tmb"),
         "panel": {"name": panel_name, "genes": len(panel_genes), "variants_outside_panel": total - len(rows)} if panel_genes is not None else None,
         "variants_analysed": len(rows), "counts": counts, "sections": sections,
         "methods": {
@@ -228,7 +241,8 @@ def _variant_html(v: dict) -> str:
 
 def to_html(rep: dict) -> str:
     rows = [("Patient", rep.get("patient_id")), ("Samples", ", ".join(f"{k}: {v}" for k, v in (rep.get("samples") or {}).items()) or None),
-            ("Ancestry given", rep.get("ancestry")), ("Tumour type", rep.get("tumour_type")),
+            ("Ancestry given", rep.get("ancestry")), ("Tumour type", rep.get("tumour_type")), ("Tumour type read as", rep.get("tumour_type_read_as")),
+            ("Tumour mutation burden (draft)", _tmb_line(rep.get("tmb"))),
             ("Panel", f'{rep["panel"]["name"] or "gene list"} ({rep["panel"]["genes"]} genes; {rep["panel"]["variants_outside_panel"]} variants outside it not analysed)'
              if rep.get("panel") else None),
             ("Variants analysed", rep.get("variants_analysed")),
@@ -241,7 +255,7 @@ def to_html(rep: dict) -> str:
         out.append(f"<h2>{_e(s['title'])} ({len(s['variants'])})</h2><div class=\"note\">{_e(s['note'])}</div>")
         out += [_variant_html(v) for v in s["variants"]] or ['<div class="none">None found.</div>']
     m = rep["methods"]
-    out.append("<h2>Limits of this analysis</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in rep["limits"]) + "</ul>")
+    out.append("<h2>Limits of this analysis</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in rep["limits"] + [f"Mutation burden: {n}" for n in (rep.get("tmb") or {}).get("notes", [])]) + "</ul>")
     out.append("<h2>Methods and data versions</h2>")
     out.append(f'<div class="note">varanno {_e(m.get("varanno_version"))}, {_e(m.get("profile"))} licence profile, run {_e(m.get("run_at"))}. '
                f'Germline rules {_e(m.get("germline_rules"))}' + (f', somatic rules {_e(m.get("somatic_rules"))}' if m.get("somatic_rules") else "") + ".</div>")

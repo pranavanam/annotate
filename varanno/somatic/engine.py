@@ -32,7 +32,8 @@ def load_rules(path: str | Path | None = None) -> dict:
 class Knowledge:
     """CIViC records and known oncogenic protein changes, indexed by gene."""
 
-    def __init__(self, civic_rows: list[dict], oncogenic_rows: list[dict], recurrence_rows: list[dict] | None = None):
+    def __init__(self, civic_rows: list[dict], oncogenic_rows: list[dict], recurrence_rows: list[dict] | None = None, diseases=None):
+        self.diseases = diseases                    # tumour type hierarchy, when its bundle is there
         # gene -> protein position -> {protein change: tumour samples}
         self.recurrence: dict[str, dict[int, dict[str, int]]] = {}
         for r in recurrence_rows or []:
@@ -47,10 +48,14 @@ class Knowledge:
             self.known.setdefault(r["gene"], []).append(r)
 
     @classmethod
-    def load(cls, civic_parquet=None, oncogenic_parquet=None, recurrence_parquet=None) -> "Knowledge":
+    def load(cls, civic_parquet=None, oncogenic_parquet=None, recurrence_parquet=None, disease_parquet=None) -> "Knowledge":
         rd = lambda p: pq.read_table(p).to_pylist() if p else []
         rec = recurrence_parquet if isinstance(recurrence_parquet, (list, tuple)) else [recurrence_parquet]
-        return cls(rd(civic_parquet), rd(oncogenic_parquet), [r for p in rec for r in rd(p)])
+        diseases = None
+        if disease_parquet:
+            from .disease import Diseases
+            diseases = Diseases.load(disease_parquet)
+        return cls(rd(civic_parquet), rd(oncogenic_parquet), [r for p in rec for r in rd(p)], diseases)
 
 
 @dataclass
@@ -203,7 +208,7 @@ _STOP = {"cancer", "carcinoma", "of", "the", "and", "tumor", "tumour", "neoplasm
 
 def same_tumour(tumour_type: Optional[str], disease: Optional[str]) -> bool:
     """Loose text match of a reported tumour type to a CIViC disease name.
-    Placeholder for a proper disease-ontology match."""
+    Used only where the disease hierarchy cannot place one of the two."""
     if not tumour_type or not disease:
         return False
     a, b = tumour_type.lower(), disease.lower()
@@ -211,6 +216,16 @@ def same_tumour(tumour_type: Optional[str], disease: Optional[str]) -> bool:
         return True
     wa, wb = set(_WORD.findall(a)) - _STOP, set(_WORD.findall(b)) - _STOP
     return bool(wa) and (wa <= wb or (bool(wb) and wb <= wa))
+
+
+def tumour_match(kb: "Knowledge", tumour_type: Optional[str], patient_doid: Optional[str], record: Mapping, cfg: dict) -> tuple[bool, str]:
+    """(does the evidence count as the patient's tumour type, how that was decided)."""
+    rel = kb.diseases.relation(patient_doid, record.get("doid")) if kb.diseases is not None else None
+    if rel is None:
+        return same_tumour(tumour_type, record.get("disease")), "words"
+    if rel == "broader":
+        return bool(cfg.get("broader_tumour_type_counts", True)), rel
+    return rel in ("same", "narrower"), rel
 
 
 _ORDER = ["I-A", "I-B", "II-C", "II-D"]
@@ -233,6 +248,7 @@ def tier(row: Mapping, kb: Knowledge, rules: dict, onc: OncResult, tumour_type: 
     if onc.classification in ("benign", "likely_benign"):
         return TierResult("IV", f"{onc.classification.replace('_', ' ')} by oncogenicity evidence")
     cfg = rules["tiers"]
+    patient_doid = kb.diseases.resolve(tumour_type) if kb.diseases is not None else None
     scored, skipped_category = [], 0
     for r, how in matches(row, kb, rules):
         if r["evidence_type"] not in cfg["evidence_types"] or r["direction"] != "SUPPORTS":
@@ -242,7 +258,7 @@ def tier(row: Mapping, kb: Knowledge, rules: dict, onc: OncResult, tumour_type: 
             # it does not speak for a variant whose effect is uncertain
             skipped_category += 1
             continue
-        same = True if tumour_type is None else same_tumour(tumour_type, r["disease"])
+        same, how_same = (True, None) if tumour_type is None else tumour_match(kb, tumour_type, patient_doid, r, cfg)
         if r["kind"] == "assertion" and r["amp_level"] in _AMP:
             t = _AMP[r["amp_level"]]
             if not same and t.startswith("I-"):
@@ -254,7 +270,7 @@ def tier(row: Mapping, kb: Knowledge, rules: dict, onc: OncResult, tumour_type: 
         scored.append((_ORDER.index(t), 0 if how == "exact" else 1, -(r["rating"] or 0),
                        {"record": r["record"], "tier": t, "match": how, "profile": r["profile"], "type": r["evidence_type"],
                         "significance": r["significance"], "disease": r["disease"], "therapies": r["therapies"],
-                        "level": r["level"], "same_tumour": same if tumour_type else None, "link": r["link"]}))
+                        "level": r["level"], "same_tumour": same if tumour_type else None, "tumour_match": how_same, "link": r["link"]}))
     if not scored:
         if skipped_category:
             return TierResult("III", f"{skipped_category} gene-wide evidence record(s) exist, not applied because the variant's oncogenicity is uncertain")
@@ -264,6 +280,8 @@ def tier(row: Mapping, kb: Knowledge, rules: dict, onc: OncResult, tumour_type: 
     basis = f"{best['record']}: {best['profile']}, {best['significance']}" + (f" to {best['therapies']}" if best["therapies"] else "") + f" in {best['disease']}"
     if tumour_type is None:
         basis += " (best tier in any tumour type; no tumour type given)"
+    elif best.get("tumour_match") == "broader" and best["same_tumour"]:
+        basis += " (the evidence is for a subtype of the reported tumour type: confirm the subtype)"
     return TierResult(best["tier"], basis, [s[3] for s in scored[:25]])
 
 

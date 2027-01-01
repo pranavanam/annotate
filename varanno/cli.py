@@ -14,7 +14,7 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice", "doid"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
@@ -39,6 +39,7 @@ def main(argv=None) -> int:
     r.add_argument("--ancestry", help="patient's population: afr amr asj eas fin mid nfe sas")
     r.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
     r.add_argument("--profile", choices=PROFILES, default="commercial")
+    r.add_argument("--regions", help="tumour run: BED file of the assay's target regions, for mutation burden on a panel")
 
     so = sub.add_parser("somatic", help="oncogenicity and AMP tier for an annotated Parquet file")
     so.add_argument("annotated")
@@ -75,6 +76,10 @@ def main(argv=None) -> int:
             if not args.cds:
                 ap.error("genemodels needs --cds")
             print(json.dumps(genemodels.ingest(args.file, args.bundles, args.cds, args.version, genome_fasta=args.genome), indent=2))
+            return 0
+        if args.source == "doid":
+            from .ingest import disease
+            print(json.dumps(disease.ingest(args.file, args.bundles, args.version), indent=2))
             return 0
         if args.source == "civic":
             from .ingest import civic
@@ -122,7 +127,7 @@ def main(argv=None) -> int:
     elif args.cmd == "run":
         from .pipeline import run
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile), indent=2))
+                             args.tumour_type, args.profile, args.regions), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile), indent=2))

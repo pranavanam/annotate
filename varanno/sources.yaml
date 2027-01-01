@@ -55,6 +55,12 @@ sources:
     commercial_use: "yes"
     url: https://zenodo.org/records/10813168
     reviewed: 2026-12-31
+  doid:
+    layer: somatic-evidence
+    licence: CC0 1.0
+    commercial_use: "yes"
+    url: https://disease-ontology.org
+    reviewed: 2027-01-01
   civic:
     layer: somatic-evidence
     licence: CC0
