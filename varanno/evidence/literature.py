@@ -62,6 +62,9 @@ def residue_names(t: Target) -> list[str]:
 
 
 def queries(t: Target) -> dict[str, str]:
+    if t.event:      # the phrases carry the gene ("MET amplification", "EML4-ALK")
+        named, anywhere = _q("TITLE_ABS", t.search_terms), _q("", t.search_terms)
+        return {"title_abstract": named, "full_text": f"{anywhere} NOT {named}"}
     genes, names, joined = list(dict.fromkeys(t.names)), t.search_terms, _joined(t)
     named = f"({_q('TITLE_ABS', genes)} AND {_q('TITLE_ABS', names)})" + (f" OR {_q('TITLE_ABS', joined)}" if joined else "")
     anywhere = f"({_q('', genes)} AND {_q('', names)})" + (f" OR {_q('', joined)}" if joined else "")

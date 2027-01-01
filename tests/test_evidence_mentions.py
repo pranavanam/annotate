@@ -123,3 +123,46 @@ def test_a_gene_symbol_is_not_read_as_a_protein_change():
     assert m.level == "gene_mutation" and not m.negated                 # "K3C" inside the symbol is not another variant
     assert read_sentence("Tumours with PIK3CA E545K are eligible", t).level == "other_alteration"
     assert read_sentence("patients with TP53 mutation who are not eligible for any other therapy", target("TP53", aa_change="R175H", aliases={})).negated is False
+
+
+from varanno.evidence.mentions import from_event
+
+ALK_F = from_event({"type": "fusion", "gene5": "EML4", "gene3": "ALK"}, {})
+MET_A = from_event({"type": "amplification", "gene": "MET"}, {})
+HER2_A = from_event({"type": "amplification", "gene": "ERBB2"}, {"ERBB2": ["HER2"]})
+CDKN2A_D = from_event({"type": "deletion", "gene": "CDKN2A"}, {})
+
+
+@pytest.mark.parametrize("t,sentence,level,negated", [
+    (ALK_F, "Patients with EML4-ALK fusion-positive NSCLC", "fusion_pair", False),
+    (ALK_F, "Documented ALK rearrangement by FISH or NGS", "gene_fusion", False),
+    (ALK_F, "tumors are anaplastic lymphoma kinase (ALK)-positive as detected by an FDA-approved test", "gene_fusion", False),
+    (ALK_F, "NSCLC and no known epidermal growth factor receptor (EGFR) mutations or ALK rearrangements", "gene_fusion", True),
+    (ALK_F, "Absence of sensitizing EGFR mutations (including, but not limited to, exon 19 deletion and L858R) and ALK and ROS1 rearrangements.", "gene_fusion", True),
+    (ALK_F, "ALK-negative disease", "gene_named", True),
+    (ALK_F, "Tumours with ALK mutations such as F1174L", "other_alteration", False),        # a point mutation is not the fusion
+    (ALK_F, "prior treatment with an ALK inhibitor", "gene_named", False),
+    (ALK_F, "with no EGFR or ALK genomic tumor aberrations", "gene_alteration", True),
+    (MET_A, "high-level MET amplification (GCN >= 10)", "amplification", False),
+    (MET_A, "amplification of MET", "amplification", False),
+    (MET_A, "MET exon 14 skipping alterations", "other_alteration", False),                 # another alteration of the same gene
+    (MET_A, "MET overexpression by IHC", "positive_status", False),
+    (HER2_A, "HER2-positive breast cancer", "positive_status", False),
+    (HER2_A, "HER2-negative breast cancer", "gene_named", True),
+    (HER2_A, "HER2 IHC score of 0, 1+, or 2+ with no amplification confirmed by FISH", "amplification", True),
+    (CDKN2A_D, "homozygous deletion of CDKN2A", "deletion", False),
+    (CDKN2A_D, "CDKN2A loss", "deletion", False),
+    (CDKN2A_D, "tumours without CDKN2A deletion", "deletion", True),
+    (CDKN2A_D, "CDKN2A mutation", "gene_alteration", False),                                # an inactivating change of the same gene
+])
+def test_structural_findings_are_read_by_how_exactly_they_are_named(t, sentence, level, negated):
+    m = read_sentence(sentence, t)
+    assert (m.level, m.negated) == (level, negated)
+
+
+def test_fusion_target_is_named_after_the_driver_gene():
+    t = from_event({"type": "fusion", "gene5": "FGFR2", "gene3": "BICC1"}, {})
+    assert t.gene == "FGFR2" and t.partner == ("BICC1",) and t.label == "FGFR2::BICC1 fusion"
+    assert "FGFR2-BICC1" in t.search_terms and "FGFR2 rearrangement" in t.search_terms
+    assert from_event({"type": "fusion", "gene5": None, "gene3": "ALK"}, {}) is None
+    assert exact_re(ALK_F).search("an EML4::ALK fusion") and exact_re(MET_A).search("MET-amplified tumours") and not exact_re(MET_A).search("MET exon 14")

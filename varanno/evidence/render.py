@@ -24,7 +24,11 @@ ATTRIBUTION = {
            "Centrally authorised medicines only, as published on the search date.",
 }
 LEVEL_WORDS = {"variant": "names this variant", "residue": "names this residue, any change", "exon_class": "names this exon and kind of change",
-               "gene_mutation": "names mutations of the gene in general"}
+               "gene_mutation": "names mutations of the gene in general",
+               "fusion_pair": "names this fusion", "gene_fusion": "names a fusion or rearrangement of the gene, partner not named",
+               "amplification": "names amplification of the gene", "deletion": "names deletion or loss of the gene",
+               "positive_status": "names positive status or overexpression, which is a different test",
+               "gene_alteration": "names alterations of the gene in general"}
 NOT_SEARCHED = ("Literature, clinical trials and drug approvals were not searched for this report. "
                 "Run `varanno evidence` on the result table and rebuild the report to add them.")
 
@@ -69,11 +73,11 @@ def attach(rep: dict, result_parquet, papers: int = 6, trials: int = 8, labels: 
     found = 0
     for s in rep["sections"]:
         for v in s["variants"]:
-            e = ev["variants"].get(v["genomic"])
+            e = ev["variants"].get(v["genomic"]) or (ev["variants"].get((v.get("name") or "").replace(" deep deletion", " deletion")) if v.get("event") else None)
             if not e:
                 continue
             found += 1
-            pub = {"names_searched": e.get("names_searched"), "gene_names_searched": e.get("gene_names_searched")}
+            pub = {"finding": e.get("finding"), "names_searched": e.get("names_searched"), "gene_names_searched": e.get("gene_names_searched")}
             for k in ("literature", "trials", "approvals", "approvals_eu"):
                 if k in e:
                     pub[k] = _strip(e[k])
@@ -122,15 +126,15 @@ def _failed(x: dict, what: str) -> str:
     return f'<h4>{_e(what)}</h4><div class="how warn">Not searched: {_e(why)}. This is not a negative result.</div>'
 
 
-def _papers(lit: dict) -> str:
+def _papers(lit: dict, what: str = "variant") -> str:
     if "error" in lit:
-        return _failed(lit, "Published papers naming this variant")
+        return _failed(lit, f"Published papers naming this {what}")
     c = lit.get("counts") or {}
     n_named = (c.get("named_in_title_or_abstract") or 0) + (c.get("named_in_full_text_read_here") or 0)
-    out = ["<h4>Published papers naming this variant</h4>"]
+    out = [f"<h4>Published papers naming this {what}</h4>"]
     if lit.get("note"):
         return out[0] + f'<div class="how">{_e(lit["note"])}</div>'
-    how = (f'Europe PMC lists {c.get("index_hits_title_or_abstract", 0)} papers with the gene and variant in the title or abstract; '
+    how = (f'Europe PMC lists {c.get("index_hits_title_or_abstract", 0)} papers with {"the gene and variant" if what == "variant" else "this finding"} in the title or abstract; '
            f'{c.get("read_here", 0)} were read here and the name was confirmed in {c.get("named_in_title_or_abstract", 0)}.')
     if c.get("index_hits_full_text_only") is not None:
         how += (f' A further {c["index_hits_full_text_only"]} name it only in the full text; the name was confirmed in '
@@ -139,7 +143,7 @@ def _papers(lit: dict) -> str:
         how += f' {c["retracted_left_out"]} retracted papers were left out.'
     out.append(f'<div class="how">{_e(how)} The list shows where the name was found, not what the paper concludes.</div>')
     if not lit.get("papers"):
-        out.append('<div class="none">No paper naming this variant was found.</div>')
+        out.append(f'<div class="none">No paper naming this {what} was found.</div>')
     else:
         out.append('<table class="ev"><tr><th>Paper</th><th>Kind</th><th>Variant named in</th><th>Cited by</th></tr>')
         for p in lit["papers"]:
@@ -271,7 +275,7 @@ def variant_html(v: dict) -> str:
     if pub.get("trials"):
         parts.append(_trials(pub["trials"]))
     if pub.get("literature"):
-        parts.append(_papers(pub["literature"]))
+        parts.append(_papers(pub["literature"], "finding" if pub.get("finding") else "variant"))
     return '<div class="pe">' + "".join(parts) + "</div>" if parts else ""
 
 

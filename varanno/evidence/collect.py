@@ -20,7 +20,7 @@ from ..registry import load_registry
 from . import approvals, ema, literature, trials
 from .fetch import FetchError, Fetcher
 from .literature import WEEK
-from .mentions import from_row, load_aliases
+from .mentions import from_event, from_row, load_aliases
 
 SCHEMA = 1
 KINDS = ("literature", "trials", "approvals", "approvals_eu")
@@ -85,8 +85,13 @@ def collect(result_parquet, out=None, country: str | None = None, cache_dir=None
     chosen = reportable(rows, mode)
     left_out = max(0, len(chosen) - max_variants)
     variants, errors, memo = {}, [], {}
-    for r in chosen[:max_variants]:
-        t = from_row(r, aliases)
+    # copy number changes and fusions of a tumour run are searched like variants, under their name
+    events = [(from_event(e, aliases), e) for e in ((run.get("structural") or {}).get("events") or [])] if mode == "tumour" else []
+    todo_list = [(from_row(r, aliases), genomic(r), _therapies(r)) for r in chosen[:max_variants]]
+    todo_list += [(t, t.label, sorted({x for rec in e.get("records") or [] for x in (rec.get("therapies") or "").split("|") if x}))
+                  for t, e in events[:max(0, max_variants - len(todo_list))] if t]
+    left_out = len(chosen) + sum(1 for t, _ in events if t) - len(todo_list)
+    for t, key_name, known in todo_list:
         entry = {"label": t.label, "gene": t.gene, "names_searched": t.search_terms, "gene_names_searched": list(t.names)}
         # trials and labelled indications are for tumours; a germline report gets the literature only
         todo = [k for k in kinds if k == "literature" or mode == "tumour"]
@@ -103,14 +108,16 @@ def collect(result_parquet, out=None, country: str | None = None, cache_dir=None
                     elif k == "trials":
                         memo[key] = trials.match(t, tumour_type, fx, country, tumour_terms=tumour_terms)
                     elif k == "approvals_eu":
-                        memo[key] = ema.for_variant(t, fx, tumour_type, tumour_terms, known_therapies=_therapies(r))
+                        memo[key] = ema.for_variant(t, fx, tumour_type, tumour_terms, known_therapies=known)
                     else:
-                        memo[key] = approvals.for_variant(t, fx, tumour_type, tumour_terms, known_therapies=_therapies(r))
+                        memo[key] = approvals.for_variant(t, fx, tumour_type, tumour_terms, known_therapies=known)
                 except FetchError as e:
                     memo[key] = {"error": e.reason, "blocked": e.blocked, "url": e.url}
                     errors.append({"variant": t.label, "kind": k, "source": SOURCE_OF[k], "reason": e.reason, "url": e.url})
             entry[k] = memo[key]
-        variants[genomic(r)] = entry
+        if t.event:
+            entry["finding"] = t.event
+        variants[key_name] = entry
     stamps = [x["retrieved_at"] for x in fx.log if x.get("retrieved_at")]
     by_source = {}
     for x in fx.log:
