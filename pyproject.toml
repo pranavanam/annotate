@@ -19,7 +19,7 @@ varanno = "varanno.cli:main"
 include = ["varanno*"]
 
 [tool.setuptools.package-data]
-varanno = ["sources.yaml", "germline/rules.yaml", "somatic/rules.yaml"]
+varanno = ["sources.yaml", "germline/rules.yaml", "somatic/rules.yaml", "evidence/aliases.yaml", "evidence/tumour_terms.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

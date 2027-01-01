@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+from .evidence import render as _evidence
 from .germline.run import POPULATIONS
 
 DISCLAIMER = ("Draft for research use. The classification rules are not clinically validated. "
@@ -130,7 +131,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         benign = sum(r.get("reported_class") in ("benign", "likely_benign") for r in rows)
         counts = {"pathogenic_or_likely": len(plp), "uncertain_listed": len(vus),
                   "uncertain_not_listed": sum(r.get("reported_class") == "uncertain" for r in rows) - len(vus), "benign_or_likely_not_listed": benign}
-    return {
+    rep = {
         "title": "Tumour variant report" if mode == "tumour" else "Germline variant report",
         "status": DISCLAIMER,
         "patient_id": patient_id, "mode": mode, "samples": run.get("samples"),
@@ -150,6 +151,8 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             "Evidence from the patient and family (phenotype, segregation, de novo status) is not used and can change a classification.",
         ],
     }
+    # papers, open trials and drug labels for the listed variants, when `varanno evidence` has been run
+    return _evidence.attach(rep, result_parquet)
 
 
 # --- HTML ------------------------------------------------------------------
@@ -222,6 +225,7 @@ def _variant_html(v: dict) -> str:
         out.append("</table>")
         if v.get("therapy_evidence_more"):
             out.append(f'<div class="sub">and {v["therapy_evidence_more"]} more records in the data file</div>')
+    out.append(_evidence.variant_html(v))
     out.append("</div>")
     return "".join(out)
 
@@ -233,7 +237,7 @@ def to_html(rep: dict) -> str:
              if rep.get("panel") else None),
             ("Variants analysed", rep.get("variants_analysed")),
             ("Not listed below", ", ".join(f'{v} {k.replace("_", " ")}' for k, v in rep["counts"].items() if "not_listed" in k) or None)]
-    out = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">', f"<title>{_e(rep['title'])}</title><style>{_CSS}</style></head><body>",
+    out = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">', f"<title>{_e(rep['title'])}</title><style>{_CSS}{_evidence.CSS}</style></head><body>",
            f"<h1>{_e(rep['title'])}</h1>", f'<div class="status">{_e(rep["status"])}</div>', '<table class="meta">']
     out += [f"<tr><td>{_e(k)}</td><td>{_e(v)}</td></tr>" for k, v in rows if v not in (None, "")]
     out.append("</table>")
@@ -242,6 +246,7 @@ def to_html(rep: dict) -> str:
         out += [_variant_html(v) for v in s["variants"]] or ['<div class="none">None found.</div>']
     m = rep["methods"]
     out.append("<h2>Limits of this analysis</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in rep["limits"]) + "</ul>")
+    out.append(_evidence.footer_html(rep))
     out.append("<h2>Methods and data versions</h2>")
     out.append(f'<div class="note">varanno {_e(m.get("varanno_version"))}, {_e(m.get("profile"))} licence profile, run {_e(m.get("run_at"))}. '
                f'Germline rules {_e(m.get("germline_rules"))}' + (f', somatic rules {_e(m.get("somatic_rules"))}' if m.get("somatic_rules") else "") + ".</div>")
