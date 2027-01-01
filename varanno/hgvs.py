@@ -127,9 +127,19 @@ def protein_name(t, pos: int, ref: str, alt: str, translate) -> Optional[str]:
         at, del_len = min(idx), len(idx)
     else:
         a, b = t.cds_index(pos - 1), t.cds_index(pos)
-        if a is None or b is None:
+        if a is None and b is None:
             return None
-        at, del_len = (b if plus else a), 0
+        if a is None or b is None:
+            # between a coding exon and its intron: the exon is lengthened
+            # (same reading as the consequence step); not at the very ends
+            if t.exon_number(pos - 1 if a is None else pos) is not None:
+                return None
+            at = (b if b is not None else a + 1) if plus else (a if a is not None else b + 1)
+            if not 0 < at < len(seq):
+                return None
+            del_len = 0
+        else:
+            at, del_len = (b if plus else a), 0
     new = alt if plus else _rc(alt)
     mut = seq[:at] + new + seq[at + del_len:]
     old_p = translate(seq)
