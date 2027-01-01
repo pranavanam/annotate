@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from .annotate import annotate
@@ -99,6 +100,13 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         kb = load_knowledge(bundle_root, profile)
     t = pq.read_table(out)
     rows = lambda: rows_of(t)          # a fresh pass each time: the rows are never all held at once
+    # sex from the X chromosome of the germline sample (the matched normal in a tumour run: a tumour loses and copies chromosomes)
+    who = "normal" if normal else None if tumour else "sample" if roles else None
+    if who and f"{who}_gt" in t.column_names:
+        from . import sexcheck
+        from .germline.engine import load_rules as _germline_rules
+        x = t.select(["chrom", "pos", "ref", "alt", f"{who}_gt"]).filter(pc.equal(t["chrom"], "X"))
+        summary["sex_check"] = sexcheck.check(x.to_pylist(), who, _germline_rules(), getattr(case, "sex", None) if case is not None else None)
     as_, cls, basis, known = [], [], [], 0
     for r in rows():
         somatic = tumour is not None and r.get("origin") != "germline"
@@ -171,6 +179,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
                   "case": case.to_dict() if case is not None else None, "patient": summary["germline"].get("patient"),
                   # chromosomes the population frequencies cover: elsewhere "not found" would be wrong
                   "frequency_chromosomes": summary["germline"].get("frequency_chromosomes"),
+                  "sex_check": summary.get("sex_check"),
                   "germline_rules": summary["germline"]["rules_version"],
                   "somatic_rules": summary["somatic"]["rules_version"] if tumour else None,
                   "tumour_type_read_as": summary["somatic"].get("tumour_type_read_as") if tumour else None,

@@ -335,3 +335,14 @@ mitochondrial:
   # that needs the patient's tissues or family (heteroplasmy across tissues,
   # maternal relatives, enzyme tests). Large deletions are not called from a
   # variant file.
+
+# Sex from the sample's own X chromosome, as a check on the request form and
+# against sample mix-ups. Share of heterozygous calls among single-base
+# variants on the X outside the two regions it shares with the Y. Measured on
+# the Genome in a Bottle exomes of seven people from four callers: the four
+# men 0.08 to 0.18, the three women 0.44 to 0.64. Between the two cut-offs,
+# or with too few variants (a small panel), nothing is concluded.
+sex_check:
+  min_variants: 100
+  male_max_heterozygous: 0.25
+  female_min_heterozygous: 0.35
