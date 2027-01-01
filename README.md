@@ -631,7 +631,11 @@ each worker loads its own gene models and rules); rows are read a batch at a
 time instead of all at once; the source join runs once instead of twice.
 `VARANNO_MEMORY` (for example `4GB`) caps the join's memory; 1GB was too
 little for 1,000,000 variants and 2GB worked, and 5GB was too little for the
-genome-sized file.
+genome-sized file. Without the setting a run caps itself at half of the memory
+free when it starts (at least 2 GB) and falls back to the engine's own limit
+only if that proves too little: left alone, one exome against the full
+frequency data took 11.7 GB of a 15 GB machine and a second run started
+beside it was killed.
 
 The work also showed that the order of the output rows was not fixed: the
 join could return them in the order of the frequency source. The output is

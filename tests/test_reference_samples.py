@@ -280,3 +280,29 @@ def test_segmental_duplications_are_marked_and_cautioned(tmp_path):
     both = call_caution(good | {"in_segmental_duplication": True, "sample_dp": 3, "sample_alt_reads": 1}, "sample", False)
     assert both.startswith("Weak call") and "segmental duplication" in both
     assert _region_limits([{"chrom": "1"}]) and not _region_limits([{"chrom": "1", "in_segmental_duplication": False}])
+
+
+def test_memory_cap_defaults_to_half_of_what_is_free(tmp_path):
+    from varanno.annotate import _default_memory
+    f = tmp_path / "meminfo"
+    f.write_text("MemTotal:       16000000 kB\nMemAvailable:   12288000 kB\n")
+    assert _default_memory(str(f)) == "6000MB"
+    f.write_text("MemTotal:       16000000 kB\nMemAvailable:   1000000 kB\n")
+    assert _default_memory(str(f)) == "2048MB"                 # never below what an exome needs
+    assert _default_memory(str(tmp_path / "absent")) is None  # not Linux: nothing is assumed
+
+
+def test_common_call_at_a_failed_population_site_is_not_pathogenic():
+    """KMT2C c.2447dup: likely pathogenic in the exomes of HG001 and HG002 from three callers, absent from both
+    benchmarks, and in gnomAD at 50% of alleles with no homozygote at a site failing its filters."""
+    from varanno.germline.engine import load_rules, frequency_evidence, conclude, Evidence
+    rules = load_rules()
+    row = {"gnomad_filter": "AS_VQSR", "gnomad_af": 0.4998, "csq_consequence": "frameshift"}
+    ev = frequency_evidence(0.4998, "KMT2C", rules, True, row)
+    assert [e.code for e in ev] == ["frequency_not_used", "common_at_failed_site"] and sum(e.points for e in ev) == 0
+    lof = Evidence("PVS1", 8, "consequence", "frameshift")
+    assert conclude([lof], rules).classification == "likely_pathogenic"
+    assert conclude([lof] + ev, rules).classification == "uncertain"
+    rare = frequency_evidence(0.003, "SMPD1", rules, True, {"gnomad_filter": "AS_VQSR", "gnomad_af": 0.003})
+    assert [e.code for e in rare] == ["frequency_not_used"]              # a rare call at a failed site: nothing is concluded from it
+    assert conclude([lof] + rare, rules).classification == "likely_pathogenic"

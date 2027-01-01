@@ -53,6 +53,13 @@ frequency:
   # A site that gnomAD itself marks as failing its quality filters gives no
   # frequency evidence either way.
   ignore_failed_sites: true
+  # Unless the failed site shows the variant at the BA1 frequency or above:
+  # then the call is either a common variant or an artefact that sequencing
+  # makes again and again (KMT2C c.2447dup sits at 50% of gnomAD with no
+  # homozygote and is absent from the Genome in a Bottle benchmarks of the
+  # people it is called in). No benign evidence is taken from it, but no
+  # pathogenic class is computed either. For sign-off by the clinical geneticist.
+  failed_site_common_blocks_pathogenic: true
   # A variant that is simply not in the frequency data counts as absent (PM2)
   # only in coding sequence and at splice sites, because the loaded data is
   # exome data and does not look elsewhere. Set true once genome-wide

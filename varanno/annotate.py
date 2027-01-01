@@ -88,6 +88,18 @@ def _consequence_batch(keys) -> dict:
     return cols
 
 
+def _default_memory(meminfo: str = "/proc/meminfo") -> str | None:
+    """Half of the memory free right now, at least 2 GB, when the system says
+    how much that is; otherwise no cap is set here."""
+    try:
+        for line in open(meminfo):
+            if line.startswith("MemAvailable:"):
+                return f"{max(2048, int(line.split()[1]) // 2048)}MB"
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 def add_consequences(variants: pa.Table, models) -> pa.Table:
     """Append csq_* columns from the MANE Select gene models (a path, or the loaded models)."""
     from .consequence import Consequence, GeneModels
@@ -219,16 +231,29 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
     con.execute("SET temp_directory = '" + str(out_path.parent / ".duckdb_tmp").replace("'", "''") + "'")
     fmt = "(FORMAT PARQUET, COMPRESSION ZSTD)" if out_path.suffix == ".parquet" else "(FORMAT CSV, DELIMITER '\t', HEADER)"
     import os
-    limit = os.environ.get("VARANNO_MEMORY")      # e.g. 4GB; beyond it the joins spill to disk beside the output
+    # VARANNO_MEMORY (e.g. 4GB) caps the joins; beyond it they spill to disk beside the output.
+    # Left alone the engine takes four fifths of the machine for itself (11.7 GB of 15 for one
+    # exome against the full frequency data), and a second run at the same time is killed.
+    asked = os.environ.get("VARANNO_MEMORY")
+    limit = asked or _default_memory()
     if limit:
         con.execute(f"SET memory_limit = '{limit}'")
     # Two steps: the joins stream to a scratch file in whatever order the engine
     # produces, then that file is put back in the input order. Sorting inside the
     # join query held every joined row in memory at once.
     scratch = str(out_path.parent / (out_path.name + ".unordered.parquet")).replace("'", "''")
-    try:
+    def joined():
         con.execute(f"COPY ({sql}) TO '{scratch}' (FORMAT PARQUET, COMPRESSION ZSTD)")
         con.execute(f"COPY (SELECT * EXCLUDE (_n) FROM read_parquet('{scratch}') ORDER BY _n) TO '{target}' {fmt}")
+    try:
+        try:
+            joined()
+        except duckdb.OutOfMemoryException:
+            if asked or not limit:
+                raise
+            # the cautious default was too little for this input (a whole genome): the engine's own limit is used instead
+            con.execute("RESET memory_limit")
+            joined()
     finally:
         Path(scratch).unlink(missing_ok=True)
     # A source with two rows for one variant would silently multiply the output.
