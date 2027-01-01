@@ -426,6 +426,26 @@ profiles that combine a fusion with a point mutation (`BCR::ABL1 Fusion AND
 ABL1 T315I`) are not matched; CIViC's "loss" can mean lost expression, and the
 basis says so when such a record sets the tier.
 
+#### Readers checked on the callers' own example files, 1 January 2027
+
+The copy number and fusion readers were run on files the callers publish in
+their own repositories (copies with their licences in `tests/data/public/`):
+CNVkit `tr95t.cns` (124 segments) and `cl_seq.cns`, a GATK copy ratio segment
+file, and Arriba's `test/fusions.tsv`. All were read without an adapter. The
+Arriba BCR::ABL1 fusion came out Tier I-A for chronic myeloid leukaemia. No
+public STAR-Fusion example was found, so that reader is still checked only
+against the documented columns.
+
+The CNVkit and Arriba examples are on GRCh37, and running them showed a real
+hazard: copy number is read by position, so a GRCh37 file silently gave a
+CDK4 amplification where the caller's own gene column says DDIT3. Two checks
+were added. A copy number file that names genes is compared with where
+GRCh38 puts the genes at the edges of each segment, and refused below 97%
+agreement (`copy_number.build_check` in the somatic rules; the two GRCh37
+files score 89% and 86%; the 97% cut-off is not yet confirmed on a real
+GRCh38 file). Fusions are matched by gene name, so they are not refused, but
+the run notes how many breakpoints lie outside their gene on GRCh38.
+
 ### ACMG secondary findings, 1 January 2027
 
 `varanno report ... --secondary-findings` adds a section for the ACMG SF v3.3
