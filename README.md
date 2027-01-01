@@ -45,6 +45,7 @@ $V ingest clingen     downloads/ClinGen_gene_curation_list_GRCh38.tsv
 $V ingest gencc       downloads/gencc.tsv --version 2026-12-31
 $V ingest alphamissense downloads/AlphaMissense_hg38.tsv.gz
 curl -s <gnomAD chrN sites VCF> | $V ingest gnomad - --version v4.1-exomes --part chrN   # one per chromosome
+$V ingest gnomad-mito gnomad.genomes.v3.1.sites.chrM.vcf.bgz                              # mitochondrial frequencies
 .venv-splice/bin/python tools/splice_openspliceai.py --variants variants.parquet --models models/ --flank 400 \
        --genome GRCh38.fa --genemodels bundles/genemodels/ensembl-116/data.parquet --out splice_scores.parquet
 $V ingest splice      splice_scores.parquet --version openspliceai-mane-400nt   # scorer runs in its own environment, see the file header
@@ -342,6 +343,70 @@ profile leaves it out automatically. The commercial profile also lacks
 AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
+
+### Mitochondrial variants, 1 January 2027
+
+Variants on chrM are read with the mitochondrial genetic code and named the
+mitochondrial way. Before this they came out as "intergenic" with no gene.
+`varanno ingest genemodels` now also writes the 37 mitochondrial genes
+(13 protein, 22 transfer RNA, 2 ribosomal RNA, from Ensembl 116), and
+`varanno ingest gnomad-mito FILE` loads gnomAD's mitochondrial frequencies
+(v3.1, 56,434 genomes, file `gnomad.genomes.v3.1.sites.chrM.vcf.bgz`). Both
+sources are tagged usable commercially in `sources.yaml`, with the same
+open point as the rest of gnomAD (its terms page still has to be read).
+
+What a mitochondrial variant gets:
+
+- Gene and effect with the mitochondrial code (TGA is tryptophan, AGA and AGG
+  stop, ATA is methionine), alternative start codons, stop codons finished by
+  the poly-A tail, and the one gene on the other strand. Checked by hand on
+  well-known disease variants: m.8993T>G is MT-ATP6 p.Leu156Arg, m.11778G>A
+  MT-ND4 p.Arg340His, m.3460G>A MT-ND1 p.Ala52Thr, m.14484T>C MT-ND6
+  p.Met64Val, m.14459G>A MT-ND6 p.Ala72Val, m.13513G>A MT-ND5 p.Asp393Asn,
+  m.10191T>C MT-ND3 p.Ser45Pro, m.3243A>G in the transfer RNA gene MT-TL1.
+- Frequency evidence with the thresholds ClinGen set for mitochondrial DNA
+  (McCormick et al. 2020, PubMed 32906214,
+  [doi:10.1002/humu.24107](https://doi.org/10.1002/humu.24107)): carried in
+  all copies by more than 1% of people is benign by itself, 0.5% to 1% is
+  strong benign evidence, under 1 in 50,000 is supporting pathogenic evidence.
+- Stop and frameshift changes scored by the share of protein lost (no
+  transcript decay and no splicing in mitochondria), protein length changes,
+  and silent changes. Settings are in `germline/rules.yaml`, `mitochondrial`.
+- The existing ClinVar class (two stars or more, which includes ClinGen's
+  mitochondrial expert panel) as the reported class, as for any variant.
+- In the report, heteroplasmy (the share of mitochondrial copies carrying the
+  variant, from the read counts) instead of heterozygous or homozygous, and
+  the share of people carrying it in all copies and in some copies.
+
+Measured on the 2,989 mitochondrial variants in ClinVar (28 December 2026)
+with one review star or more (`benchmarks/mito_vs_clinvar.py`, result in
+`benchmarks/results/mito_vs_clinvar_2026-12.json`). The computed class does
+not read ClinVar:
+
+| ClinVar says | computed benign or likely benign | computed uncertain | computed pathogenic |
+|---|---|---|---|
+| Benign or likely benign (1,613) | 429 (26.6%) | 1,184 | 0 |
+| Pathogenic or likely pathogenic (137) | 0 | 137 | 0 |
+| Uncertain (1,239) | 14 | 1,225 | 0 |
+
+No call is opposite to ClinVar. The rules alone never reach a pathogenic
+call: for mitochondrial DNA that class rests on evidence from patients
+(heteroplasmy across tissues and maternal relatives, enzyme tests, cybrid
+studies), which a variant file does not hold. The 106 pathogenic variants
+curated by ClinGen's expert panel are reported through the ClinVar class. One
+pathogenic variant, m.7445A>G, was first called likely benign as a silent
+change in the stop codon of MT-CO1; silent-change credit is now withheld at
+start and stop codons and where two genes share a base.
+
+Not applied, and why: computer predictions for missense and transfer RNA
+changes (APOGEE, MitoTIP, HmtVAR: terms of use not checked, so not loaded,
+although gnomAD's file carries two of them), haplogroup markers (most benign
+variants ClinVar lists are rare overall but define a maternal lineage; this
+needs the patient's haplogroup), MITOMAP and HelixMTdb frequencies (terms not
+checked), large deletions (not callable from a small-variant file), and
+3' shifting of indel names. The loss-of-function strengths are our reading of
+the paper's prose, since its decision-tree figure was not readable as text:
+one more point for the clinical geneticist.
 
 ### Inherited copy number variants, 1 January 2027
 
