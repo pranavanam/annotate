@@ -227,6 +227,15 @@ class GeneModels:
         best, best_t = Consequence(), None
         if not ref and not alt:
             return best                           # reference and alternate are the same: nothing changes
+        if set(ref + alt) - set("ACGT"):
+            # <DEL>, <NON_REF>, *, a breakend or an N: not a sequence that can
+            # be translated. Reading it as bases would invent a frameshift.
+            hit = self.overlapping(chrom, pos, max(pos, end))
+            best.consequence = "other"
+            best.gene = hit[0].gene if hit else None
+            best.transcript = hit[0].id if hit else None
+            best.note = "symbolic or ambiguous allele: not interpreted"
+            return best
         for t in self.overlapping(chrom, pos - (0 if ref else 1), end):
             c = _one(t, pos, ref, alt)
             if (not ref or not alt) and SEVERITY[c.consequence] >= SEVERITY["splice_region"]:
@@ -356,6 +365,22 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
 
     # --- coding sequence -----------------------------------------------------
     touches_cds = any(lo <= ce and hi >= cs for cs, ce in t.cds) if not ins else any(cs < pos <= ce or (cs <= pos - 1 < ce) for cs, ce in t.cds)
+    edge_note = None
+    if ins and not touches_cds:
+        # An insertion exactly between a coding exon and its intron. The two
+        # splice-site bases are still in place, so the inserted bases lengthen
+        # the exon: a coding change, not an untranslated one.
+        left_coding, right_coding = t.cds_index(pos - 1) is not None, t.cds_index(pos) is not None
+        left_exonic, right_exonic = t.exon_number(pos - 1) is not None, t.exon_number(pos) is not None
+        if (left_coding and not right_exonic) or (right_coding and not left_exonic):
+            a, b = t.cds_index(pos - 1), t.cds_index(pos)
+            at0 = (b if b is not None else a + 1) if t.strand == "+" else (a if a is not None else b + 1)
+            if 0 < at0 < len(t.seq):
+                touches_cds, edge_note = True, "insertion at the exon edge, read as lengthening the exon"
+            else:
+                # before the start codon or after the stop codon: not coding
+                c.consequence = "splice_region"
+                return c
     if not touches_cds:
         in_exon = any(lo <= e and hi >= s for s, e in ex)
         if in_exon:
@@ -391,6 +416,7 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
     seq = t.seq
     mut = seq[:at] + new + seq[at + del_len:]
     c.cds_pos, c.protein_pos = at + 1, at // 3 + 1
+    c.note = edge_note
     exon_pos = pos if not ins else (pos if t.exon_number(pos) else pos - 1)
     en = t.exon_number(exon_pos if not ins else exon_pos) or t.exon_number(hi)
     if en:
