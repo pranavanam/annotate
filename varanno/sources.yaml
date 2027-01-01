@@ -48,6 +48,12 @@ sources:
     commercial_use: "yes"
     url: https://ftp.clinicalgenome.org/ClinGen_region_curation_list_GRCh38.tsv
     reviewed: 2027-01-01
+  giab_segdups:
+    layer: regions
+    licence: NIST public data (work of US Government employees, no US copyright; "freely available for reuse without embargo"; cite Dwarshuis 2023, doi 10.1101/2023.10.27.563846)
+    commercial_use: "yes"
+    url: https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/genome-stratifications/v3.6/GRCh38@all/SegmentalDuplications/GRCh38_segdups.bed.gz
+    reviewed: 2027-01-01
   gencc:
     layer: gene-disease
     licence: CC0
