@@ -36,7 +36,10 @@ def test_frequency_flows_into_classification(tmp_path):
     rows = {r["input_id"]: r for r in duckdb.sql(f"SELECT * FROM '{out}'").to_arrow_table().to_pylist()}
     rules = load_rules()
     common = classify(rows["chr7:3000:A>T"], rules, have_frequency_data=True)
-    assert common.classification == "benign" and common.evidence[0].code == "BA1"
+    # 21% in gnomAD, but gnomAD failed the site (AS_VQSR): no frequency evidence either way
+    assert common.classification == "uncertain" and common.evidence[0].code == "frequency_not_used" and common.points == 0
+    passed = classify(rows["chr7:3000:A>T"] | {"gnomad_filter": "PASS"}, rules, have_frequency_data=True)
+    assert passed.classification == "benign" and passed.evidence[0].code == "BA1"
     rare = classify(rows["chr1:1000:G>A"], rules, have_frequency_data=True)
     assert rare.to_dict()["codes"] == "PM2_Supporting(+1)"
     absent = classify(rows["chr2:42:C>G"], rules, have_frequency_data=True)
