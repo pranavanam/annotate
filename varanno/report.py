@@ -93,6 +93,24 @@ def _variant(r: dict, mode: str) -> dict:
     }
 
 
+def _event(e: dict) -> dict:
+    """A copy number change or fusion, shaped like a variant for the page."""
+    if e["type"] == "fusion":
+        name = f"{e['gene5']}::{e['gene3']} fusion"
+        facts = f"breakpoints {e.get('breakpoint5')} and {e.get('breakpoint3')} · {e['reads']} supporting reads"
+        csq = "in frame" if e.get("in_frame") else "out of frame" if e.get("in_frame") is False else "reading frame not given by the caller"
+    else:
+        name = f"{e['gene']} {'amplification' if e['type'] == 'amplification' else 'deep deletion'}"
+        facts = f"{e['where']} (GRCh38) · log2 ratio {e['log2']}" + (f" · {e['copies']} copies" if e.get("copies") is not None else "")
+        csq = f"{int(e['gene_fraction'] * 100)}% of the gene" + (f" · {e['role_note']}" if e.get("role_note") else "")
+    recs = e.get("records") or []
+    return {"event": True, "name": name, "gene": e.get("gene") or e.get("gene3"), "genomic": facts, "consequence": csq, "class": None,
+            "tier": e.get("tier"), "tier_basis": e.get("tier_basis"),
+            "therapy_evidence": [{k: x.get(k) for k in ("record", "tier", "type", "significance", "disease", "therapies", "same_tumour", "link", "match", "profile")}
+                                 for x in recs[:6]],
+            "therapy_evidence_more": max(0, len(recs) - 6)}
+
+
 def _read_as(placed) -> str | None:
     if isinstance(placed, dict):
         return f"{placed['name']} ({placed['doid']})"
@@ -142,6 +160,11 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
                 [r for r in germ if r.get("germline_class") in P_LP and r.get("reported_class") not in P_LP]
         if clash:
             add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode) for r in sorted(clash, key=by)])
+        st = run.get("structural") or {}
+        if st:
+            ev = [e for e in st.get("events", []) if panel_genes is None or {e.get("gene"), e.get("gene5"), e.get("gene3")} & set(panel_genes)]
+            files = "; ".join(f"{k.replace('_', ' ')} from {v['caller']} ({v['file']})" for k, v in st.items() if isinstance(v, dict) and "caller" in v)
+            add("Copy number changes and gene fusions", f"Read from the callers' files: {files}. " + " ".join(st.get("notes", [])), [_event(e) for e in ev])
         counts = {"somatic_or_undetermined": len(som), "germline": len(germ), "origin_undetermined_among_reported": len(und),
                   "somatic_uncertain_or_benign_not_listed": len(som) - len(t12) - len(onc3)}
     else:
@@ -225,6 +248,22 @@ def _e(x) -> str:
     return html.escape("" if x is None else str(x))
 
 
+def _evidence_table(v: dict) -> str:
+    out: list[str] = []
+    if v.get("therapy_evidence"):
+        out.append('<table class="ev"><tr><th>Tier</th><th>Evidence</th><th>Therapy</th><th>Tumour type</th><th>Record</th></tr>')
+        for x in v["therapy_evidence"]:
+            sig = {"SENSITIVITYRESPONSE": "sensitivity or response"}.get(x.get("significance"), (x.get("significance") or "").replace("_", " ").lower())
+            what = f'{(x.get("type") or "").capitalize()}: {sig}' + ("" if x.get("match") == "exact" else f' (evidence for "{x.get("profile")}")')
+            rec = f'<a href="{_e(x.get("link"))}">{_e(x.get("record"))}</a>' if (x.get("link") or "").startswith("https://") else _e(x.get("record"))
+            out.append(f'<tr><td>{_e(x.get("tier"))}</td><td>{_e(what)}</td><td>{_e((x.get("therapies") or "").replace("|", " + "))}</td>'
+                       f'<td>{_e(x.get("disease"))}{"" if x.get("same_tumour") else " (other tumour type)"}</td><td>{rec}</td></tr>')
+        out.append("</table>")
+        if v.get("therapy_evidence_more"):
+            out.append(f'<div class="sub">and {v["therapy_evidence_more"]} more records in the data file</div>')
+    return "".join(out)
+
+
 def _variant_html(v: dict) -> str:
     kind = "bad" if v["class"] in P_LP + ONC else ""
     tags = f'<span class="tag {kind}">{_e((v["class"] or "").replace("_", " "))}</span>'
@@ -250,6 +289,10 @@ def _variant_html(v: dict) -> str:
     if v.get("frequency_highest") is not None:
         freq.append(f'highest {v["frequency_highest"]}' + (f' ({v["frequency_highest_population"]})' if v.get("frequency_highest_population") else ""))
     out = [f'<div class="v"><h3>{_e(v["name"])}{tags}</h3>', f'<div class="sub">{_e(" · ".join(x for x in facts if x))}</div>']
+    if v.get("event"):
+        out[0] = out[0].replace('<span class="tag "></span>', "")
+        out.append(f'<div class="sub">Tier from: {_e(v.get("tier_basis") or "")}</div>')
+        return "".join(out) + _evidence_table(v) + "</div>"
     if reads:
         out.append(f'<div class="sub">{_e(" · ".join(reads))}</div>')
     out.append(f'<div class="sub">Population frequency: {_e(", ".join(freq) if freq else "not found in gnomAD")}</div>')
@@ -264,17 +307,7 @@ def _variant_html(v: dict) -> str:
         out.append("<ul>" + "".join(f"<li>{_e(x)}</li>" for x in v["evidence"]) + "</ul>")
     if v.get("tier_caution"):
         out.append(f'<div class="status">{_e(v["tier_caution"])}</div>')
-    if v.get("therapy_evidence"):
-        out.append('<table class="ev"><tr><th>Tier</th><th>Evidence</th><th>Therapy</th><th>Tumour type</th><th>Record</th></tr>')
-        for x in v["therapy_evidence"]:
-            sig = {"SENSITIVITYRESPONSE": "sensitivity or response"}.get(x.get("significance"), (x.get("significance") or "").replace("_", " ").lower())
-            what = f'{(x.get("type") or "").capitalize()}: {sig}' + ("" if x.get("match") == "exact" else f' (evidence for "{x.get("profile")}")')
-            rec = f'<a href="{_e(x.get("link"))}">{_e(x.get("record"))}</a>' if (x.get("link") or "").startswith("https://") else _e(x.get("record"))
-            out.append(f'<tr><td>{_e(x.get("tier"))}</td><td>{_e(what)}</td><td>{_e((x.get("therapies") or "").replace("|", " + "))}</td>'
-                       f'<td>{_e(x.get("disease"))}{"" if x.get("same_tumour") else " (other tumour type)"}</td><td>{rec}</td></tr>')
-        out.append("</table>")
-        if v.get("therapy_evidence_more"):
-            out.append(f'<div class="sub">and {v["therapy_evidence_more"]} more records in the data file</div>')
+    out.append(_evidence_table(v))
     out.append("</div>")
     return "".join(out)
 

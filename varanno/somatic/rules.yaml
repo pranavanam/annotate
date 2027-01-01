@@ -97,3 +97,19 @@ tmb:
   tumour_only_max_population_af: 0.0     # without a normal: keep only variants never seen in the population data
   min_megabases: 0.8                     # below this the number is reported with a warning and never called high
   high_at: 10                            # mutations per megabase
+
+# Copy number changes, read from the caller's segment file. Draft settings for
+# review. Purity and ploidy are not modelled: in an impure tumour a true
+# amplification shows a smaller log2 ratio, so a laboratory should set these
+# for its assay.
+copy_number:
+  amplification_min_copies: 6          # used when the caller gives absolute copies
+  amplification_min_log2: 1.0          # used otherwise (about 4 copies in a pure diploid tumour)
+  deep_deletion_max_log2: -1.5         # used when the caller gives no absolute copies; with copies, 0 copies
+  amplification_min_gene_fraction: 0.5 # share of the gene the amplified segments must cover
+
+# Gene fusions, read from the caller's table.
+fusions:
+  min_supporting_reads: 3              # junction, split and spanning reads together
+  drop_confidence: [low]               # Arriba's own confidence levels to leave out
+  out_of_frame_counts: false           # a fusion the caller reads as out of frame gets no evidence applied
