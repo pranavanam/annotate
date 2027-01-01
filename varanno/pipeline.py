@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from .annotate import annotate
@@ -66,7 +67,8 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None,
         genome: str | None = None, cnv: str | None = None, fusions: str | None = None,
         purity: float | None = None, ploidy: float = 2.0, case=None, germline_cnv: str | None = None,
-        sv: str | None = None) -> dict:
+        sv: str | None = None, hrd_segments: str | None = None, msi_result: str | None = None,
+        include_filtered: bool = False, check_build: bool = True) -> dict:
     """case (varanno.case.Case): the patient's phenotype and family, for a
     germline run. Its proband is the sample classified."""
     names = sample_names(vcf)
@@ -90,7 +92,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
             case.proband = roles["sample"]
     out = Path(out)
     summary = {"mode": "tumour" if tumour else "germline", "samples": roles}
-    summary["annotation"] = annotate(vcf, bundle_root, out, profile, roles, genome)
+    summary["annotation"] = annotate(vcf, bundle_root, out, profile, roles, genome, include_filtered, check_build)
     summary["germline"] = classify_file(out, out, bundle_root=bundle_root, ancestry=ancestry, case=case, vcf=vcf, profile=profile)
     kb = None
     if tumour:
@@ -98,6 +100,13 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         kb = load_knowledge(bundle_root, profile)
     t = pq.read_table(out)
     rows = lambda: rows_of(t)          # a fresh pass each time: the rows are never all held at once
+    # sex from the X chromosome of the germline sample (the matched normal in a tumour run: a tumour loses and copies chromosomes)
+    who = "normal" if normal else None if tumour else "sample" if roles else None
+    if who and f"{who}_gt" in t.column_names:
+        from . import sexcheck
+        from .germline.engine import load_rules as _germline_rules
+        x = t.select(["chrom", "pos", "ref", "alt", f"{who}_gt"]).filter(pc.equal(t["chrom"], "X"))
+        summary["sex_check"] = sexcheck.check(x.to_pylist(), who, _germline_rules(), getattr(case, "sex", None) if case is not None else None)
     as_, cls, basis, known = [], [], [], 0
     for r in rows():
         somatic = tumour is not None and r.get("origin") != "germline"
@@ -146,19 +155,42 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
             if regions:
                 territory = tmb.intersect(territory, tmb.read_bed(regions))
             summary["tmb"] = tmb.burden(rows(), load_rules(), territory, has_normal=normal is not None, whole_coding=regions is None)
+            from .somatic import hrd, msi
+            rules = load_rules()
+            base = None
+            if genome:
+                from .reference import Genome
+                base = Genome(genome).base
+            else:
+                from .consequence import GeneModels
+                from .reference import near_exons
+                models_ = GeneModels.load(gm)
+                if any(t.windows for ts in models_.by_chrom.values() for t in ts):
+                    base = near_exons(models_)
+            summary["msi"] = {"estimate": msi.estimate(rows(), rules, territory, base, has_normal=normal is not None)}
+            if msi_result:
+                summary["msi"]["caller"] = msi.read_caller_result(msi_result, rules)
+            found = hrd.repair_gene_findings(rows(), rules, tumour=True)
+            summary["hrd"] = hrd.annotate(hrd_segments, rules, found, profile) if hrd_segments else {"repair_gene_findings": found}
     # keep the run's settings beside the table, for the report and for audit
     meta = Path(str(out) + ".run.json")
     rec = json.loads(meta.read_text())
     rec["run"] = {"mode": summary["mode"], "samples": roles, "ancestry": ancestry, "tumour_type": tumour_type,
                   "case": case.to_dict() if case is not None else None, "patient": summary["germline"].get("patient"),
+                  # chromosomes the population frequencies cover: elsewhere "not found" would be wrong
+                  "frequency_chromosomes": summary["germline"].get("frequency_chromosomes"),
+                  "sex_check": summary.get("sex_check"),
                   "germline_rules": summary["germline"]["rules_version"],
                   "somatic_rules": summary["somatic"]["rules_version"] if tumour else None,
                   "tumour_type_read_as": summary["somatic"].get("tumour_type_read_as") if tumour else None,
                   "regions": str(regions) if regions else None, "tmb": summary.get("tmb"), "structural": summary.get("structural"),
+                  "msi": summary.get("msi"), "hrd": summary.get("hrd"),
                   "germline_cnv": summary.get("germline_cnv"),
                   # what a later re-analysis needs to repeat this run exactly
                   "settings": {"profile": profile, "genome": str(genome) if genome else None, "cnv": str(cnv) if cnv else None,
-                               "fusions": str(fusions) if fusions else None, "sv": str(sv) if sv else None, "purity": purity, "ploidy": ploidy,
-                               "germline_cnv": str(germline_cnv) if germline_cnv else None}}
+                               "fusions": str(fusions) if fusions else None, "sv": str(sv) if sv else None, "hrd_segments": str(hrd_segments) if hrd_segments else None,
+                               "msi_result": str(msi_result) if msi_result else None, "purity": purity, "ploidy": ploidy,
+                               "germline_cnv": str(germline_cnv) if germline_cnv else None,
+                               "include_filtered": include_filtered}}
     meta.write_text(json.dumps(rec, indent=2) + "\n")
     return summary

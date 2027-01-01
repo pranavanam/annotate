@@ -191,7 +191,11 @@ def frequency_evidence(max_af: Optional[float], gene: Optional[str], rules: dict
 
 def predictor_evidence(row: Mapping, rules: dict) -> list[Evidence]:
     """PP3 or BP4 from one calibrated predictor. Only the first configured
-    predictor with a score is used: PP3/BP4 must never be counted twice."""
+    predictor with a score is used: PP3/BP4 must never be counted twice.
+    A record read together with another variant of its codon gets none: the
+    score on file is for the single base change, a different amino acid."""
+    if row.get("csq_read_with"):
+        return []
     for name, p in rules.get("predictors", {}).items():
         score = row.get(p["column"])
         if score is None:
