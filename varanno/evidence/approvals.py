@@ -26,6 +26,8 @@ LABEL = "https://api.fda.gov/drug/label.json"
 DRUGSFDA = "https://api.fda.gov/drug/drugsfda.json"
 _SECTION_REF = re.compile(r"\(\s*\d+(?:\.\d+)?(?:\s*,\s*\d+(?:\.\d+)?)*\s*\)")
 _NOT_INDICATED = re.compile(r"not indicated|not recommended|limitations? of use", re.I)
+_WILD = re.compile(r"wild[- ]?type", re.I)
+_PRESENCE = re.compile(r"\bin the presence of\b", re.I)
 _EFFICACY = re.compile(r"efficacy|indication", re.I)
 
 
@@ -48,14 +50,17 @@ def label_sentences(text: str | None) -> list[str]:
     return out
 
 
-def read_label(text: str | None, t: Target) -> dict:
+def read_label(text: str | None, t: Target, sentences: list[str] | None = None) -> dict:
     """Best sentence for and against the target in an indications section."""
     fors, against = [], []
-    for s in label_sentences(text):
+    for s in (sentences if sentences is not None else label_sentences(text)):
         m = read_sentence(s, t)
-        if not m or m.level == "other_alteration" or m.rank < 3:
+        wild = bool(m and m.negated and _WILD.search(s))           # "wild-type RAS" says enough without a word for mutation
+        if not m or m.level == "other_alteration" or (m.rank < 3 and not wild):
             continue
         negated = m.negated != bool(_NOT_INDICATED.search(s))      # "not indicated for ... RAS-mutant" turns the statement round
+        if negated and _PRESENCE.search(s):                        # "in the presence of ... or in the absence of ...": both are labelled
+            negated = False
         (against if negated else fors).append(m)
     pick = lambda ms: max(ms, key=lambda m: m.rank) if ms else None
     return {"for": pick(fors), "against": pick(against), "all_for": fors}

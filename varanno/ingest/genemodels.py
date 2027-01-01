@@ -177,13 +177,56 @@ def ingest(gff3_path, bundle_root, cds_fasta, version: str | None = None, plus_c
     folder = Path(bundle_root) / "genemodels" / version
     folder.mkdir(parents=True, exist_ok=True)
     pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), folder / "data.parquet", compression="zstd")
+    mito = add_mito(bundle_root, gff3_path, cds_fasta, version)
     regions = merge_regions(other_cds, OTHER_PAD)
     pq.write_table(pa.Table.from_pylist(regions, schema=OTHER_SCHEMA), folder / OTHER_FILE, compression="zstd")
     return write_manifest(folder, load_registry()["ensembl"], version, gff3_path, len(rows),
-                          {"key": "transcript", "dropped_sequence_mismatch": dropped,
+                          {"key": "transcript", "dropped_sequence_mismatch": dropped, **mito,
                            "cds_fasta": Path(cds_fasta).name,
                            "genome_fasta": Path(genome_fasta).name if genome_fasta else None, "flank": FLANK,
                            "other_coding_regions": len(regions), "transcript_set": "MANE Select" + (" + Plus Clinical" if plus_clinical else "")})
+
+
+MITO_SCHEMA = pa.schema([("gene", pa.string()), ("gene_id", pa.string()), ("transcript", pa.string()), ("biotype", pa.string()),
+                         ("strand", pa.string()), ("start", pa.int32()), ("end", pa.int32()), ("cds_seq", pa.string())])
+
+
+def add_mito(bundle_root, gff3_path, cds_fasta, version: str) -> dict:
+    """Write the mitochondrial genes beside the gene models (mito.parquet).
+
+    MANE has no mitochondrial transcripts, so the 13 protein genes, 22
+    transfer RNA genes and 2 ribosomal RNA genes are taken from Ensembl's own
+    records. A protein gene whose coding sequence does not match its
+    coordinates is left out and counted."""
+    from ..mito import MITO_FILE
+    genes, rows = {}, []
+    with _open(gff3_path) as fh:
+        for line in fh:
+            if line.startswith("#"):
+                continue
+            f = line.split("\t")
+            if len(f) < 9 or norm_chrom(f[0]) != "MT":
+                continue
+            a = _attrs(f[8])
+            if f[2] in ("gene", "ncRNA_gene"):
+                genes[a.get("gene_id", "")] = a.get("Name", a.get("gene_id", ""))
+            elif f[2] in ("mRNA", "tRNA", "rRNA"):
+                gid = a["Parent"].split(":")[1]
+                rows.append({"gene": genes.get(gid, gid), "gene_id": gid, "transcript": a["transcript_id"],
+                             "biotype": a.get("biotype"), "strand": f[6], "start": int(f[3]), "end": int(f[4]), "cds_seq": None})
+    seqs = read_cds_fasta(cds_fasta, {r["transcript"] for r in rows if r["biotype"] == "protein_coding"})
+    kept, dropped = [], 0
+    for r in rows:
+        if r["biotype"] == "protein_coding":
+            r["cds_seq"] = seqs.get(r["transcript"])
+            if not r["cds_seq"] or len(r["cds_seq"]) != r["end"] - r["start"] + 1:
+                dropped += 1
+                continue
+        kept.append(r)
+    folder = Path(bundle_root) / "genemodels" / version
+    folder.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.Table.from_pylist(kept, schema=MITO_SCHEMA), folder / MITO_FILE, compression="zstd")
+    return {"mitochondrial_genes": len(kept), "mitochondrial_dropped": dropped}
 
 
 REFSEQ_FILE = "refseq.parquet"

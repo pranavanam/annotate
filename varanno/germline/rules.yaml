@@ -4,7 +4,7 @@
 # STATUS: draft, not clinically validated. Every threshold below must be
 # signed off before any clinical use.
 
-version: "0.6-draft"
+version: "0.10-draft"
 
 # Points framework: Tavtigian et al. 2020 (Hum Mutat 41:1734), the Bayesian
 # form of ACMG/AMP 2015. Supporting 1, moderate 2, strong 4, very strong 8.
@@ -154,5 +154,184 @@ known_missense:
     moderate: {min_residues: 4, points: 2}
     supporting: {min_residues: 2, points: 1}
 
+# Criteria that rest on the gene or on the kind of change.
+gene_level:
+  # PP2: missense where missense is a known mechanism and benign missense is
+  # rare. Z of 3.09 is the cut-off gnomAD and several ClinGen expert panels
+  # use; the ClinVar counts are draft numbers, measured on the hold-out (README).
+  pp2:
+    min_missense_z: 3.09
+    min_pathogenic_residues: 5
+    max_benign_fraction: 0.1
+    points: 1
+  # PM4: protein length change. A repeat is told from the reference: the
+  # inserted or deleted sequence already stands there in this many copies.
+  pm4:
+    consequences: [inframe_insertion, inframe_deletion, stop_lost]
+    gene_validity: [Definitive, Strong, Moderate]
+    max_repeat_copies: 1
+    points: 2
+
+# Evidence that depends on the patient and the family (varanno/germline/patient.py).
+# Used only when a case is given to `run`: phenotype as HPO terms, relatives
+# sequenced in the same VCF, who is affected. Point values in the three ClinGen
+# tables below are ClinGen's own scale for that table; `strength` turns a
+# total into an ACMG strength, and strength_points into classification points.
+patient:
+  strength_points: {supporting: 1, moderate: 2, strong: 4, very_strong: 8}
+  # GenCC gene-disease validity needed before a gene's inheritance is trusted.
+  # Biesecker 2024 restricts phenotype and segregation evidence to definitive
+  # or strong genes.
+  gene_validity: [Definitive, Strong, Moderate]     # de novo, in trans, in cis
+  locus_validity: [Definitive, Strong]              # phenotype specificity, segregation
+  # A variant that could be the cause: rare enough for PM2, not computed
+  # benign, and of a kind that changes the protein or is predicted to
+  # disturb splicing.
+  candidate_consequences: [missense, frameshift, stop_gained, start_lost, stop_lost, splice_donor, splice_acceptor,
+                           inframe_insertion, inframe_deletion, other]
+  # An existing ClinVar classification of the OTHER variant of a pair may be
+  # used at this many stars or more; otherwise its computed class is used.
+  partner_known_min_stars: 2
+  quality:
+    proband_min_depth: 10
+    proband_min_alt_reads: 5
+    proband_min_vaf: 0.2        # below this a heterozygous call is treated as possible mosaic or artefact
+    parent_min_depth: 20        # to call a parent free of a variant
+    # A de novo claim also needs: the caller's PASS, 20 reads in the proband, an
+    # allele fraction that fits a heterozygous variant, and no second "absent
+    # from both parents" variant close by. Chosen on the Genome in a Bottle
+    # exome trio, where they kept all 24 confirmed new variants (README).
+    de_novo_needs_pass: true
+    de_novo_min_depth: 20
+    de_novo_min_vaf: 0.3
+    de_novo_max_vaf: 0.7
+    de_novo_cluster_bases: 150
+    parent_max_alt_reads: 0
+    relative_min_depth: 8       # to say a relative does not carry a variant
+    relative_min_alt_reads: 3   # to say a relative carries it
+    # A relative's genotype with no read counts behind it (a VCF without AD
+    # and DP) is taken as unknown, and no de novo evidence is given without
+    # read counts for the proband and both parents.
+    require_read_counts: true
+  # Are the stated parents the biological parents? Checked on autosomal sites
+  # where parent or child is homozygous: a true parent and child are almost
+  # never homozygous for opposite alleles. Too few sites leaves it "assumed";
+  # a rate between the two limits is "doubtful" and blocks de novo evidence.
+  parentage: {min_sites: 200, confirmed_max_rate: 0.01, excluded_min_rate: 0.05}
+  # How well the gene fits the patient's phenotype, from the phenotype model.
+  # specific: the gene more likely than not explains the phenotype.
+  # consistent: the gene ranks in the top 1% of annotated genes.
+  # heterogeneous: it ranks in the top 10%. Otherwise the phenotype is taken
+  # as not consistent with the gene. Measured on published cases (README).
+  phenotype_tiers: {specific_min_share: 0.5, consistent_top_fraction: 0.01, heterogeneous_top_fraction: 0.10}
+  # PS2 / PM6: ClinGen SVI recommendation for de novo criteria, version 1.1
+  # (2021), Tables 1 and 2. [parentage confirmed, parentage assumed].
+  de_novo:
+    points:
+      specific: [2, 1]
+      consistent: [1, 0.5]
+      heterogeneous: [0.5, 0.25]
+      inconsistent: [0, 0]
+    strength: {supporting: 0.5, moderate: 1, strong: 2, very_strong: 4}
+    # No HPO terms given, or the gene has no phenotype annotation: the fit
+    # cannot be judged, so the lowest tier that still counts is used.
+    # Tier used when the fit cannot be judged (no HPO terms, or no profile for
+    # the gene). none: no de novo evidence, as the recommendation asks for a
+    # phenotype consistent with the gene.
+    without_phenotype: none
+    # Recessive-only gene and no second pathogenic variant: one level less.
+    recessive_drop: 1
+    # The table already weighs the phenotype, so PP4 is not added on top.
+    replaces_pp4: true
+  # PM3: ClinGen SVI recommendation for the in trans criterion, version 1.0
+  # (2019), Tables 1 and 2. Keys are the class of the other variant.
+  in_trans:
+    confirmed: {pathogenic: 1.0, likely_pathogenic: 1.0, uncertain: 0.25}
+    phase_unknown: {pathogenic: 0.5, likely_pathogenic: 0.25, uncertain: 0.0}
+    homozygous: 0.5
+    strength: {supporting: 0.5, moderate: 1.0, strong: 2.0, very_strong: 4.0}
+    # The recommendation counts a patient whose phenotype fits the gene's
+    # disease. false: no PM3 when the fit cannot be judged (no HPO terms, or
+    # no phenotype profile for the gene).
+    without_phenotype: false
+  # BP2: in cis with a pathogenic variant.
+  in_cis: {points: -1}
+  # PP4 and PP1 / BS4: Biesecker et al. 2024 (Am J Hum Genet 111:24), the
+  # ClinGen guidance for phenotype specificity and co-segregation.
+  phenotype:
+    # Table 2 of the guidance turns the share of patients with this phenotype
+    # in whom the gene is the cause (diagnostic yield) into points. The model
+    # estimates the gene's share among solved cases; prior_solved is the share
+    # of such patients who get a molecular diagnosis at all. 0.4 is a cautious
+    # general figure for exome testing and limits PP4 to 2 points. A decision
+    # for the clinical geneticist; specific clinical diagnoses justify more.
+    prior_solved: 0.4
+    yield_points: [[0.191, 1], [0.254, 1.5], [0.330, 2], [0.415, 2.5], [0.506, 3], [0.596, 3.5], [0.680, 4], [0.754, 4.5], [0.816, 5]]
+    min_points: 1
+  segregation:
+    # Table 3 of the guidance: points per relative who co-segregates.
+    dominant_affected: 1
+    recessive_affected: 2
+    recessive_unaffected: 0.4
+    x_linked_male: 1
+    # Unaffected relatives count only for fully penetrant disease. Off by
+    # default; an unaffected relative with the full genotype is then only noted.
+    count_unaffected: false
+    # BS4: an affected relative who does not carry the variant.
+    bs4_points: -4
+    # Gene explains this share of the phenotype or more: co-segregation adds nothing.
+    skip_when_share_at_least: 0.9
+  # Phenotype and segregation both point at the gene, not at the variant, so
+  # together they give at most this many points (the guidance's cap).
+  locus_cap: 5
+
 # Per-gene overrides, to be filled from ClinGen expert-panel specifications.
 genes: {}
+
+# Mitochondrial DNA (chrM). ClinGen's specification of the guideline for
+# mitochondrial variants: McCormick et al. 2020, Hum Mutat 41:2028,
+# doi:10.1002/humu.24107, Table 1. Frequencies are the share of people who
+# carry the variant in all copies (homoplasmic); gnomAD v3.1 mitochondrial
+# data stands in for the GenBank counts the paper used.
+mitochondrial:
+  ba1_min_af: 0.01       # above 1%: benign by itself
+  bs1_min_af: 0.005      # 0.5% to 0.99%: strong benign
+  pm2_max_af: 0.00002    # below 1 in 50,000 (homoplasmic and heteroplasmic together): supporting
+  # Maternal lineages (haplogroups). Mitochondrial DNA passes down the
+  # maternal line unmixed, so a harmless variant can be rare overall and yet
+  # carried by a good share of one lineage. gnomAD gives, per variant, the
+  # highest homoplasmic frequency among 29 top-level lineages as a cautious
+  # lower estimate (filtering allele frequency). At or above this value the
+  # variant gets strong benign evidence (BS1), not the stand-alone BA1 the
+  # paper reserves for listed lineage-defining markers in a patient of that
+  # lineage. Our extension of the paper's rule, for the clinical geneticist
+  # to confirm: on ClinVar (Dec 2026) it adds 336 correct benign calls and
+  # touches no pathogenic variant (none even at 0.2%). gnomAD's own "lineage-defining" flag is NOT used: it is
+  # set on m.11778G>A and two other pathogenic variants.
+  # OFF by default, because it goes beyond the published specification and
+  # moves six variants that ClinGen's expert panel keeps as uncertain to
+  # likely benign. To switch on, uncomment:
+  # lineage_min_af: 0.01
+  # MitoTIP score for single-base changes in transfer RNA genes (MITOMAP,
+  # CC BY 3.0). "extremes": supporting pathogenic (PP3) in the top quarter,
+  # supporting benign (BP4) in the bottom quarter, nothing in between. The
+  # paper asks for MitoTIP and HmtVar to agree; HmtVar has no stated terms
+  # and is not loaded, so only the two outer quarters count. On ClinVar:
+  # top quarter 23 pathogenic to 1 benign, bottom quarter 252 benign to 2
+  # pathogenic. "off" removes it.
+  mitotip: extremes
+  # Stop and frameshift changes in the 13 protein genes. There is no decay of
+  # the transcript and no splicing, so what is left of the ClinGen tree
+  # (Abou Tayoun 2018) is the share of protein lost: more than 10% gives
+  # strong, less gives moderate. The paper's Figure 2 was not readable as
+  # text; this is our reading of its prose, for the clinical geneticist to
+  # confirm. "off" removes it.
+  pvs1: apply
+  pvs1_large_fraction: 0.10
+  # Not applied: APOGEE for missense changes (CC BY-NC, needs a paid licence
+  # for commercial use), HmtVar and HelixMTdb (no terms stated), MITOMAP's
+  # own frequencies and disease lists (usable, CC BY 3.0, but not downloadable
+  # from the build machine), PM5 at transfer RNA positions, and everything
+  # that needs the patient's tissues or family (heteroplasmy across tissues,
+  # maternal relatives, enzyme tests). Large deletions are not called from a
+  # variant file.

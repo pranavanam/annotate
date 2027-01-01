@@ -27,7 +27,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from .fetch import FetchError, Fetcher
-from .mentions import Target, _gene_re, clean, exact_re, sentences
+from .mentions import AA3, Target, _gene_re, clean, exact_re, sentences
 
 SEARCH = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 FULLTEXT = "https://www.ebi.ac.uk/europepmc/webservices/rest/{pmcid}/fullTextXML"
@@ -47,10 +47,39 @@ def _q(field: str, terms: list[str]) -> str:
     return "(" + " OR ".join(f'{field}:"{t}"' if field else f'"{t}"' for t in terms) + ")"
 
 
+def _joined(t: Target) -> list[str]:
+    """Gene and variant run together, as text comes out when the variant was
+    set as a superscript ("BRAFV600E")."""
+    genes = [g for g in dict.fromkeys(t.names) if g.isupper() and "-" not in g][:2]      # kept short: the query travels in a URL
+    return [g + v for g in genes for v in t.protein if re.match(r"[A-Z*]\d", v)]
+
+
+def residue_names(t: Target) -> list[str]:
+    """The residue without its change ("G12", "Gly12", "codon 12"), for a single-residue change."""
+    if t.kind not in ("sub", "nonsense") or not t.ref or not t.pos:
+        return []
+    return [f"{t.ref}{t.pos}", f"{AA3[t.ref]}{t.pos}", f"codon {t.pos}"]
+
+
 def queries(t: Target) -> dict[str, str]:
-    genes, names = list(dict.fromkeys(t.names)), t.search_terms
-    return {"title_abstract": f"{_q('TITLE_ABS', genes)} AND {_q('TITLE_ABS', names)}",
-            "full_text": f"{_q('', genes)} AND {_q('', names)} NOT ({_q('TITLE_ABS', names)})"}
+    if t.event:      # the phrases carry the gene ("MET amplification", "EML4-ALK")
+        named, anywhere = _q("TITLE_ABS", t.search_terms), _q("", t.search_terms)
+        return {"title_abstract": named, "full_text": f"{anywhere} NOT {named}"}
+    genes, names, joined = list(dict.fromkeys(t.names)), t.search_terms, _joined(t)
+    named = f"({_q('TITLE_ABS', genes)} AND {_q('TITLE_ABS', names)})" + (f" OR {_q('TITLE_ABS', joined)}" if joined else "")
+    anywhere = f"({_q('', genes)} AND {_q('', names)})" + (f" OR {_q('', joined)}" if joined else "")
+    out = {"title_abstract": named, "full_text": f"({anywhere}) NOT ({named})"}
+    if res := residue_names(t):
+        out["residue"] = f"{_q('TITLE_ABS', genes)} AND {_q('TITLE_ABS', res)} NOT ({named})"
+    return out
+
+
+def names_residue(record: dict, t: Target) -> bool:
+    """Title or abstract names the gene and the residue (any change at it)."""
+    text = clean(record.get("title")) + " . " + clean(record.get("abstractText"))
+    if not _gene_re(t).search(text):
+        return False
+    return bool(re.search(rf"(?<![A-Za-z0-9])(?:p\.)?(?:{re.escape(t.ref)}|{AA3[t.ref]}){t.pos}(?!\d)|\bcodons?\s{t.pos}(?!\d)", text))
 
 
 def _citation(r: dict) -> dict:
@@ -121,8 +150,38 @@ def _page(fx: Fetcher, query: str, size: int, sort: str | None) -> tuple[list[di
     return (data.get("resultList") or {}).get("result", []), int(data.get("hitCount") or 0), rec
 
 
+CURATED_MAX = 60      # curated citations looked up for one variant
+
+
+def curated_papers(curated: dict[str, list[dict]], seen_pmids: set[str], t: Target, fx: Fetcher, tumour_names: list[str]) -> tuple[list[dict], list[dict], int]:
+    """The papers the curated evidence cites that the search did not return:
+    their citations from Europe PMC, with where the variant is named if the
+    title or abstract does. Papers are listed in the order of the evidence."""
+    todo = [p for p in curated if p not in seen_pmids]
+    rows, recs = [], []
+    tn = [n.lower() for n in tumour_names]
+    for i in range(0, len(todo[:CURATED_MAX]), 15):
+        ids = todo[i:i + 15]
+        data, rec = fx.get_json(SEARCH, {"query": "(" + " OR ".join(f"EXT_ID:{p}" for p in ids) + ") AND SRC:MED", "format": "json", "resultType": "core",
+                                         "pageSize": 100}, source="europepmc")
+        recs.append(rec)
+        got = {str(r.get("pmid") or r.get("id")): r for r in ((data or {}).get("resultList") or {}).get("result", [])}
+        for p in ids:
+            r = got.get(p)
+            if not r:
+                continue
+            c = _citation(r)
+            where, _ = check(r, t)
+            text = (clean(r.get("title")) + " " + clean(r.get("abstractText"))).lower()
+            c["found_in"] = where if where != "index" else "not in title or abstract"
+            c["quote"], c["names_tumour_type"], c["curated"] = None, (any(n in text for n in tn) if tn else None), curated[p]
+            if not c["retracted"]:
+                rows.append(c)
+    return rows, recs, max(0, len(todo) - CURATED_MAX)
+
+
 def search(t: Target, fx: Fetcher, tumour_names: list[str] | None = None, limit: int = 12, full_text_checks: int = 6,
-           min_before_full_text: int = 5) -> dict:
+           min_before_full_text: int = 5, curated: dict[str, list[dict]] | None = None) -> dict:
     """Papers naming one variant.
 
     tumour_names          papers that also name one of these are listed first
@@ -181,6 +240,15 @@ def search(t: Target, fx: Fetcher, tumour_names: list[str] | None = None, limit:
                         c["found_in"], c["quote"] = "full text", s
                         c["names_tumour_type"] = any(n in body.lower() for n in tn) if tn else None
             ft_rows.append(c)
+    res_total, res_rows = None, []
+    if "residue" in qs:
+        res, res_total, rec = _page(fx, qs["residue"], 50, "CITED desc")
+        recs.append(rec)
+        for r in res:
+            if f'{r.get("source")}/{r.get("id")}' not in seen and names_residue(r, t):
+                c = _citation(r)
+                if not c["retracted"]:
+                    res_rows.append(c)
     everything = rows + ft_rows
     # a preprint whose published version is also in the list adds nothing
     norm = lambda c: re.sub(r"[^a-z0-9]", "", c["title"].lower())[:80]
@@ -208,11 +276,24 @@ def search(t: Target, fx: Fetcher, tumour_names: list[str] | None = None, limit:
     papers = (picked + [c for c in rest if c["europepmc_id"] not in used] + recent)
     papers.sort(key=order)
     index_only = [c for c in everything if c["found_in"] == "index" and not c["retracted"]]
+    # papers cited by the curated evidence for this variant: marked where the search found them, added where it did not
+    cur = None
+    if curated:
+        by_pmid = {c["pmid"]: c for c in everything + res_rows if c.get("pmid")}
+        for p, records in curated.items():
+            if p in by_pmid:
+                by_pmid[p]["curated"] = records
+        extra, crecs, skipped = curated_papers(curated, set(by_pmid), t, fx, tumour_names or [])
+        recs += crecs
+        found = [c for c in named if c.get("curated")]
+        papers = [c for c in found if c not in papers[:limit]][:max(0, 4)] + papers      # a curated paper the search also found is always shown
+        cur = {"cited": len(curated), "found_by_search": sum(p in by_pmid for p in curated), "not_looked_up": skipped,
+               "papers": sorted(extra, key=lambda c: (0 if c["names_tumour_type"] else 1, -(c["year"] or 0)))}
     years = [c["year"] for c in named if c["year"]]
     return {
         "target": t.label,
         "searched": {"service": "Europe PMC", "title_abstract_query": qs["title_abstract"],
-                     "full_text_query": qs["full_text"] if ft_total is not None else None, "requests": recs},
+                     "full_text_query": qs["full_text"] if ft_total is not None else None, "residue_query": qs.get("residue"), "requests": recs},
         "counts": {"index_hits_title_or_abstract": total, "read_here": len(rows), "named_in_title_or_abstract": len(confirmed),
                    "index_hits_full_text_only": ft_total, "named_in_full_text_read_here": sum(c["found_in"] == "full text" for c in ft_rows),
                    "by_type": {k: sum(k in c["types"] for c in named) for k in _TYPE_WEIGHT if any(k in c["types"] for c in named)},
@@ -221,4 +302,7 @@ def search(t: Target, fx: Fetcher, tumour_names: list[str] | None = None, limit:
         "papers": papers[:limit], "papers_not_shown": max(0, len(named) - limit),
         "found_by_index_only": sorted(index_only, key=lambda c: (-c["cited_by"], -(c["year"] or 0)))[:8],
         "found_by_index_only_not_shown": max(0, len(index_only) - 8),
+        "curated": cur,
+        # the same residue with any change ("KRAS codon 12 mutations"): related, not a statement about this variant
+        "residue": {"names": residue_names(t), "index_hits": res_total, "papers": res_rows[:8]} if res_total is not None else None,
     }

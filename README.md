@@ -18,7 +18,8 @@ change them without touching code.
 | Bundles | Each source is ingested into a versioned Parquet bundle with a manifest (release, checksum, licence). Every run records the exact versions used. | `bundles/<source>/<version>/` |
 | Consequences | Gene, consequence, protein change, exon, and for truncating variants whether decay (NMD) is predicted and how much protein is lost. MANE Select transcripts, own caller, no VEP needed. | `varanno/consequence.py` |
 | Annotation | DuckDB join of a VCF against variant-level sources (ClinVar, gnomAD, AlphaMissense) and gene-level sources (ClinGen dosage, GenCC, gene roles). | `varanno/annotate.py` |
-| Germline class | ACMG/AMP points (Tavtigian 2020): BA1, BS1 (gene overrides), PM2, PP3/BP4 (AlphaMissense at ClinGen-calibrated thresholds; splice predictor), BP7, PVS1 (Abou Tayoun 2018 decision tree), PS1, PM5, PM1 (hotspots counted from ClinVar). | `varanno/germline/` |
+| Germline class | ACMG/AMP points (Tavtigian 2020): BA1, BS1 (gene overrides), PM2, PP3/BP4 (AlphaMissense at ClinGen-calibrated thresholds; splice predictor), BP7, PVS1 (Abou Tayoun 2018 decision tree), PS1, PM5, PM1 (hotspots counted from ClinVar), PP2 (gnomAD missense constraint with ClinVar counts), PM4 (length changes outside repeats). | `varanno/germline/` |
+| Patient and family | From a case file (HPO terms, who is affected, relatives in the same VCF): de novo (PS2/PM6), in trans and in cis (PM3, BP2), co-segregation (PP1, BS4) and phenotype fit (PP4), after the three ClinGen recommendations. Gene-phenotype matching from HPO, Orphanet, GenCC and published cases; no OMIM in the commercial profile. | `varanno/case.py`, `varanno/phenotype.py`, `varanno/germline/patient.py` |
 | Somatic class | Oncogenicity points (ClinGen/CGC/VICC, Horak 2022; hotspots from TCGA, functional evidence and assertions from CIViC) and AMP/ASCO/CAP tier from matched CIViC evidence, with the tumour type taken into account. | `varanno/somatic/` |
 | Benchmarks | Hold-out test across two ClinVar releases; somatic test against ClinVar's somatic fields. | `benchmarks/` |
 
@@ -44,6 +45,8 @@ $V ingest clingen     downloads/ClinGen_gene_curation_list_GRCh38.tsv
 $V ingest gencc       downloads/gencc.tsv --version 2026-12-31
 $V ingest alphamissense downloads/AlphaMissense_hg38.tsv.gz
 curl -s <gnomAD chrN sites VCF> | $V ingest gnomad - --version v4.1-exomes --part chrN   # one per chromosome
+$V ingest gnomad-mito gnomad.genomes.v3.1.sites.chrM.vcf.bgz                              # mitochondrial frequencies
+$V ingest mitotip mitotip_scores.txt --version 2027-01-01                                # transfer RNA scores, mitomap.org/downloads
 .venv-splice/bin/python tools/splice_openspliceai.py --variants variants.parquet --models models/ --flank 400 \
        --genome GRCh38.fa --genemodels bundles/genemodels/ensembl-116/data.parquet --out splice_scores.parquet
 $V ingest splice      splice_scores.parquet --version openspliceai-mane-400nt   # scorer runs in its own environment, see the file header
@@ -51,11 +54,20 @@ $V ingest civic       downloads/civic_evidence.jsonl,downloads/civic_assertions.
 python -c "from varanno.ingest import recurrence as r; r.from_occurrences('tcga_calls.tsv', GENEMODELS, 'tcga_counts.jsonl'); \
   r.ingest('tcga_counts.jsonl', 'bundles', 'tcga', 'gdc-46', 10190); r.derive_roles('tcga_counts.jsonl', 'bundles', 'gdc-46', source='tcga_roles')"
 $V build-knowledge --version 2026-12-31      # gene roles, known oncogenic and pathogenic protein changes
+$V ingest constraint  downloads/gnomad.v4.1.constraint_metrics.tsv --version v4.1          # gene constraint, for PP2
+$V ingest phenotype   downloads/phenotype.hpoa --hpo-obo downloads/hp.obo --gencc downloads/gencc.tsv \
+       --mondo downloads/mondo.obo                                                 # HPO terms and disease profiles
+$V ingest phenotype-cases downloads/all_phenopackets.zip                           # gene profiles from published cases
 
 # one step, from a VCF with genotypes to a classified table
 $V run patient.vcf --out patient.parquet --ancestry sas                       # germline sample
 $V run pair.vcf --out pair.parquet --tumour T1 --normal N1 --ancestry sas \
        --tumour-type "lung adenocarcinoma"                                       # tumour with matched normal
+
+# germline with what is known about the patient and family (relatives are samples in the same VCF)
+$V run trio.vcf --out patient.parquet --case case.yaml --ancestry sas
+$V run patient.vcf --out patient.parquet --hpo HP:0001250,HP:0001263            # phenotype only
+$V run trio.vcf --out patient.parquet --ped family.ped --hpo HP:0001250         # pedigree file plus phenotype
 
 # report draft (HTML page plus the same content as JSON), optionally limited to a panel's genes
 $V report pair.parquet --out pair_report.html --patient-id P-0001 --panel panel_genes.txt --panel-name "Solid tumour panel"
@@ -98,13 +110,13 @@ drops variants the named samples do not carry.
 
 `varanno evidence` looks up, for each reportable variant of a `run` table,
 what has been published, which open trials ask for it and which US drug labels
-name it. `varanno report` then shows the result under each variant in three
-labelled sections, with a list of every source, request and retrieval time at
+and EU authorised indications name it. `varanno report` then shows the result
+under each variant in four labelled sections, with a list of every source, request and retrieval time at
 the end of the report.
 
     varanno evidence sample.parquet --country India   # writes sample.parquet.evidence.json
     varanno report sample.parquet --out report.html   # picks the evidence file up
-    varanno approvals --since 2026-09-01              # FDA approvals and new indications naming a gene
+    varanno approvals --since 2026-09-01              # FDA and EMA approvals and new indications naming a gene
 
 Three rules hold throughout (`varanno/evidence/`):
 
@@ -126,6 +138,8 @@ Sources (licences recorded in `varanno/sources.yaml`):
 | Europe PMC | papers naming the variant; full text only of open-access articles; quotes only from CC BY and CC0 articles | metadata freely reusable, text under each article's licence |
 | ClinicalTrials.gov API v2 | open interventional trials by gene, variant and tumour type, with sites in the chosen country | free to use with credit and the retrieval date |
 | openFDA drug labels and Drugs@FDA | indications and restrictions naming the biomarker; first approval and latest indication change | CC0 |
+| EMA medicines tables | EU authorised indications and restrictions naming the biomarker; new authorisations and opinions | reuse allowed, commercial included, with EMA named as the source |
+| CDSCO (India) | not used | site not reachable from the build environment; PDF lists without a stated reuse licence, marked `confirm` |
 | LitVar / PubTator | not used | no explicit licence statement found, marked `confirm` |
 
 `varanno approvals` reads every application with an approval or efficacy
@@ -133,20 +147,42 @@ supplement in the period, opens the current label and lists those whose
 indication names a cancer gene, marking drugs the curated therapy evidence does
 not yet hold. That is how a new approval reaches the report before the curated
 knowledge base catches up. An `OPENFDA_API_KEY` in the environment lifts the
-public rate limit (without it a four-month window takes a few minutes).
+public rate limit (without it a four-month window takes a few minutes). For
+the European Union the same command reads the EMA tables: new authorisations,
+positive opinions on new medicines and positive opinions on changes to an
+indication (`--regulator fda,ema`).
 
 Measured against curation (`benchmarks/literature_recall.py`, 1 January 2027):
 of 208 papers that CIViC curators cite for ten well-known variants, the
-title-and-abstract search reaches 114 (54.8%) and 142 (68.3%) with open full
-text. The rest name the variant only in a table, a figure or full text that is
-not open access, which no openly licensed search can read. Those papers still
+title-and-abstract search reaches 121 (58.2%), 146 (70.2%) with open full text
+and 151 (72.6%) with papers that name only the residue ("KRAS codon 12"), which
+are listed apart. Of the 102 cited papers whose full text Europe PMC holds, 98
+are found. The rest name the variant only in a table, a figure or full text that
+is not open access, which no openly licensed search can read. Those papers still
 reach the report through the curated evidence rows, so the two lists complement
-each other; the literature section is not a complete bibliography.
+each other; the literature section is not a complete bibliography. With the
+bundles folder given, `varanno evidence` joins the two: a searched paper that
+the curated evidence cites is marked with its record, and cited papers the
+search did not reach are listed below with the record and what it is cited for.
 
-Limits: approvals are United States only (no EMA or CDSCO source yet). Matching
+Limits: approvals cover the United States and centrally authorised EU
+medicines; Indian (CDSCO) approvals are not covered yet. Matching
 is by text, which is why the matched sentence is always shown and eligibility
-must be confirmed in the trial record. Fusions and copy-number findings are not
-searched yet. Germline-only runs get literature only.
+must be confirmed in the trial record. Germline-only runs get literature only.
+
+Copy number changes and fusions listed by a tumour run are searched too. The
+reader says how exactly a record names the finding: the fusion itself
+("EML4-ALK"), a fusion or rearrangement of the gene with no partner named
+("ALK-positive", "ALK rearrangement"), amplification or deletion of the gene,
+positive status or overexpression (a different test, said so), or alterations
+of the gene in general. A record that asks only for a point mutation or an exon
+change of the same gene is not listed as a match for a fusion or amplification.
+
+Tumour-wide biomarkers are searched as well: a high mutation burden found by
+the run, and microsatellite instability when the laboratory states it
+(`varanno evidence sample.parquet --biomarker msi-high`; the pipeline does not
+call MSI itself). A record that asks for the opposite state ("MSS", "pMMR",
+"low TMB") is counted as excluding the biomarker.
 
 ## Measured on 31 December 2026
 
@@ -323,6 +359,214 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Mitochondrial variants, 1 January 2027
+
+Variants on chrM are read with the mitochondrial genetic code and named the
+mitochondrial way. Before this they came out as "intergenic" with no gene.
+`varanno ingest genemodels` now also writes the 37 mitochondrial genes
+(13 protein, 22 transfer RNA, 2 ribosomal RNA, from Ensembl 116), and
+`varanno ingest gnomad-mito FILE` loads gnomAD's mitochondrial frequencies
+(v3.1, 56,434 genomes, file `gnomad.genomes.v3.1.sites.chrM.vcf.bgz`). Both
+sources are tagged usable commercially in `sources.yaml`, with the same
+open point as the rest of gnomAD (its terms page still has to be read).
+
+What a mitochondrial variant gets:
+
+- Gene and effect with the mitochondrial code (TGA is tryptophan, AGA and AGG
+  stop, ATA is methionine), alternative start codons, stop codons finished by
+  the poly-A tail, and the one gene on the other strand. Checked by hand on
+  well-known disease variants: m.8993T>G is MT-ATP6 p.Leu156Arg, m.11778G>A
+  MT-ND4 p.Arg340His, m.3460G>A MT-ND1 p.Ala52Thr, m.14484T>C MT-ND6
+  p.Met64Val, m.14459G>A MT-ND6 p.Ala72Val, m.13513G>A MT-ND5 p.Asp393Asn,
+  m.10191T>C MT-ND3 p.Ser45Pro, m.3243A>G in the transfer RNA gene MT-TL1.
+- Frequency evidence with the thresholds ClinGen set for mitochondrial DNA
+  (McCormick et al. 2020, PubMed 32906214,
+  [doi:10.1002/humu.24107](https://doi.org/10.1002/humu.24107)): carried in
+  all copies by more than 1% of people is benign by itself, 0.5% to 1% is
+  strong benign evidence, under 1 in 50,000 is supporting pathogenic evidence.
+- Stop and frameshift changes scored by the share of protein lost (no
+  transcript decay and no splicing in mitochondria), protein length changes,
+  and silent changes. Settings are in `germline/rules.yaml`, `mitochondrial`.
+- The existing ClinVar class (two stars or more, which includes ClinGen's
+  mitochondrial expert panel) as the reported class, as for any variant.
+- In the report, heteroplasmy (the share of mitochondrial copies carrying the
+  variant, from the read counts) instead of heterozygous or homozygous, and
+  the share of people carrying it in all copies and in some copies.
+
+- MitoTIP scores for single-base changes in the transfer RNA genes
+  (`varanno ingest mitotip mitotip_scores.txt --version DATE`, from
+  mitomap.org/downloads): supporting pathogenic evidence in the top quarter,
+  supporting benign in the bottom quarter. A computer prediction never
+  decides a class by itself, so this shows in the evidence and tips a call
+  only together with other evidence.
+- Optional, off by default: maternal lineage (haplogroup) frequency. A
+  variant that is rare overall but carried by at least 1% of one lineage in
+  gnomAD (its cautious lower estimate) gets strong benign evidence. Switch
+  on with `lineage_min_af` in `germline/rules.yaml`.
+
+Measured on the 2,989 mitochondrial variants in ClinVar (28 December 2026)
+with one review star or more (`benchmarks/mito_vs_clinvar.py`, result in
+`benchmarks/results/mito_vs_clinvar_2026-12.json`). The computed class does
+not read ClinVar:
+
+| ClinVar says | computed benign or likely benign | computed uncertain | computed pathogenic |
+|---|---|---|---|
+| Benign or likely benign (1,613) | 429 (26.6%) | 1,184 | 0 |
+| Pathogenic or likely pathogenic (137) | 0 | 137 | 0 |
+| Uncertain (1,239) | 14 | 1,225 | 0 |
+
+No call is opposite to ClinVar. With the lineage rule switched on, the first
+row becomes 706 (43.8%), still with no opposite call and no pathogenic
+variant touched (none even at a 0.2% threshold). It is off by default
+because it goes beyond the published specification, and because it moves six
+variants that ClinGen's expert panel keeps as uncertain to likely benign
+(m.4295A>G, m.5558A>G, m.9478T>C, m.9804G>A, m.10931T>C, m.15848A>G): a
+decision for the clinical geneticist. gnomAD's own "lineage-defining" flag is
+never used: it is set on the disease variant m.11778G>A. One expert-panel
+uncertain variant, m.3394T>C, is called likely benign by the published
+frequency rule itself (0.9% of people).
+
+The rules alone never reach a pathogenic call: for mitochondrial DNA that
+class rests on evidence from patients (heteroplasmy across tissues and
+maternal relatives, enzyme tests, cybrid studies), which a variant file does
+not hold. The 106 pathogenic variants curated by ClinGen's expert panel are
+reported through the ClinVar class. One pathogenic variant, m.7445A>G, was
+first called likely benign as a silent change in the stop codon of MT-CO1;
+silent-change credit is now withheld at start and stop codons and where two
+genes share a base.
+
+Terms of the mitochondrial sources, read on 1 January 2027 and recorded in
+`sources.yaml`:
+
+| Source | Terms | Commercial profile |
+|---|---|---|
+| gnomAD mitochondrial frequencies | open, same as gnomAD | loaded |
+| MitoTIP (MITOMAP) | CC BY 3.0; MITOMAP states its data is free for clinical labs and commercial services, credit required | loaded |
+| MITOMAP frequencies and disease lists | same CC BY 3.0 | allowed, not loaded: the bulk tables sit behind a browser check the build machine cannot pass |
+| APOGEE 1 and 2 (MitImpact) | CC BY-NC 4.0; fee-based clinical use needs a licence from the authors | not allowed |
+| HelixMTdb | no licence stated, only a citation request | to confirm with Helix, not loaded |
+| HmtVar | no data terms found, service listed as inactive | to confirm, not loaded |
+
+So missense changes in the 13 protein genes still have no predictor in the
+commercial profile; an APOGEE licence from its authors would fill that. One
+place departs from the paper by default: MitoTIP counts without HmtVar's
+agreement, only in its outer quarters (a switch in `rules.yaml`). The loss-of-function strengths are our
+reading of the paper's prose, since its decision-tree figure was not readable
+as text. Also not done: large deletions (not callable from a small-variant
+file), MitoTIP for single-base deletions, and 3' shifting of indel names.
+
+### Inherited copy number variants, 1 January 2027
+
+`varanno cnv FILE --bundles B` classifies a patient's deletions and
+duplications, and `varanno run ... --germline-cnv FILE` adds them to a run and
+to the report. Input is a structural variant VCF (`<DEL>`, `<DUP>`, or `<CNV>`
+with a copy number) or a table of chrom, start, end, DEL or DUP, on GRCh38.
+
+The class follows the ACMG/ClinGen technical standard (Riggs et al. 2020,
+doi:10.1038/s41436-019-0686-8; points in `varanno/germline/cnv_rules.yaml`).
+The part of the standard that follows from position is scored: genomic
+content, overlap with ClinGen's established haploinsufficient and
+triplosensitive genes and regions (whole, 5' end, 3' end, or inside the gene,
+with the reading frame), ClinGen's regions where dosage sensitivity is
+unlikely, and the number of genes. ClinGen's region list is a new source
+(`varanno ingest clingen-regions`, CC0, 508 regions). Published cases,
+population frequency and inheritance (sections 4 and 5) are not scored, and
+every result says so.
+
+Against ClinVar (December 2025 release): 7,236 deletions and duplications of
+1,000 bases or more with a GRCh38 position and one review star or more
+(`benchmarks/cnv_vs_clinvar.py`).
+
+| | Deletions | Duplications |
+|---|---|---|
+| ClinVar pathogenic or likely pathogenic | 3,922 | 905 |
+| of these called pathogenic or likely | 1,628 (41.5%) | 349 (38.6%) |
+| of these called benign | 0 | 0 |
+| ClinVar benign or likely benign | 168 | 107 |
+| of these called pathogenic or likely | 5 | 0 |
+| of these called benign or likely | 11 | 13 |
+
+So a pathogenic call is right 1,977 times in 1,982 against ClinVar, and no
+pathogenic variant is called benign, but six in ten pathogenic variants stay
+uncertain. Most of those (1,943 of 2,850) touch a single gene that ClinGen
+has not curated for dosage, where the standard needs the published cases of
+section 4. The five wrong calls are two gene-rich but harmless stretches
+(olfactory receptor and defensin clusters, called on gene number), two
+deletions at the 5' end of KANSL1 in the 17q21.31 polymorphism, and one
+whole-gene deletion ClinVar lists as likely benign. Few benign variants are
+called benign because no population frequency source for copy number is
+loaded yet (gnomAD structural variants is the candidate).
+
+Known limits: genes are the MANE Select protein-coding set, so non-coding
+elements are not seen; sex is not used on X and Y; a duplication is presumed
+to lie in tandem; the strength settings for deletions inside a gene are a
+draft for the geneticist.
+
+### Built-in gene lists of widely sold tumour and inherited cancer tests, 1 January 2027
+
+`varanno panels` lists them; `varanno report RESULT --panel f1cdx` restricts
+a report to one (a file of gene symbols still works). Every list was read
+from the maker's own FDA document on accessdata.fda.gov, and the number of
+genes matches the number the document states. Older gene symbols in the
+documents were moved to current ones (41 renames, kept in the data file).
+
+| Id | Test | Genes | FDA document |
+|---|---|---|---|
+| `f1cdx` | FoundationOne CDx | 324 | P170019/S048 technical information, Tables 2 and 3 |
+| `f1liquidcdx` | FoundationOne Liquid CDx | 311 | P190032 summary, Table 2 |
+| `msk_impact_468` | MSK-IMPACT, 468 gene version | 467 | DEN170058 decision summary, Appendix 1b |
+| `guardant360cdx` | Guardant360 CDx | 55 | P200010 summary, Table 2 |
+| `tso_comprehensive` | TruSight Oncology Comprehensive | 517 | P230011 package insert, Table 2 |
+| `tempus_xt_cdx` | Tempus xT CDx | 648 | P210011 technical information, Table 1 |
+| `mi_cancer_seek` | MI Cancer Seek | 228 | P240010 summary, Table 2 |
+| `oncomine_dx_target` | Oncomine Dx Target Test | 24 | P160045 summary and labelling |
+| `invitae_common_hereditary_cancers` | Invitae Common Hereditary Cancers Panel (inherited) | 47 | DEN210011 decision summary, Table 1 |
+
+These are gene lists only. They say which genes a test covers, not how it
+captures, calls or reports them, and a report restricted to one is this
+pipeline's analysis of those genes, not the maker's test; the report says so.
+The test names are trade marks of their makers. "Widely sold" here means
+FDA approved or authorised tests with a public gene list: no sales figures
+were used. Not included, because no public regulatory gene list was found:
+the 505 gene MSK-IMPACT, the research-use TruSight Oncology 500, and the
+inherited cancer panels of other commercial laboratories (ACMG secondary
+findings v3.3 is built in separately). Six genes across the lists are not in the MANE
+gene models (TERC, H19, RYBP, STK19 and two HLA pseudogenes), so variants in
+them are not annotated; each list names its own under `not_in_gene_models`.
+
+### Speed and memory on exome and genome sized files, 1 January 2027
+
+Measured on 4 cores with every source loaded (full gnomAD v4.1 exomes,
+ClinVar, AlphaMissense, splice scores), germline run with ancestry, single
+sample. The files are real ClinVar and gnomAD positions; the 4.9 million file
+repeats them at shifted positions to reach the size of a whole genome.
+
+| Variants | Before | Now | Peak memory before | Peak memory now |
+|---|---|---|---|---|
+| 100,000 (an exome is 30,000 to 100,000) | 46 s | 19 s | 0.9 GB | 0.9 GB |
+| 1,000,000 | 114 s | 56 s | 4.9 GB | 3.4 GB |
+| 4,900,000 (a whole genome) | not measured | 3 min 35 s | not measured | 7.8 GB |
+
+The results of the 100,000 and 1,000,000 variant runs are the same rows
+before and after, and one process and four give the same file. What changed:
+the protein is no longer re-translated from its start for every variant;
+consequences and the germline classification for inputs of 200,000 variants
+or more are shared between processor cores (`VARANNO_WORKERS` sets how many,
+each worker loads its own gene models and rules); rows are read a batch at a
+time instead of all at once; the source join runs once instead of twice.
+`VARANNO_MEMORY` (for example `4GB`) caps the join's memory; 1GB was too
+little for 1,000,000 variants and 2GB worked, and 5GB was too little for the
+genome-sized file.
+
+The work also showed that the order of the output rows was not fixed: the
+join could return them in the order of the frequency source. The output is
+now always in the order of the input file.
+
+Not yet done: memory still grows with the number of variants, so a genome
+needs a machine with about 8 GB free; the somatic steps still run on one
+core. A script that calls `varanno.pipeline.run` on a large file must sit
+under `if __name__ == "__main__":`, as the worker processes import it.
+
 ### Tumour purity, re-analysis and the service, 1 January 2027
 
 **Purity.** `varanno run ... --cnv FILE --purity 0.3 [--ploidy 2]` works out
@@ -390,6 +634,26 @@ are not modelled; structural-variant VCFs (Manta and others) are not read yet;
 profiles that combine a fusion with a point mutation (`BCR::ABL1 Fusion AND
 ABL1 T315I`) are not matched; CIViC's "loss" can mean lost expression, and the
 basis says so when such a record sets the tier.
+
+#### Readers checked on the callers' own example files, 1 January 2027
+
+The copy number and fusion readers were run on files the callers publish in
+their own repositories (copies with their licences in `tests/data/public/`):
+CNVkit `tr95t.cns` (124 segments) and `cl_seq.cns`, a GATK copy ratio segment
+file, and Arriba's `test/fusions.tsv`. All were read without an adapter. The
+Arriba BCR::ABL1 fusion came out Tier I-A for chronic myeloid leukaemia. No
+public STAR-Fusion example was found, so that reader is still checked only
+against the documented columns.
+
+The CNVkit and Arriba examples are on GRCh37, and running them showed a real
+hazard: copy number is read by position, so a GRCh37 file silently gave a
+CDK4 amplification where the caller's own gene column says DDIT3. Two checks
+were added. A copy number file that names genes is compared with where
+GRCh38 puts the genes at the edges of each segment, and refused below 97%
+agreement (`copy_number.build_check` in the somatic rules; the two GRCh37
+files score 89% and 86%; the 97% cut-off is not yet confirmed on a real
+GRCh38 file). Fusions are matched by gene name, so they are not refused, but
+the run notes how many breakpoints lie outside their gene on GRCh38.
 
 ### ACMG secondary findings, 1 January 2027
 
@@ -473,6 +737,216 @@ coding differences are mostly ClinVar names given on a transcript other than
 MANE Select. ClinVar writes 1,599 repeat changes in repeat-count form
 (`c.54GCA[14]`); we name those as deletions or duplications.
 
+### Patient phenotype and family evidence, 1 January 2027
+
+`run --case case.yaml` (or `--hpo`, `--ped`) adds what is known about the
+person to what is known about the variant. The case file:
+
+```
+proband: {sample: P1, sex: male, affected: true}
+phenotypes: [HP:0001250, HP:0001263]          # HPO terms from the request form
+excluded_phenotypes: [HP:0001631]             # looked for and absent
+family:
+  mother: {sample: M1, affected: false}       # samples in the same VCF
+  father: {sample: F1, affected: false}
+  relatives:
+    - {sample: S1, relation: sibling, sex: female, affected: true}
+parentage: auto                               # auto (checked from the genotypes), confirmed or assumed
+```
+
+What is computed, each with its point table in the `patient` section of
+`germline/rules.yaml`:
+
+| Criterion | Rule followed | What the run needs |
+|---|---|---|
+| PS2 / PM6, de novo | ClinGen SVI de novo recommendation v1.1: points by how specific the phenotype is for the gene and by whether parentage is confirmed | Both parents in the VCF with read counts, stated unaffected; HPO terms |
+| PM3, in trans; BP2, in cis | ClinGen SVI PM3 recommendation v1.0: 1 point confirmed in trans with a pathogenic variant, 0.5 or 0.25 when phase is unknown, 0.5 homozygous | Recessive gene, rare variant, phenotype that fits; phase from the parents or from read-backed phasing (PS, or GATK PGT/PID) |
+| PP1, co-segregation; BS4 | Biesecker et al. 2024 Table 3: 1 point per affected carrier relative (dominant), 2 per affected sibling with the same two alleles (recessive) | Affected relatives in the VCF |
+| PP4, phenotype | Biesecker et al. 2024 Table 2: points from the share of patients with this phenotype the gene explains; PP1 and PP4 together at most 5 | HPO terms |
+
+The table shows each variant's class without this evidence beside the class
+with it (`germline_class_without_patient`), the gene's phenotype rank, and a
+note for everything that was considered and not counted, so a reviewer sees
+why a de novo or in trans finding earned nothing.
+
+**Parentage** is checked from the genotypes: at sites where child or parent
+is homozygous, a true parent and child are almost never homozygous for
+opposite alleles. At most 1% over 200 or more sites is "confirmed" (PS2), 5%
+or more is "excluded", between the two is "doubtful" and gives no de novo
+evidence, and too few sites is "assumed" (PM6).
+
+**Gene and phenotype matching, and why there is no OMIM in it.** HPO's own
+licence allows commercial use, but its disease annotations come from two
+places: rows numbered by Orphanet (CC BY 4.0) and rows numbered by OMIM, for
+which HPO's documentation says OMIM must be asked. The ingest splits them:
+Orphanet rows go into `pheno_orphanet` (commercial), OMIM rows into
+`pheno_omim` (research profile only). Genes are linked to diseases through
+GenCC (CC0) and MONDO cross-references (CC BY 4.0). A third, commercially
+usable source fills much of the gap: gene profiles counted from the 11,367
+published cases of Phenopacket Store (Danis et al. 2025, BSD-3-Clause).
+The model gives each gene a likelihood ratio for the patient's terms
+(frequency of the term in the gene's disease against its frequency across all
+diseases, with credit for a more general or more specific term), turns the
+best disease per gene into a share of the total, and maps that share through
+a calibration table to "how often is a gene with this share the causal one".
+
+Measured on published cases (`benchmarks/phenotype_phenopackets.py`). Genes
+were split in two halves by a hash of the gene symbol; settings and the
+calibration table were chosen on one half and everything below is from the
+other. A case is never scored by a model that saw any case from its own
+publication.
+
+| Held-out half: 4,444 cases in 296 genes | Commercial (Orphanet + published cases) | Commercial, Orphanet only | Research (adds OMIM rows) |
+|---|---|---|---|
+| Causal gene ranked first | 33.9% | 18.5% | 53.7% |
+| Causal gene in the top 10 | 59.3% | 43.4% | 73.6% |
+| Causal gene in the top 1% of genes | 73.4% | 60% | 84.2% |
+| Cases whose gene has no profile at all | 1,769 | 3,624 | 748 |
+
+The research column is optimistic: HPO's curators wrote the OMIM-numbered
+annotations partly from the same publications the test cases come from.
+Even so, the gap is the price of leaving OMIM out, and an OMIM licence is the
+single change that would most improve phenotype matching.
+
+For PP4 the calibrated share matters more than the rank. In the commercial
+profile the causal gene reaches a share of 0.5 or more in 9.2% of cases,
+against 0.037 other genes per case; after calibration the estimated and
+observed rates agree closely across the range. PP4 points are then taken
+from `prior_solved` (0.4: the share of patients in whom any single gene is
+found, a setting for the laboratory to replace with its own solve rate)
+times that share, through Table 2 of the guidance. The first point needs a
+yield of 19.1%, so PP4 is only given when the phenotype points at one gene
+with a calibrated share near one half or more. Listing findings that were
+looked for and absent made ranking slightly worse on these cases (top
+29.7% against 33.9%), so excluded terms lower a gene's score only mildly.
+
+**What patient evidence changes** (`benchmarks/patient_phenopackets.py`,
+commercial profile, all chromosomes, rules 0.7).
+
+*Published cases.* 5,036 cases in the held-out genes give 5,529 causal
+variants with their zygosity and the patient's HPO terms; none has parents
+or relatives sequenced, so this measures a single patient with phenotype
+only. PS1, PM5 and PM1 see ClinVar as of December 2025.
+
+| 5,529 causal variants | Count |
+|---|---|
+| Pathogenic or likely pathogenic from the variant alone | 1,853 |
+| Uncertain from the variant alone | 3,676 |
+| Of those, made likely pathogenic by phenotype and zygosity | 65 (1.8%); 70 when the second variant's ClinVar class is used |
+| Same variants, phenotype of a patient with a different disease gene | 4 (0.1%) |
+| Called benign, before or after | 0 |
+
+A single patient's phenotype and zygosity resolve few variants. The
+guidance gives at most supporting strength to a homozygous or
+phase-unknown finding (PM3, given 729 times) and PP4 only when the
+phenotype singles out the gene (330 times), and one or two points rarely
+carry an uncertain variant to likely pathogenic.
+
+*Hold-out variants given the gene's phenotype.* Each newly classified
+ClinVar variant (one star or more) in one of 378 held-out genes is put into
+a patient with the HPO terms of a published case of that gene: the hardest
+test, because a benign variant in the right gene of a patient with the
+right disease is where phenotype evidence can mislead.
+
+| 6,731 pathogenic, 13,316 benign | Variant alone | Heterozygous patient | Homozygous patient |
+|---|---|---|---|
+| Pathogenic called pathogenic | 4,542 | 4,575 (+33) | 4,775 (+233) |
+| Benign called pathogenic | 5 | 5 | 5 |
+| Benign called benign | 8,839 | 8,839 | 8,839 |
+
+No benign variant was pushed to pathogenic and no benign call was lost. An
+earlier version gave the homozygous point to any rare variant and undid
+2,812 benign calls in this test; PM3 and PP4 are now given only to variants
+whose consequence or prediction gives a reason to suspect them.
+
+*Trio mechanics on real genotypes* (`benchmarks/trio_giab.py`). The Genome
+in a Bottle Ashkenazi family (son HG002, mother HG004, father HG003; exome,
+joint-called with GATK by Oslo University Hospital, public data from NIST)
+carries no disease answer, but it tests the steps a de novo or in trans
+finding rests on, and each de novo claim can be looked up in the v4.2.1
+benchmark calls of all three samples.
+
+- Parentage: both true parents come out confirmed (0.39% and 0.46% opposite
+  homozygotes over 33,000 sites). The father stated as a parent of the
+  mother, who are unrelated, is excluded (18.7%).
+- De novo: of the son's 45,099 heterozygous autosomal calls, 375 have both
+  parents genotyped reference. Of the 174 the benchmarks can judge, 25 are
+  real and new in the son (de novo, or arisen in the cell line), 40 are
+  inherited after all and 109 are not real variants. The first version's
+  gates (reads in the parents, no read with the variant in either) still
+  let 90 through, of which only 24 were real. Four more gates were then
+  added from what separated them: the caller's PASS, 20 reads in the
+  proband and in each parent, an allele fraction between 0.3 and 0.7, and
+  no second such variant within 150 bases. That leaves 34 claims: all 24
+  real ones kept (the 25th had already failed the first gates),
+  3 wrong, 7 in regions the benchmark cannot judge. The gates were chosen
+  on this one family, so the 3 in 27 is a best case, and it is the reason
+  the report asks for confirmation of any de novo finding by a second
+  method. In a real run a claim must in addition be rare, in a disease
+  gene and fit the phenotype.
+- Phase: for 12,500 of 23,665 pairs of the son's heterozygous variants
+  within 10,000 bases, the parents' genotypes decide cis or trans. The
+  benchmark files carry no phase, so accuracy of those calls was not
+  measured; they follow from Mendel's rules once the genotypes are right.
+
+*What family evidence would add.* A family with a known disease answer was
+not available, so the strength given to de novo, in trans and segregation
+findings follows the published point tables and is covered by unit tests.
+The hold-out does show what is at stake: of the 15,586 pathogenic variants
+left uncertain, 5,697 are one point short of likely pathogenic, 6,697
+within two and 13,111 within four, against 81, 173 and 2,505 of the 53,793
+uncertain benign ones. A confirmed de novo finding with a fitting phenotype
+(2 to 4 points) or a confirmed in trans finding (2 points) is therefore
+where most of the remaining gain lies, and it needs parents in the VCF.
+
+**PP2 and PM4 on the hold-out** (all chromosomes, one star or more,
+208,329 variants).
+
+| | Without PP2 and PM4 | With (shipped) |
+|---|---|---|
+| Pathogenic called pathogenic | 37,914 (70.4%) | 38,170 (70.9%) |
+| Benign called pathogenic | 135 | 136 |
+| Of our pathogenic calls, share that ClinVar agrees with | 99.65% | 99.64% |
+| Variants ClinVar newly lists as uncertain that we call pathogenic (of 303,623) | 3,919 | 4,416 |
+
+PP2 (gnomAD missense Z of 3.09 or more, pathogenic missense at five or more
+residues in ClinVar, benign at no more than a tenth of them) accounts for
+all of the change: 256 more correct calls for one wrong one. It also calls
+497 more variants pathogenic that laboratories submitted as uncertain,
+which is the cost to weigh; stricter settings were measured and scale both
+down together (ten residues and 5% benign: +109 correct, +205 uncertain;
+twenty and 2%: +52, +85). PM4 changes no class by itself, as 2 points with
+PM2 do not reach likely pathogenic; it is carried by 401 pathogenic and 260
+benign hold-out variants, odds of about 4.4 to 1 given how many more benign
+variants the set holds, which fits its moderate strength. It starts to
+matter together with patient evidence.
+
+The hold-out as a whole under rules 0.7 (after the audit's more cautious
+rules, with PP2 and PM4): one star or more, 70.9% of pathogenic variants
+called, 99.64% of pathogenic calls agreed, 65.1% of benign called, 99.89% of
+benign calls agreed, 112 pathogenic called benign, 136 benign called
+pathogenic. Two stars or more (9,986 variants): 49.4%, 99.59%, 61.9%,
+99.63%, 15 and 7. Full outputs are in `benchmarks/results/`.
+
+Limits of this part:
+
+- Relatives must be samples in the same VCF (a joint-called trio or family).
+  A relative's genotype with no read counts behind it counts as unknown.
+- A de novo call rests on reads at one position in three samples. Depth and
+  allele-fraction gates are applied, but the finding should be confirmed by a
+  second method before it is reported, and a mosaic parent cannot be seen.
+- Phenotype evidence is only as good as the terms on the request. No terms,
+  or a gene with no phenotype profile (1,769 of 4,444 test cases in the
+  commercial profile), means no de novo, in trans or phenotype evidence is
+  given: the recommendations all ask for a phenotype that fits the gene. Two
+  switches in `rules.yaml` (`without_phenotype`) relax this.
+- Published cases are better described than a routine request form, and all
+  of them are solved, so real-world phenotype matching will be somewhat worse.
+- Draft settings for the clinical geneticist to confirm: `prior_solved`, the
+  three phenotype tiers (share of 0.5; top 1%; top 10% of genes), BS4 at
+  strong, unaffected relatives noted but not counted, and the parentage
+  limits.
+
 ## Known limits
 
 - Splice scores are computed per variant by a separate GPL-3.0 tool and must
@@ -519,6 +993,7 @@ MANE Select. ClinVar writes 1,599 repeat changes in repeat-count form
   exon are looked up as written, not left-aligned.
 - No comparison against a paid product has been run yet. The hold-out sets
   and scorers are ready for one.
-- Germline criteria not built: PS2/PM6 (de novo), PS3/BS3 (functional), PS4,
-  PM1, PM3, PM4, PP1/BS4 (segregation), PP2, BS2, BP7, and ClinGen
-  gene-specific rule sets.
+- Germline criteria not built: PS3/BS3 (functional studies), PS4 (case
+  counts), BS2 (seen in healthy adults), BP1, BP3, BP5, and ClinGen
+  gene-specific rule sets. Mitochondrial inheritance, mosaic parents and
+  imprinting are not modelled in the family evidence.

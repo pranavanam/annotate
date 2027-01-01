@@ -8,7 +8,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ..bundle import find_bundles, frequency_chromosomes
+from ..bundle import rows_of, find_bundles, frequency_chromosomes
 from ..germline.engine import load_rules as load_germline_rules
 from .engine import Knowledge, load_rules, oncogenicity, origin, tier
 
@@ -30,7 +30,7 @@ def classify_file(annotated, out, bundle_root, tumour_type: str | None = None, r
     have_freq = any(c.startswith("gnomad_") for c in t.column_names)
     covered = frequency_chromosomes(bundle_root) if have_freq else None   # frequency evidence only where the data is loaded
     onc_c, onc_p, onc_codes, tiers, basis, recs, orig, orig_why = [], [], [], [], [], [], [], []
-    for row in t.to_pylist():
+    for row in rows_of(t):
         o = oncogenicity(row, kb, rules, grules, have_frequency_data=have_freq and (covered is None or row.get("chrom") in covered))
         tr = tier(row, kb, rules, o, tumour_type)
         og = origin(row, rules)

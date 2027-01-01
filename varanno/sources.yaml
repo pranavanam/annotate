@@ -42,6 +42,12 @@ sources:
     commercial_use: "yes"
     url: https://clinicalgenome.org
     reviewed: 2026-12-31
+  clingen_regions:
+    layer: classifications
+    licence: CC0
+    commercial_use: "yes"
+    url: https://ftp.clinicalgenome.org/ClinGen_region_curation_list_GRCh38.tsv
+    reviewed: 2027-01-01
   gencc:
     layer: gene-disease
     licence: CC0
@@ -59,6 +65,87 @@ sources:
       "open" with the licence it names.
     url: https://gnomad.broadinstitute.org
     reviewed: 2026-12-31
+  gnomad_mito:
+    layer: population-frequency
+    licence: open (no restrictions stated)
+    commercial_use: "yes"
+    note: >-
+      gnomAD v3.1 mitochondrial sites file (chrM, 56,434 genomes): the same
+      release terms as the rest of gnomAD, so the gnomad note applies here
+      too. The in-silico scores gnomAD copies into this file from other tools
+      (MitoTIP, PON-mt-tRNA, APOGEE in the annotations) are not ingested:
+      their terms were not checked.
+    url: https://gnomad.broadinstitute.org/downloads#v3-mitochondrial-dna
+    reviewed: 2027-01-01
+  mitotip:
+    layer: prediction
+    licence: CC BY 3.0
+    commercial_use: "yes"
+    note: >-
+      MitoTIP scores for mitochondrial transfer RNA variants, published by
+      MITOMAP. MITOMAP's terms page (read 2027-01-01 on its fr.mitomap.org
+      mirror; the page itself is dated 2011) licenses all content, naming
+      MITOMAP and MITOMASTER, CC BY 3.0 and says "Data is 100% free to use
+      for individuals, clinical labs, and commercial services. No special
+      permissions or fees are required." MitoTIP is named on that page as
+      part of the site but not in the licence line itself; reports must
+      credit MITOMAP (Lott 2013) and MitoTIP (Sonney 2017).
+    url: https://mitomap.org/downloads/mitotip_scores.txt
+    reviewed: 2027-01-01
+  mitomap:
+    layer: classifications
+    licence: CC BY 3.0
+    commercial_use: "yes"
+    note: >-
+      MITOMAP frequencies in GenBank sequences, disease variant lists and
+      haplogroup markers. Same terms as mitotip above, so usable with
+      credit. NOT loaded: the only bulk file reachable from the build
+      environment is the MitoTIP table; the variant tables sit behind a
+      browser check. Load from a machine that can download them.
+    url: https://www.mitomap.org/foswiki/bin/view/MITOWIKI/HelpTerms
+    reviewed: 2027-01-01
+  apogee:
+    layer: prediction
+    licence: CC BY-NC 4.0
+    commercial_use: "no"
+    note: >-
+      APOGEE 1, APOGEE 2 and nAPOGEE scores for mitochondrial missense
+      variants (MitImpact). The MitImpact licence page (read 2027-01-01)
+      says commercial use, including clinical or diagnostic pipelines
+      offered for a fee, needs a separate licence from the authors' lab.
+      Never ingest into the commercial profile without that licence. The
+      rest of MitImpact's own content is CC BY 4.0, but many third-party
+      columns in its file carry their own non-commercial terms.
+    url: https://mitimpact.mcb2lab.org/license
+    reviewed: 2027-01-01
+  helixmtdb:
+    layer: population-frequency
+    licence: none stated
+    commercial_use: "confirm"
+    note: >-
+      Helix's mitochondrial frequencies (196,554 people). The download page
+      (read 2027-01-01) only asks for a citation and states no licence and
+      nothing on commercial use, so it is not loaded. Ask Helix in writing.
+    url: https://helix.com/mitochondrial-variant-database
+    reviewed: 2027-01-01
+  hmtvar:
+    layer: prediction
+    licence: none stated
+    commercial_use: "confirm"
+    note: >-
+      HmtVar pathogenicity predictions for mitochondrial variants
+      (University of Bari). No data terms found 2027-01-01: the site did not
+      answer, the paper is CC BY but that covers the article, the code is
+      MIT, and a database catalogue lists the service as inactive. Not
+      loaded.
+    url: https://www.hmtvar.uniba.it
+    reviewed: 2027-01-01
+  gnomad_constraint:
+    layer: gene-constraint
+    licence: open (no restrictions stated)
+    commercial_use: "yes"
+    url: https://gnomad.broadinstitute.org/downloads#v4-constraint
+    reviewed: 2027-01-01
   alphamissense:
     layer: prediction
     licence: CC BY 4.0
@@ -150,6 +237,30 @@ sources:
     commercial_use: confirm
     url: https://www.cbioportal.org/study/summary?id=msk_met_2021
     reviewed: 2026-12-31
+  hpo:
+    layer: phenotype-ontology
+    licence: HPO licence (free for all uses; cite the HPO Consortium, show the version, do not alter the content)
+    commercial_use: "yes"
+    url: https://hpo.jax.org
+    reviewed: 2027-01-01
+  pheno_orphanet:
+    layer: gene-phenotype
+    licence: Orphanet annotations (CC BY 4.0) from the HPO annotation file, joined to genes through GenCC (CC0) and MONDO cross-references (CC BY 4.0)
+    commercial_use: "yes"
+    url: https://www.orphadata.com
+    reviewed: 2027-01-01
+  pheno_omim:
+    layer: gene-phenotype
+    licence: OMIM-derived rows of the HPO annotation file; HPO asks users to contact OMIM before reuse in a product
+    commercial_use: "no"
+    url: https://hpo.jax.org/data/annotations
+    reviewed: 2027-01-01
+  pheno_cases:
+    layer: gene-phenotype
+    licence: BSD-3-Clause (Phenopacket Store, Monarch Initiative); cite Danis et al. 2025
+    commercial_use: "yes"
+    url: https://github.com/monarch-initiative/phenopacket-store
+    reviewed: 2027-01-01
   europepmc:
     layer: literature
     licence: Europe PMC terms of use (EMBL-EBI); citation metadata free to reuse; article text under each article's own licence
@@ -182,6 +293,29 @@ sources:
       few data sets as not public domain; labels and Drugs@FDA are not among
       them. Unkeyed access is rate limited per address: set OPENFDA_API_KEY.
     url: https://open.fda.gov/terms/
+    reviewed: 2027-01-01
+  ema:
+    layer: drug-approvals
+    licence: EMA legal notice; content may be reproduced for commercial and non-commercial purposes when EMA is acknowledged as the source
+    commercial_use: "yes"
+    note: >-
+      Table of centrally authorised medicines with their therapeutic
+      indications, and the table of opinions on changes after authorisation.
+      European Union only; medicines authorised by a single member state are
+      not in it. The permission does not cover third-party content, which these
+      tables do not carry.
+    url: https://www.ema.europa.eu/en/about-us/about-website/legal-notice
+    reviewed: 2027-01-01
+  cdsco:
+    layer: drug-approvals
+    licence: not reviewed; Government of India website, approvals published as PDF lists
+    commercial_use: confirm
+    note: >-
+      Indian approvals (Central Drugs Standard Control Organisation). Not
+      used: cdsco.gov.in could not be reached from the build environment, the
+      lists are PDF documents without a stated reuse licence, and they give
+      the indication in a few words without biomarker detail.
+    url: https://cdsco.gov.in/opencms/opencms/en/Approval_new/Approved-New-Drugs/
     reviewed: 2027-01-01
   pubmed:
     layer: literature

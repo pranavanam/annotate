@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .annotate import annotate
+from .bundle import rows_of
 from .germline.run import classify_file
 from .ingest.clinvar import stars_for
 from .somatic.run import classify_file as somatic_file
@@ -64,8 +65,16 @@ def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
 def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = None, normal: str | None = None,
         ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None,
         genome: str | None = None, cnv: str | None = None, fusions: str | None = None,
-        purity: float | None = None, ploidy: float = 2.0) -> dict:
+        purity: float | None = None, ploidy: float = 2.0, case=None, germline_cnv: str | None = None) -> dict:
+    """case (varanno.case.Case): the patient's phenotype and family, for a
+    germline run. Its proband is the sample classified."""
     names = sample_names(vcf)
+    if case is not None:
+        if tumour:
+            raise ValueError("a case (phenotype and family) applies to a germline run, not to a tumour run")
+        if sample and case.proband and sample != case.proband:
+            raise ValueError(f"sample {sample!r} and the case's proband {case.proband!r} differ")
+        sample = sample or case.proband
     if normal and not tumour:
         raise ValueError("a normal sample needs a tumour sample")
     if tumour:
@@ -74,18 +83,22 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         if sample is None and len(names) > 1:
             raise ValueError(f"the VCF has several samples {names}: name one with sample=, or tumour= and normal=")
         roles = {"sample": sample or names[0]} if names else {}
+        if case is not None:
+            if not roles:
+                raise ValueError("a case needs a VCF with sample columns")
+            case.proband = roles["sample"]
     out = Path(out)
     summary = {"mode": "tumour" if tumour else "germline", "samples": roles}
     summary["annotation"] = annotate(vcf, bundle_root, out, profile, roles, genome)
-    summary["germline"] = classify_file(out, out, bundle_root=bundle_root, ancestry=ancestry)
+    summary["germline"] = classify_file(out, out, bundle_root=bundle_root, ancestry=ancestry, case=case, vcf=vcf, profile=profile)
     kb = None
     if tumour:
         summary["somatic"] = somatic_file(out, out, bundle_root, tumour_type, profile=profile)
         kb = load_knowledge(bundle_root, profile)
     t = pq.read_table(out)
-    rows = t.to_pylist()
+    rows = lambda: rows_of(t)          # a fresh pass each time: the rows are never all held at once
     as_, cls, basis, known = [], [], [], 0
-    for r in rows:
+    for r in rows():
         somatic = tumour is not None and r.get("origin") != "germline"
         as_.append("somatic" if somatic else "germline")
         k, why = known_somatic(r, kb) if somatic else known_germline(r)
@@ -97,6 +110,15 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
     t = t.append_column("reported_class", pa.array(cls)).append_column("reported_basis", pa.array(basis))
     pq.write_table(t, out, compression="zstd")
     summary["reported_from_existing_expert_classification"] = known
+    if germline_cnv:
+        from .germline import cnv as gcnv
+        who = normal if tumour else roles.get("sample")
+        try:
+            summary["germline_cnv"] = gcnv.classify_file(germline_cnv, bundle_root, sample=who)
+        except gcnv.SampleNotFound:
+            # the copy number caller often names the sample differently: take the file's first sample and say so
+            summary["germline_cnv"] = gcnv.classify_file(germline_cnv, bundle_root)
+            summary["germline_cnv"]["sample_note"] = f"sample {who!r} is not named in the copy number file; its first sample was read"
     if tumour and (cnv or fusions):
         from .bundle import find_bundles
         from .somatic import structural
@@ -121,17 +143,20 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
             territory = tmb.coding_territory(gm)
             if regions:
                 territory = tmb.intersect(territory, tmb.read_bed(regions))
-            summary["tmb"] = tmb.burden(rows, load_rules(), territory, has_normal=normal is not None, whole_coding=regions is None)
+            summary["tmb"] = tmb.burden(rows(), load_rules(), territory, has_normal=normal is not None, whole_coding=regions is None)
     # keep the run's settings beside the table, for the report and for audit
     meta = Path(str(out) + ".run.json")
     rec = json.loads(meta.read_text())
     rec["run"] = {"mode": summary["mode"], "samples": roles, "ancestry": ancestry, "tumour_type": tumour_type,
+                  "case": case.to_dict() if case is not None else None, "patient": summary["germline"].get("patient"),
                   "germline_rules": summary["germline"]["rules_version"],
                   "somatic_rules": summary["somatic"]["rules_version"] if tumour else None,
                   "tumour_type_read_as": summary["somatic"].get("tumour_type_read_as") if tumour else None,
                   "regions": str(regions) if regions else None, "tmb": summary.get("tmb"), "structural": summary.get("structural"),
+                  "germline_cnv": summary.get("germline_cnv"),
                   # what a later re-analysis needs to repeat this run exactly
                   "settings": {"profile": profile, "genome": str(genome) if genome else None, "cnv": str(cnv) if cnv else None,
-                               "fusions": str(fusions) if fusions else None, "purity": purity, "ploidy": ploidy}}
+                               "fusions": str(fusions) if fusions else None, "purity": purity, "ploidy": ploidy,
+                               "germline_cnv": str(germline_cnv) if germline_cnv else None}}
     meta.write_text(json.dumps(rec, indent=2) + "\n")
     return summary

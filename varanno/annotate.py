@@ -47,24 +47,68 @@ def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None, ref_
     return pa.table(cols, schema=pa.schema(schema)), dropped
 
 
+_GM = None
+
+
+def _workers(rows: int) -> int:
+    """How many processes annotate consequences: one for small inputs, otherwise the cores available (at most 8)."""
+    import os
+    asked = os.environ.get("VARANNO_WORKERS")
+    if asked:
+        return max(1, int(asked))
+    if rows < 200000:
+        return 1
+    return max(1, min(8, len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)))
+
+
+def _load_models(path: str) -> None:
+    global _GM
+    from .consequence import GeneModels
+    _GM = GeneModels.load(path)
+
+
+def _consequence_batch(keys) -> dict:
+    cols: dict[str, list] = {}
+    for c, p, r, a in zip(*keys):
+        for f, v in _GM.annotate(c, p, r, a).__dict__.items():
+            cols.setdefault(f, []).append(v)
+    return cols
+
+
 def add_consequences(variants: pa.Table, models) -> pa.Table:
     """Append csq_* columns from the MANE Select gene models (a path, or the loaded models)."""
     from .consequence import Consequence, GeneModels
     gm = models if isinstance(models, GeneModels) else GeneModels.load(models)
+    global _GM
     fields = list(Consequence().to_dict())
-    cols: dict[str, list] = {f: [] for f in fields}
-    cache: dict[tuple, dict] = {}
-    for c, p, r, a in zip(*(variants.column(k).to_pylist() for k in KEY)):
-        k = (c, p, r, a)
-        d = cache.get(k)
-        if d is None:
-            d = cache[k] = gm.annotate(c, p, r, a).to_dict()
-        for f in fields:
-            cols[f].append(d[f])
-    types = {"cds_pos": pa.int32(), "protein_pos": pa.int32(), "protein_len": pa.int32(), "intron_offset": pa.int32(), "exon_edge": pa.int32(), "other_coding": pa.bool_(), "frac_lost": pa.float32()}
+    types = {"cds_pos": pa.int32(), "protein_pos": pa.int32(), "protein_len": pa.int32(), "intron_offset": pa.int32(), "exon_edge": pa.int32(), "repeat_copies": pa.int32(), "other_coding": pa.bool_(), "frac_lost": pa.float32()}
+    # a batch at a time: only the finished, compact columns are kept. Large inputs
+    # are shared between the processor cores (VARANNO_WORKERS sets how many).
+    batches = variants.select(KEY).to_batches(max_chunksize=50000)
+    workers = _workers(variants.num_rows) if getattr(gm, "path", None) else 1
+    chunks: dict[str, list] = {f: [] for f in fields}
+    if workers > 1:
+        import multiprocessing as mp
+        # fresh processes that each load the gene models: forking a process that
+        # already runs threads (the service, the database engine) can deadlock
+        with mp.get_context("spawn").Pool(workers, initializer=_load_models, initargs=(gm.path,)) as pool:
+            done = pool.imap(_consequence_batch, ([b.column(k).to_pylist() for k in KEY] for b in batches))
+            for cols in done:
+                for f in fields:
+                    chunks[f].append(pa.array(cols.get(f, []), type=types.get(f, pa.string())))
+    else:
+        _GM = gm
+        try:
+            for b in batches:
+                cols = _consequence_batch([b.column(k).to_pylist() for k in KEY])
+                for f in fields:
+                    chunks[f].append(pa.array(cols.get(f, []), type=types.get(f, pa.string())))
+        finally:
+            _GM = None
     for f in fields:
         name = "csq_consequence" if f == "consequence" else f"csq_{f}"
-        variants = variants.append_column(name, pa.array(cols[f], type=types.get(f, pa.string())))
+        col = pa.chunked_array(chunks[f], type=types.get(f, pa.string())) if chunks[f] else pa.array([], type=types.get(f, pa.string()))
+        variants = variants.append_column(name, col)
     return variants
 
 
@@ -98,12 +142,14 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         ref_fetch, aligned_with = Genome(genome).base, f"genome file {Path(genome).name}"
     moved: list[str] = []
     variants, not_carried = _input_table(vcf_path, roles, ref_fetch, moved)
-    select = ["v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id"]
+    select = ["v._n", "v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id"]
     select += [f'v."{c}"' for c in variants.column_names if c.split("_")[0] in (roles or {})]
     # Transcript consequences come first: gene-level sources join on the gene they assign.
     if models is not None:
         variants = add_consequences(variants, gm)
         select += [f'v."{c}"' for c in variants.column_names if c.startswith("csq_")]
+    # the joins run on several threads and do not keep the input order by themselves
+    variants = variants.append_column("_n", pa.array(range(variants.num_rows), pa.int64()))
     con.register("variants", variants)
     joins = []
     for n, b in enumerate(used):
@@ -132,14 +178,28 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
     # spill files go beside the output, not into the working directory, which a service may not be able to write to
     con.execute("SET temp_directory = '" + str(out_path.parent / ".duckdb_tmp").replace("'", "''") + "'")
     fmt = "(FORMAT PARQUET, COMPRESSION ZSTD)" if out_path.suffix == ".parquet" else "(FORMAT CSV, DELIMITER '\t', HEADER)"
+    import os
+    limit = os.environ.get("VARANNO_MEMORY")      # e.g. 4GB; beyond it the joins spill to disk beside the output
+    if limit:
+        con.execute(f"SET memory_limit = '{limit}'")
+    # Two steps: the joins stream to a scratch file in whatever order the engine
+    # produces, then that file is put back in the input order. Sorting inside the
+    # join query held every joined row in memory at once.
+    scratch = str(out_path.parent / (out_path.name + ".unordered.parquet")).replace("'", "''")
+    try:
+        con.execute(f"COPY ({sql}) TO '{scratch}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+        con.execute(f"COPY (SELECT * EXCLUDE (_n) FROM read_parquet('{scratch}') ORDER BY _n) TO '{target}' {fmt}")
+    finally:
+        Path(scratch).unlink(missing_ok=True)
     # A source with two rows for one variant would silently multiply the output.
-    n_out = con.execute(f"SELECT count(*) FROM ({sql})").fetchone()[0]
+    reader = f"read_parquet('{target}')" if out_path.suffix == ".parquet" else f"read_csv('{target}', delim='\t', header=true)"
+    n_out = con.execute(f"SELECT count(*) FROM {reader}").fetchone()[0]
     if n_out != variants.num_rows:
+        out_path.unlink(missing_ok=True)
         raise RuntimeError(
             f"annotation produced {n_out} rows for {variants.num_rows} input variants; "
             "a source bundle has duplicate variant keys"
         )
-    con.execute(f"COPY ({sql}) TO '{target}' {fmt}")
 
     keep = ("source", "version", "licence", "commercial_use", "input_sha256", "rows")
     run = {

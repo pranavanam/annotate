@@ -15,7 +15,7 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice", "doid", "mane"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "gnomad-mito", "mitotip", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
@@ -23,6 +23,9 @@ def main(argv=None) -> int:
     i.add_argument("--cds", help="genemodels only: the Ensembl CDS FASTA matching the GFF3")
     i.add_argument("--gff3", help="mane only: the GFF3 the gene models were built from, to check transcript versions")
     i.add_argument("--genome", help="genemodels only: GRCh38 FASTA, to resolve indels in repeats at exon edges")
+    i.add_argument("--hpo-obo", help="phenotype only: hp.obo (FILE is phenotype.hpoa)")
+    i.add_argument("--gencc", help="phenotype only: the GenCC submissions export")
+    i.add_argument("--mondo", help="phenotype only: mondo.obo, for disease cross-references")
 
     c = sub.add_parser("classify", help="germline classification of an annotated Parquet file")
     c.add_argument("annotated")
@@ -42,11 +45,15 @@ def main(argv=None) -> int:
     r.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
     r.add_argument("--profile", choices=PROFILES, default="commercial")
     r.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
+    r.add_argument("--germline-cnv", help="inherited deletions and duplications of the patient: a structural variant VCF or a table (see `varanno cnv`)")
     r.add_argument("--cnv", help="tumour run: copy number segments from CNVkit (.cns) or GATK (.called.seg, .modelFinal.seg)")
     r.add_argument("--purity", type=float, help="tumour run: fraction of tumour cells in the sample (0.1 to 1), for copy number")
     r.add_argument("--ploidy", type=float, default=2.0, help="tumour run: average tumour ploidy, used with --purity (default 2)")
     r.add_argument("--fusions", help="tumour run: fusion calls from Arriba (fusions.tsv) or STAR-Fusion")
     r.add_argument("--regions", help="tumour run: BED file of the assay's target regions, for mutation burden on a panel")
+    r.add_argument("--case", help="germline run: case file (YAML, JSON or a phenopacket) with phenotype and family, see varanno/case.py")
+    r.add_argument("--hpo", help="germline run: the patient's HPO terms, comma separated; adds to the case file")
+    r.add_argument("--ped", help="germline run: pedigree (PED) file whose ids are the VCF sample names, instead of a case file")
 
     so = sub.add_parser("somatic", help="oncogenicity and AMP tier for an annotated Parquet file")
     so.add_argument("annotated")
@@ -58,22 +65,33 @@ def main(argv=None) -> int:
     rp = sub.add_parser("report", help="report draft (HTML and JSON) from a table written by `run`")
     rp.add_argument("result")
     rp.add_argument("--out", required=True, help=".html; the same content is written beside it as .json")
-    rp.add_argument("--panel", help="file of gene symbols, one per line: only these genes are analysed")
+    rp.add_argument("--panel", help="only these genes are analysed: a file of gene symbols, one per line, or a built-in list (see `varanno panels`)")
     rp.add_argument("--panel-name")
     rp.add_argument("--patient-id")
     rp.add_argument("--secondary-findings", action="store_true",
                     help="add the ACMG secondary findings section (exome or genome, and only when the patient agreed to receive them)")
 
+    gc = sub.add_parser("cnv", help="classify inherited deletions and duplications (ACMG/ClinGen copy number standard) from a caller's VCF or a table")
+    gc.add_argument("file", help="structural variant VCF (<DEL>, <DUP>, <CNV>), or a table: chrom, start, end, DEL or DUP")
+    gc.add_argument("--bundles", default="bundles")
+    gc.add_argument("--sample", help="VCF sample to read; default the first")
+    gc.add_argument("--out", help="write the result as JSON here; default prints a summary")
+    pn = sub.add_parser("panels", help="built-in gene lists of widely sold tumour and inherited cancer tests, with the public document each came from")
+    pn.add_argument("id", nargs="?", help="print the genes of this list, one per line")
     ev = sub.add_parser("evidence", help="search literature, open trials and FDA labels for the variants a report lists")
     ev.add_argument("result", help="table written by `run`; the searches are saved beside it as .evidence.json")
     ev.add_argument("--country", help="list trial sites in this country first, e.g. India")
-    ev.add_argument("--only", help="comma-separated: literature,trials,approvals")
+    ev.add_argument("--only", help="comma-separated: literature,trials,approvals,approvals_eu")
     ev.add_argument("--cache", help="folder for saved answers; default is beside the result")
     ev.add_argument("--offline", action="store_true", help="answer from the cache only")
     ev.add_argument("--max-variants", type=int, default=60)
-    ev.add_argument("--bundles", help="bundles folder: with the Disease Ontology loaded, parent tumour types are searched too")
+    ev.add_argument("--biomarker", help="comma-separated tumour-wide findings from other tests to search as well: msi-high, tmb-high "
+                                        "(a high mutation burden found by the run itself is searched without asking)")
+    ev.add_argument("--bundles", default="bundles", help="bundles folder: the Disease Ontology adds parent tumour types to the trial search, and the "
+                                                         "curated evidence adds the papers it cites to the literature list")
 
-    aw = sub.add_parser("approvals", help="FDA approvals and new indications in a date range whose label names a gene")
+    aw = sub.add_parser("approvals", help="FDA and EMA approvals and new indications in a date range whose indication names a gene")
+    aw.add_argument("--regulator", default="fda,ema", help="comma-separated: fda,ema")
     aw.add_argument("--since", required=True, help="YYYY-MM-DD")
     aw.add_argument("--until", help="YYYY-MM-DD; default today")
     aw.add_argument("--bundles", default="bundles", help="for the genes and therapies already in the knowledge base")
@@ -115,6 +133,21 @@ def main(argv=None) -> int:
                 ap.error("genemodels needs --cds")
             print(json.dumps(genemodels.ingest(args.file, args.bundles, args.cds, args.version, genome_fasta=args.genome), indent=2))
             return 0
+        if args.source == "constraint":
+            if not args.version:
+                ap.error("constraint needs --version, e.g. v4.1")
+            print(json.dumps(genelevel.ingest_constraint(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "phenotype":
+            from .ingest import phenotype
+            if not (args.hpo_obo and args.gencc):
+                ap.error("phenotype needs --hpo-obo and --gencc (and --mondo for cross-references)")
+            print(json.dumps(phenotype.ingest(args.file, args.hpo_obo, args.gencc, args.mondo, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "phenotype-cases":
+            from .ingest import phenotype
+            print(json.dumps(phenotype.ingest_cases(args.file, args.bundles, args.version), indent=2))
+            return 0
         if args.source == "mane":
             if not args.version:
                 ap.error("mane needs --version, the gene model bundle to add RefSeq numbers to, e.g. ensembl-116")
@@ -140,13 +173,25 @@ def main(argv=None) -> int:
                 ap.error("splice needs --version, the model used, e.g. openspliceai-mane-400nt")
             print(json.dumps(splice.ingest(args.file, args.bundles, args.version), indent=2))
             return 0
-        if args.source == "clingen":
+        if args.source == "clingen-regions":
+            print(json.dumps(genelevel.ingest_clingen_regions(args.file, args.bundles, args.version), indent=2))
+        elif args.source == "clingen":
             print(json.dumps(genelevel.ingest_clingen_dosage(args.file, args.bundles, args.version), indent=2))
             return 0
         if args.source == "gencc":
             if not args.version:
                 ap.error("gencc needs --version, the download date")
             print(json.dumps(genelevel.ingest_gencc(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "mitotip":
+            from .ingest import mitotip
+            if not args.version:
+                ap.error("mitotip needs --version, the download date")
+            print(json.dumps(mitotip.ingest(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "gnomad-mito":
+            from .ingest import gnomad_mito
+            print(json.dumps(gnomad_mito.ingest(args.file, args.bundles, args.version or "v3.1"), indent=2))
             return 0
         mod = {"clinvar": clinvar, "alphamissense": alphamissense, "gnomad": gnomad}[args.source]
         kw = {"version": args.version} if args.version else {}
@@ -155,6 +200,23 @@ def main(argv=None) -> int:
                 ap.error("gnomad needs --version, e.g. v4.1-exomes")
             kw["part"] = args.part or "all"
         print(json.dumps(mod.ingest(args.file, args.bundles, **kw), indent=2))
+    elif args.cmd == "cnv":
+        from .germline import cnv as gcnv
+        res = gcnv.classify_file(args.file, args.bundles, args.sample)
+        if args.out:
+            Path(args.out).write_text(json.dumps(res, indent=2) + "\n")
+        print(json.dumps({k: v for k, v in res.items() if k != "cnvs"}, indent=2))
+        for c in res["cnvs"]:
+            if c["class"] != "Benign":
+                print(f"{c['class']:<23} {c['points']:+.2f}  chr{c['chrom']}:{c['start']}-{c['end']} {c['type']}  {c['genes']} genes  {', '.join((c['dosage_regions'] + c['dosage_genes'])[:5])}")
+    elif args.cmd == "panels":
+        from . import panels as pn
+        if args.id:
+            print("\n".join(pn.get(args.id)["genes"]))
+        else:
+            print(pn.about() + "\n")
+            for q in pn.panels():
+                print(f"{q['id']:<20} {q['genes_listed']:>4} genes  {q['name']} ({q['maker']}; {q['kind']})\n{'':<20} from {q['source']['document']}, {q['source']['where']}: {q['source']['url']}")
     elif args.cmd == "somatic":
         from .somatic.run import classify_file as somatic_file
         print(json.dumps(somatic_file(args.annotated, args.out, args.bundles, args.tumour_type, profile=args.profile), indent=2))
@@ -173,10 +235,11 @@ def main(argv=None) -> int:
         if bad := [k for k in kinds if k not in KINDS]:
             ap.error(f"unknown evidence kind {bad}; expected {KINDS}")
         print(json.dumps(collect(args.result, country=args.country, cache_dir=args.cache, offline=args.offline, kinds=kinds,
-                                 max_variants=args.max_variants, bundle_root=args.bundles), indent=2))
+                                 max_variants=args.max_variants, bundle_root=args.bundles,
+                                 biomarkers=[b for b in (args.biomarker or "").split(",") if b]), indent=2))
     elif args.cmd == "approvals":
         from .evidence.watch import run_watch
-        print(json.dumps(run_watch(args.since, args.until, args.bundles, args.out, args.cache), indent=2))
+        print(json.dumps(run_watch(args.since, args.until, args.bundles, args.out, args.cache, regulators=tuple(args.regulator.split(","))), indent=2))
     elif args.cmd == "reanalyse":
         from .compare import reanalyse, sweep
         if args.all:
@@ -196,8 +259,15 @@ def main(argv=None) -> int:
         print(json.dumps(d, indent=2))
     elif args.cmd == "run":
         from .pipeline import run
+        case = None
+        if args.case or args.ped or args.hpo:
+            from .case import Case
+            if args.case and args.ped:
+                ap.error("give --case or --ped, not both")
+            case = Case.from_file(args.case) if args.case else Case.from_ped(args.ped, args.sample) if args.ped else Case()
+            case.hpo += [t.strip() for t in (args.hpo or "").split(",") if t.strip()]
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy), indent=2))
+                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy, case=case, germline_cnv=args.germline_cnv), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome), indent=2))

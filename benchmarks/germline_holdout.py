@@ -44,21 +44,28 @@ gj = f" LEFT JOIN read_parquet('{p['gnomad']}') g USING (chrom,pos,ref,alt)" if 
 sp = "openspliceai" in p   # splice scores, if that bundle is present
 gn += ", s.ds_max" if sp else ""
 gj += f" LEFT JOIN read_parquet('{p['openspliceai']}') s USING (chrom,pos,ref,alt)" if sp else ""
+cs = "gnomad_constraint" in p   # gene constraint, for PP2
+gn += ", k.mis_z" if cs else ""
 rows = con.execute(
-    f"SELECT t.chrom,t.pos,t.ref,t.alt,t.new_class,t.old_class, am.am_pathogenicity{gn} FROM read_parquet('{truth}') t "
-    f"LEFT JOIN read_parquet('{p['alphamissense']}') am USING (chrom,pos,ref,alt){gj}{where}").fetchall()
+    f"SELECT t.chrom,t.pos,t.ref,t.alt,t.gene,t.new_class,t.old_class, am.am_pathogenicity{gn} FROM read_parquet('{truth}') t "
+    f"LEFT JOIN read_parquet('{p['alphamissense']}') am USING (chrom,pos,ref,alt){gj}"
+    + (f" LEFT JOIN read_parquet('{p['gnomad_constraint']}') k ON k.gene = t.gene" if cs else "") + f"{where}").fetchall()
 cols = [d[0] for d in con.description]
 gm = GeneModels.load(p["ensembl"])
 hi = dict(con.execute(f"SELECT gene,hi_score FROM read_parquet('{p['clingen']}')").fetchall())
 gc = dict(con.execute(f"SELECT gene,best_classification FROM read_parquet('{p['gencc']}')").fetchall())
 R = load_rules(sys.argv[5]) if len(sys.argv) > 5 and sys.argv[5] != "-" else load_rules()
 # PS1 and PM5 may only know what ClinVar knew at the old release
-kdir = tempfile.mkdtemp()
+# (built once and kept beside the old release: it takes several minutes)
 import os
-os.makedirs(f"{kdir}/genemodels"); os.symlink(os.path.dirname(p["ensembl"]), f"{kdir}/genemodels/v")
-build_pathogenic_aa(kdir, "old", gm=gm, clinvar_parquet=old)
+kdir = old + ".known"
+if not os.path.exists(f"{kdir}/pathogenic_aa/old/data.parquet"):
+    os.makedirs(f"{kdir}/genemodels", exist_ok=True)
+    if not os.path.exists(f"{kdir}/genemodels/v"):
+        os.symlink(os.path.dirname(p["ensembl"]), f"{kdir}/genemodels/v")
+    build_pathogenic_aa(kdir, "old", gm=gm, clinvar_parquet=old)
 known = KnownMissense.load(f"{kdir}/pathogenic_aa/old/data.parquet")
-tab, by_csq, codes, wrong_benign, vus_called = Counter(), Counter(), Counter(), Counter(), Counter()
+tab, by_csq, codes, wrong_benign, vus_called, points = Counter(), Counter(), Counter(), Counter(), Counter(), Counter()
 vus_keep, vus_all = None, 0
 if os.environ.get("VUS_SAMPLE"):
     vus_keep = set(duckdb.sql(f"SELECT chrom,pos,ref,alt FROM read_parquet('{os.environ['VUS_SAMPLE']}')").fetchall())
@@ -73,10 +80,13 @@ for r in rows:
     row = {f"csq_{k}": v for k, v in c.to_dict().items()}
     row |= {k: d[k] for k in ("chrom", "pos", "ref", "alt")}
     row |= {"alphamissense_am_pathogenicity": d["am_pathogenicity"], "gnomad_af_grpmax": d.get("af_grpmax"), "gnomad_af": d.get("af"),
-            "openspliceai_ds_max": d.get("ds_max"), "clingen_hi_score": hi.get(c.gene), "gencc_best_classification": gc.get(c.gene)}
+            "openspliceai_ds_max": d.get("ds_max"), "clingen_hi_score": hi.get(c.gene), "gencc_best_classification": gc.get(c.gene),
+            "gnomad_constraint_mis_z": d.get("mis_z") if c.gene == d.get("gene") else None}
     res = classify(row, R, have_frequency_data="gnomad" in p, known=known)
     call = {"pathogenic": "P", "likely_pathogenic": "P", "benign": "B", "likely_benign": "B"}.get(res.classification, "VUS")
     tab[(d["new_class"], call)] += 1
+    if call == "VUS":
+        points[(d["new_class"], res.points)] += 1
     kind = "loss of function" if c.lof_type else c.consequence if c.consequence in ("missense", "synonymous", "intron", "splice_region", "utr") else "other"
     by_csq[(kind, d["new_class"], call)] += 1
     for e in res.evidence:
@@ -108,6 +118,11 @@ if with_vus:
         "benign_calls_confirmed_counting_uncertain": round(g("B", "B") / (g("B", "B") + g("P", "B") + vb), 4) if g("B", "B") + g("P", "B") + vb else None,
     }
 print(json.dumps(out, indent=2))
+# What further evidence of a given strength would change: variants left
+# uncertain that would reach likely pathogenic (6 points) with +1, +2, +4.
+print("uncertain variants that would become likely pathogenic with added evidence (points added: pathogenic, benign):")
+for add in (1, 2, 3, 4):
+    print("  ", f"+{add}", sum(v for (t, pt), v in points.items() if t == "P" and pt + add >= 6), sum(v for (t, pt), v in points.items() if t == "B" and pt + add >= 6))
 print("by consequence (kind, truth, call):")
 for k, v in sorted(by_csq.items()):
     print("  ", k, v)

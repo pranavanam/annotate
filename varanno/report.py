@@ -46,7 +46,7 @@ def _pct(x):
 
 
 def _name(r: dict) -> str:
-    gene = r.get("csq_gene") or "no gene"
+    gene = r.get("csq_gene") or ("chrM" if r.get("chrom") == "MT" else "no gene")
     c, p = r.get("csq_hgvs_c"), r.get("csq_hgvs_p")
     if c:
         gene = f"{r['csq_refseq']}({gene}):" if r.get("csq_refseq") else f"{gene} "
@@ -73,7 +73,11 @@ def _variant(r: dict, mode: str) -> dict:
         "class": r.get("reported_class"), "class_basis": r.get("reported_basis"),
         "computed_class": r.get("oncogenicity_class") if somatic else r.get("germline_class"),
         "evidence": ev,
-        "zygosity": _ZYG.get(r.get(f"{role}_gt") or ""),
+        # a mitochondrial variant is in a share of the cell's many copies, not on one of two
+        "mitochondrial": r.get("chrom") == "MT",
+        "zygosity": None if r.get("chrom") == "MT" else _ZYG.get(r.get(f"{role}_gt") or ""),
+        "frequency_homoplasmic": _pct(r.get("gnomad_mito_af_hom")) if r.get("gnomad_mito_an") is not None else None,
+        "frequency_heteroplasmic": _pct(r.get("gnomad_mito_af_het")) if r.get("gnomad_mito_an") is not None else None,
         "allele_fraction": _pct(r.get(f"{role}_vaf")), "depth": r.get(f"{role}_dp"),
         "normal_allele_fraction": _pct(r.get("normal_vaf")) if "normal_vaf" in r else None,
         "origin": r.get("origin"), "origin_basis": r.get("origin_basis"),
@@ -90,8 +94,27 @@ def _variant(r: dict, mode: str) -> dict:
         "tier_caution": ("The tier rests on evidence for mutations of this gene in general, and this variant's own oncogenicity is "
                          f"{(r.get('reported_class') or 'uncertain').replace('_', ' ')}. Confirm that the evidence applies to it.")
         if somatic and records and records[0].get("match") != "exact" and r.get("reported_class") not in ONC else None,
+        "class_without_patient": r.get("germline_class_without_patient") if not somatic else None,
+        "patient_notes": json.loads(r.get("patient_notes") or "[]") if not somatic else [],
+        "phenotype_match": json.loads(r.get("phenotype_match") or "null") if not somatic else None,
         "conditions": None if somatic else (r.get("clinvar_condition") or "").replace("_", " ").replace("|", "; ") or None,
     }
+
+
+def _cnv(c: dict) -> dict:
+    """An inherited deletion or duplication, shaped like a variant for the page."""
+    size = f"{c['size'] / 1e6:.2f} Mb" if c["size"] >= 1e6 else f"{c['size'] / 1e3:.1f} kb"
+    word = "deletion" if c["type"] == "loss" else "duplication"
+    genes = ", ".join(c["dosage_genes"][:6]) or ", ".join(c["gene_names"][:4])
+    scored = "; ".join(f"{e['code']} {e['points']:+.2f}: {e['detail']}" for e in c["evidence"] if e["points"] or e["code"] in ("2B", "2G"))
+    return {"event": True, "name": f"chr{c['chrom']}:{c['start']:,}-{c['end']:,} {word} ({size})", "gene": genes or None,
+            "genomic": f"GRCh38 · {c['genes']} protein-coding genes" + (f" · genotype {c['genotype']}" if c.get("genotype") else "")
+                       + (f" · {c['copies']} copies" if c.get("copies") is not None else ""),
+            "consequence": (f"dosage-sensitive: {', '.join((c.get('dosage_regions') or [])[:3] + c['dosage_genes'][:8])}"
+                            if c["dosage_genes"] or c.get("dosage_regions") else None),
+            "class": c["class"].lower().replace(" ", "_").replace("uncertain_significance", "uncertain"), "tier": None,
+            "basis_label": f"{c['points']:+.2f} points from", "tier_basis": scored or "no scored evidence", "notes": c.get("notes") or [],
+            "therapy_evidence": [], "therapy_evidence_more": 0}
 
 
 def _event(e: dict) -> dict:
@@ -123,6 +146,28 @@ def _tmb_line(t: dict | None) -> str | None:
         return None
     return (f"{t['per_megabase']} per megabase ({t['mutations']} mutations over {t['coding_megabases']} megabases of coding sequence), "
             + (f"at or above the setting of {t['high_at']}" if t.get("high") else f"below the setting of {t['high_at']}, or not judged"))
+
+
+def _case_summary(run: dict) -> dict | None:
+    """What was given about the patient and family, and what the run made of it."""
+    case, pat = run.get("case"), run.get("patient") or {}
+    if not case:
+        return None
+    rel = [f"{m['relation']}{'' if m.get('sample') else ' (not sequenced)'}, "
+           f"{'affected' if m.get('affected') else 'unaffected' if m.get('affected') is False else 'status not given'}" for m in case.get("members", [])]
+    par = [f"{k}: {v.get('verdict', v) if isinstance(v, dict) else v}" for k, v in (pat.get("parentage") or {}).items()]
+    return {"phenotype_terms": case.get("hpo") or [], "excluded_terms": case.get("excluded_hpo") or [],
+            "terms_not_recognised": pat.get("phenotype_terms_not_recognised") or [], "relatives": rel, "parentage_check": par,
+            "relatives_missing_from_vcf": pat.get("relatives_missing_from_vcf") or [], "phenotype_sources": pat.get("phenotype_sources") or [],
+            "evidence_items": pat.get("evidence_items") or {}}
+
+
+def _patient_limit(run: dict) -> str:
+    if not run.get("case"):
+        return "Evidence from the patient and family (phenotype, segregation, de novo status) is not used and can change a classification."
+    return ("Patient and family evidence (PS2/PM6, PM3, BP2, PP1, BS4, PP4) is computed from the phenotype terms and the relatives given, "
+            "with draft thresholds. A de novo call rests on the parents' reads at that position and should be confirmed by a second method; "
+            "phenotype evidence is only as good as the terms supplied; functional studies and case counts from the literature are not used.")
 
 
 def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str | None = None, patient_id: str | None = None,
@@ -183,6 +228,16 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         benign = sum(r.get("reported_class") in ("benign", "likely_benign") for r in rows)
         counts = {"pathogenic_or_likely": len(plp), "uncertain_listed": len(vus),
                   "uncertain_not_listed": sum(r.get("reported_class") == "uncertain" for r in rows) - len(vus), "benign_or_likely_not_listed": benign}
+    gc = run.get("germline_cnv") or {}
+    if gc:
+        shown = [c for c in gc.get("cnvs", []) if c["class"] in ("Pathogenic", "Likely pathogenic")
+                 or (c["class"] == "Uncertain significance" and (c["points"] > 0 or c["dosage_genes"] or c.get("dosage_regions")))]
+        if panel_genes is not None:
+            shown = [c for c in shown if set(c["gene_names"]) & set(panel_genes)]
+        add("Inherited deletions and duplications (copy number variants)",
+            f"Read from {gc.get('file')}: {gc.get('variants')} deletions and duplications, classified by the ACMG/ClinGen copy number standard. "
+            + gc.get("note", "") + " Listed: pathogenic, likely pathogenic, and uncertain ones with any pathogenic evidence or a dosage-sensitive gene.",
+            [_cnv(c) for c in shown])
     sf_summary = None
     if secondary_findings:
         # Secondary findings are looked for in the whole exome or genome, not
@@ -208,7 +263,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         "secondary_findings": sf_summary,
         "title": "Tumour variant report" if mode == "tumour" else "Germline variant report",
         "status": DISCLAIMER,
-        "patient_id": patient_id, "mode": mode, "samples": run.get("samples"),
+        "patient_id": patient_id, "mode": mode, "samples": run.get("samples"), "case": _case_summary(run),
         "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"), "tumour_type_read_as": _read_as(run.get("tumour_type_read_as")), "tmb": run.get("tmb"),
         "panel": {"name": panel_name, "genes": len(panel_genes), "variants_outside_panel": total - len(rows)} if panel_genes is not None else None,
         "variants_analysed": len(rows), "counts": counts, "sections": sections,
@@ -224,7 +279,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             "Regions the sequencing did not cover are not known to this report: absence of a finding is not a negative result for those regions.",
             "Mitochondrial variants are not interpreted (the gene models hold no mitochondrial genes), nor are symbolic records such as <DEL>. "
             "Each gene is read on its MANE Select transcript only: a change that is silent or intronic there can alter the protein of another transcript.",
-            "Evidence from the patient and family (phenotype, segregation, de novo status) is not used and can change a classification.",
+            _patient_limit(run),
         ],
     }
     # papers, open trials and drug labels for the listed variants, when `varanno evidence` has been run
@@ -279,7 +334,7 @@ def _variant_html(v: dict) -> str:
     if v.get("zygosity") and not v.get("tier") and v.get("origin") is None:
         reads.append(v["zygosity"])
     if v.get("allele_fraction"):
-        reads.append(f'allele fraction {v["allele_fraction"]}' + (f' of {v["depth"]} reads' if v.get("depth") else ""))
+        reads.append(f'{"heteroplasmy (share of mitochondrial copies)" if v.get("mitochondrial") else "allele fraction"} {v["allele_fraction"]}' + (f' of {v["depth"]} reads' if v.get("depth") else ""))
     if v.get("normal_allele_fraction") is not None:
         reads.append(f'normal {v["normal_allele_fraction"]}')
     if v.get("origin"):
@@ -289,13 +344,17 @@ def _variant_html(v: dict) -> str:
         freq.append(f'patient population {v["frequency_patient_population"]}')
     elif "frequency_patient_population" in v and v.get("frequency_highest") is None:
         pass
+    if v.get("frequency_homoplasmic") is not None:
+        freq.append(f'in all copies in {v["frequency_homoplasmic"]} of people, in some copies in {v["frequency_heteroplasmic"]}')
     if v.get("frequency_highest") is not None:
         freq.append(f'highest {v["frequency_highest"]}' + (f' ({v["frequency_highest_population"]})' if v.get("frequency_highest_population") else ""))
     out = [f'<div class="v"><h3>{_e(v["name"])}{tags}</h3>', f'<div class="sub">{_e(" · ".join(x for x in facts if x))}</div>']
     if v.get("event"):
         out[0] = out[0].replace('<span class="tag "></span>', "")
-        out.append(f'<div class="sub">Tier from: {_e(v.get("tier_basis") or "")}</div>')
-        return "".join(out) + _evidence_table(v) + "</div>"
+        out.append(f'<div class="sub">{_e(v.get("basis_label") or "Tier from")}: {_e(v.get("tier_basis") or "")}</div>')
+        for n in v.get("notes") or []:
+            out.append(f'<div class="sub">{_e(n)}</div>')
+        return "".join(out) + _evidence_table(v) + _evidence.variant_html(v) + "</div>"
     if reads:
         out.append(f'<div class="sub">{_e(" · ".join(reads))}</div>')
     out.append(f'<div class="sub">Population frequency: {_e(", ".join(freq) if freq else "not found in gnomAD")}</div>')
@@ -306,8 +365,17 @@ def _variant_html(v: dict) -> str:
     out.append(f'<div class="sub">{line}</div>')
     if v.get("conditions"):
         out.append(f'<div class="sub">Conditions in ClinVar: {_e(v["conditions"][:300])}</div>')
+    if v.get("class_without_patient") and v.get("computed_class") and v["class_without_patient"] != v["computed_class"]:
+        out.append(f'<div class="sub">Patient and family evidence moved the computed class from '
+                   f'{_e(v["class_without_patient"].replace("_", " "))} to {_e(v["computed_class"].replace("_", " "))}</div>')
+    m = v.get("phenotype_match")
+    if m:
+        out.append(f'<div class="sub">Phenotype: gene ranks {_e(m.get("rank"))} of {_e(m.get("genes"))} for the patient\'s findings'
+                   f' (estimated share {100 * (m.get("share") or 0):.0f}%; {_e(m.get("disease"))})</div>')
     if v.get("evidence"):
         out.append("<ul>" + "".join(f"<li>{_e(x)}</li>" for x in v["evidence"]) + "</ul>")
+    if v.get("patient_notes"):
+        out.append('<div class="sub">Considered and not counted: ' + _e("; ".join(v["patient_notes"])) + "</div>")
     if v.get("tier_caution"):
         out.append(f'<div class="status">{_e(v["tier_caution"])}</div>')
     out.append(_evidence_table(v))
@@ -318,10 +386,15 @@ def _variant_html(v: dict) -> str:
 
 def to_html(rep: dict) -> str:
     rows = [("Patient", rep.get("patient_id")), ("Samples", ", ".join(f"{k}: {v}" for k, v in (rep.get("samples") or {}).items()) or None),
+            ("Phenotype given", ", ".join((rep.get("case") or {}).get("phenotype_terms") or []) or None),
+            ("Relatives", "; ".join((rep.get("case") or {}).get("relatives") or []) or None),
+            ("Parentage check", "; ".join((rep.get("case") or {}).get("parentage_check") or []) or None),
             ("Ancestry given", rep.get("ancestry")), ("Tumour type", rep.get("tumour_type")), ("Tumour type read as", rep.get("tumour_type_read_as")),
             ("Tumour mutation burden (draft)", _tmb_line(rep.get("tmb"))),
             ("Panel", f'{rep["panel"]["name"] or "gene list"} ({rep["panel"]["genes"]} genes; {rep["panel"]["variants_outside_panel"]} variants outside it not analysed)'
              if rep.get("panel") else None),
+            ("Gene list taken from", f'{rep["panel"]["source"]["document"]}, {rep["panel"]["source"]["where"]}. {rep["panel"]["note"]}'
+             if (rep.get("panel") or {}).get("source") else None),
             ("Variants analysed", rep.get("variants_analysed")),
             ("Not listed below", ", ".join(f'{v} {k.replace("_", " ")}' for k, v in rep["counts"].items() if "not_listed" in k) or None)]
     out = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">', f"<title>{_e(rep['title'])}</title><style>{_CSS}{_evidence.CSS}</style></head><body>",
@@ -348,8 +421,16 @@ def to_html(rep: dict) -> str:
 
 def write(result_parquet, out_html, panel: str | None = None, panel_name: str | None = None, patient_id: str | None = None,
           secondary_findings: bool = False) -> dict:
-    genes = read_panel(panel) if panel else None
-    rep = build(result_parquet, genes, panel_name or (Path(panel).stem if panel else None), patient_id, secondary_findings)
+    genes = name = source = None
+    if panel:
+        from .panels import resolve
+        genes, name, source = resolve(panel)
+    rep = build(result_parquet, genes, panel_name or name, patient_id, secondary_findings)
+    if source and rep.get("panel"):
+        # a built-in list: say where it came from, and that it is the gene content only
+        rep["panel"]["source"] = source
+        rep["panel"]["note"] = ("Gene content as published in the maker's FDA document; the variants were called and interpreted by this "
+                                "pipeline, not by the maker's test.")
     out_html = Path(out_html)
     out_html.write_text(to_html(rep), encoding="utf-8")
     out_html.with_suffix(".json").write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")

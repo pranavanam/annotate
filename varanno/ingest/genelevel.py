@@ -78,3 +78,49 @@ def ingest_gencc(tsv_path, bundle_root, version: str) -> dict:
              "diseases": "|".join(sorted(d for d in b["diseases"] if d))[:500] or None} for b in best.values()]
     schema = pa.schema([("gene", pa.string()), ("best_classification", pa.string()), ("moi", pa.string()), ("diseases", pa.string())])
     return _write(rows, schema, bundle_root, "gencc", version, tsv_path)
+
+
+def ingest_clingen_regions(tsv_path, bundle_root, version: str | None = None) -> dict:
+    """ClinGen_region_curation_list_GRCh38.tsv from ftp.clinicalgenome.org: recurrent
+    deletion and duplication regions with the same scores as the gene list
+    (3 sufficient evidence, 40 dosage sensitivity unlikely)."""
+    rows, header, date = [], None, None
+    with open(tsv_path, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("#"):
+                if line.startswith("#ISCA ID"):
+                    header = line[1:].rstrip("\n").split("\t")
+                m = re.match(r"#(\d{1,2}) (\w{3}),(\d{4})", line)
+                if m:
+                    mon = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split().index(m.group(2)) + 1
+                    date = f"{m.group(3)}-{mon:02d}-{int(m.group(1)):02d}"
+                continue
+            f = dict(zip(header, line.rstrip("\n").split("\t")))
+            m = re.match(r"(?:chr)?([0-9XYM]+):(\d+)-(\d+)", f.get("Genomic Location") or "")
+            if not m:
+                continue                     # a region without a GRCh38 position
+            num = lambda v: int(v) if v and v.strip().isdigit() else None
+            rows.append({"region": f["ISCA ID"], "name": f["ISCA Region Name"], "chrom": m.group(1), "start": int(m.group(2)), "end": int(m.group(3)),
+                         "hi_score": num(f.get("Haploinsufficiency Score")), "ts_score": num(f.get("Triplosensitivity Score")),
+                         "evaluated": f.get("Date Last Evaluated") or None})
+    schema = pa.schema([("region", pa.string()), ("name", pa.string()), ("chrom", pa.string()), ("start", pa.int32()), ("end", pa.int32()),
+                        ("hi_score", pa.int16()), ("ts_score", pa.int16()), ("evaluated", pa.string())])
+    folder = Path(bundle_root) / "clingen_regions" / (version or date or "unversioned")
+    folder.mkdir(parents=True, exist_ok=True)
+    rows.sort(key=lambda r: (r["chrom"], r["start"]))
+    pq.write_table(pa.Table.from_pylist(rows, schema=schema), folder / "data.parquet", compression="zstd")
+    return write_manifest(folder, load_registry()["clingen_regions"], version or date or "unversioned", tsv_path, len(rows), {"key": "region", "content": "dosage sensitivity of regions"})
+
+
+def ingest_constraint(tsv_path, bundle_root, version: str) -> dict:
+    """gnomAD gene constraint metrics (v4.1 TSV). One row per gene, from its
+    MANE Select transcript: missense Z, LOEUF and pLI."""
+    rows = {}
+    num = lambda v: None if v in (None, "", "NA", "NaN", "nan") else float(v)
+    with open(tsv_path, encoding="utf-8", newline="") as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            if r.get("mane_select") != "true" or not r.get("gene") or not (r.get("transcript") or "").startswith("ENST"):
+                continue
+            rows[r["gene"]] = {"gene": r["gene"], "mis_z": num(r.get("mis.z_score")), "loeuf": num(r.get("lof.oe_ci.upper")), "pli": num(r.get("lof.pLI"))}
+    schema = pa.schema([("gene", pa.string()), ("mis_z", pa.float32()), ("loeuf", pa.float32()), ("pli", pa.float32())])
+    return _write(list(rows.values()), schema, bundle_root, "gnomad_constraint", version, tsv_path)

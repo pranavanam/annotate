@@ -39,6 +39,7 @@ SCHEMA = pa.schema([
     ("evidence_type", pa.string()), ("level", pa.string()), ("direction", pa.string()), ("significance", pa.string()),
     ("rating", pa.int8()), ("origin", pa.string()), ("disease", pa.string()), ("doid", pa.string()),
     ("therapies", pa.string()), ("amp_level", pa.string()), ("citation", pa.string()), ("link", pa.string()),
+    ("pmid", pa.string()),
 ])
 
 _LOF_WORDS = ("LOSS-OF-FUNCTION", "LOSS OF FUNCTION", "DELETERIOUS MUTATION", "TRUNCATING MUTATION", "FRAMESHIFT MUTATION",
@@ -118,7 +119,14 @@ def _row(r: dict) -> dict:
         "therapies": "|".join(sorted(t["name"] for t in r.get("therapies") or [])) or None,
         "amp_level": r.get("ampLevel") if r.get("ampLevel") not in (None, "NA") else None,
         "citation": (r.get("source") or {}).get("citation"), "link": r.get("link"),
+        # the PubMed id, so the literature section can merge curated and searched citations
+        "pmid": _pmid(r.get("source") or {}),
     }
+
+
+def _pmid(source: dict) -> str | None:
+    cid = source.get("citationId")
+    return str(cid) if cid and (source.get("sourceType") or "PUBMED").upper() == "PUBMED" else None
 
 
 def ingest(paths, bundle_root, version: str) -> dict:
