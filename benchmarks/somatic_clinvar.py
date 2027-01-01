@@ -3,11 +3,17 @@
 Usage: python benchmarks/somatic_clinvar.py BUNDLES [commercial|research]
 
 Oncogenicity is scored against ClinVar's oncogenicity field. The engine never
-uses a variant's own ClinVar record, only other variants with the same
-protein change, so this is a leave-one-out test.
+uses a variant's own ClinVar record, and here it also leaves out CIViC
+oncogenic records of the same protein change (they carry no coordinates, so
+they may describe the same variant). Results in benchmarks/results/ from
+before January 2027 were run WITHOUT that second exclusion.
 Tiers are scored against ClinVar's somatic clinical impact field. Our tiers
-come from CIViC, an independent source. No tumour type is used on either
-side, so this compares the best tier in any tumour type.
+come from CIViC; CIViC itself submitted 10 of the 1,752 clinical impact
+records in ClinVar (submission_summary, December 2026), so the two are
+close to independent. Note who the truth is: one laboratory submitted 2,218
+of ClinVar's 2,457 oncogenicity records and one paediatric laboratory 1,497
+of the 1,752 clinical impact records. No tumour type is used on either side,
+so this compares the best tier in any tumour type.
 """
 import sys
 from collections import Counter
@@ -52,7 +58,7 @@ for r in rows:
     row["gnomad_af_grpmax"], row["gnomad_af"] = d.get("af_grpmax"), d.get("af")
     row["generoles_tsg"], row["generoles_oncogene"] = roles.get(c.gene, (False, False))
     row["cohort_roles_tsg"], row["cohort_roles_oncogene"] = roles2.get(c.gene, (False, False))
-    o = oncogenicity(row, kb, R, G, have_frequency_data=have_freq)
+    o = oncogenicity(row, kb, R, G, have_frequency_data=have_freq, leave_out_same_change=True)
     t = tier(row, kb, R, o)
     truth = {"Oncogenic": "oncogenic", "Likely_oncogenic": "oncogenic", "Oncogenic/Likely_oncogenic": "oncogenic",
              "Uncertain_significance": "uncertain", "Benign": "benign", "Likely_benign": "benign"}.get(d["oncogenicity"])

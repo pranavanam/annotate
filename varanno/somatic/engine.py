@@ -6,9 +6,10 @@ Two separate questions, answered separately:
   tier           is it clinically actionable, and how strong is the
                  evidence? AMP/ASCO/CAP tiers from matched CIViC records.
 
-As in the germline engine, an existing classification of the very same
-variant is never fed back in as evidence, so results can be benchmarked
-against ClinVar without circularity. Draft. Not clinically validated.
+A ClinVar classification of the very same variant is never fed back in as
+evidence. A CIViC oncogenic record of the same protein change is (see
+`oncogenicity`), unless the caller leaves it out, as the benchmark does.
+Draft. Not clinically validated.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from typing import Mapping, Optional
 import pyarrow.parquet as pq
 import yaml
 
-from ..germline.engine import Evidence, class_for, predictor_evidence
+from ..germline.engine import _CODING, Evidence, class_for, predictor_evidence, splice_score
 
 
 def load_rules(path: str | Path | None = None) -> dict:
@@ -75,7 +76,16 @@ def _af(row: Mapping) -> Optional[float]:
 ROLE_SOURCES = ("generoles", "tcga_roles", "cohort_roles")   # gene-role bundles, as annotated column prefixes
 
 
-def oncogenicity(row: Mapping, kb: Knowledge, rules: dict, germline_rules: dict, have_frequency_data: bool = False) -> OncResult:
+def oncogenicity(row: Mapping, kb: Knowledge, rules: dict, germline_rules: dict, have_frequency_data: bool = False,
+                 leave_out_same_change: bool = False) -> OncResult:
+    """Oncogenicity class from the evidence points.
+
+    A ClinVar record of this very variant is never used. A CIViC record of
+    the same protein change is used (OS1 applies "regardless of nucleotide
+    change"), and CIViC records carry no coordinates, so it may be a record
+    of this same variant. leave_out_same_change drops those too; benchmarks
+    set it so that no existing classification of the variant reaches its score.
+    """
     cfg = rules["oncogenicity"]
     ev: list[Evidence] = []
     gene, csq = row.get("csq_gene"), row.get("csq_consequence")
@@ -83,15 +93,24 @@ def oncogenicity(row: Mapping, kb: Knowledge, rules: dict, germline_rules: dict,
     tsg = any(row.get(f"{s}_tsg") for s in ROLE_SOURCES)
     onco = any(row.get(f"{s}_oncogene") for s in ROLE_SOURCES)
 
-    if have_frequency_data:
+    flt = row.get("gnomad_filter")
+    if have_frequency_data and flt not in (None, "", "PASS", "."):
+        # a site the population data itself failed proves neither rarity nor commonness
+        ev.append(Evidence("frequency_not_used", 0, "frequency", f"the population data marks this site as failing quality filters ({flt})"))
+    elif have_frequency_data:
         f, af = cfg["frequency"], _af(row)
         if af is not None and af >= f["sbvs1_min_af"]:
             e = Evidence("SBVS1", -8, "frequency", f"population allele frequency {af:.4g} above {f['sbvs1_min_af']}", standalone=True)
             return OncResult("benign", -8, [e])
         if af is not None and af >= f["sbs1_min_af"]:
             ev.append(Evidence("SBS1", -4, "frequency", f"population allele frequency {af:.4g} above {f['sbs1_min_af']}"))
-        elif af is None or af <= f["op4_max_af"]:
-            ev.append(Evidence("OP4", 1, "frequency", "absent from population data" if af is None else f"population allele frequency {af:.2g}"))
+        elif af is None:
+            # exome frequency data does not look outside coding sequence and
+            # splice sites, so not finding a variant there says nothing
+            if f.get("absent_counts_outside_coding", False) or csq is None or csq in _CODING:
+                ev.append(Evidence("OP4", 1, "frequency", "absent from population data"))
+        elif af <= f["op4_max_af"]:
+            ev.append(Evidence("OP4", 1, "frequency", f"population allele frequency {af:.2g}"))
 
     lof = row.get("csq_lof_type")
     if lof in ("nonsense", "frameshift", "splice") and tsg:
@@ -107,6 +126,8 @@ def oncogenicity(row: Mapping, kb: Knowledge, rules: dict, germline_rules: dict,
     aa, ppos = row.get("csq_aa_change"), row.get("csq_protein_pos")
     key = (row.get("chrom"), row.get("pos"), row.get("ref"), row.get("alt"))
     others = [k for k in kb.known.get(gene, []) if (k["chrom"], k["pos"], k["ref"], k["alt"]) != key] if gene else []
+    if leave_out_same_change:
+        others = [k for k in others if not (k["chrom"] is None and aa and k["aa_change"] == aa)]
     rank = {"oncogenic": 0, "likely_oncogenic": 1}
     same = sorted((k for k in others if aa and k["aa_change"] == aa), key=lambda k: rank[k["strength"]])
     if same:
@@ -146,10 +167,17 @@ def oncogenicity(row: Mapping, kb: Knowledge, rules: dict, germline_rules: dict,
             pts = f_cfg["several_items"] if len(items) > 1 else f_cfg["one_item"]
             ev.append(Evidence("OS2" if pts >= 4 else "OS2_Moderate", pts, "civic", f"functional evidence: {', '.join(items[:4])}"))
 
-    if csq in ("inframe_insertion", "inframe_deletion", "stop_lost") and (tsg or onco):
-        ev.append(Evidence("OM2", cfg["protein_length_change"], "consequence", "protein length change in a known cancer gene"))
+    # OM2: in-frame insertion or deletion in a known oncogene or tumour
+    # suppressor; a stop-loss only in a tumour suppressor
+    if (csq in ("inframe_insertion", "inframe_deletion") and (tsg or onco)) or (csq == "stop_lost" and tsg):
+        what = "stop-loss in a tumour suppressor gene" if csq == "stop_lost" else "protein length change in a known cancer gene"
+        ev.append(Evidence("OM2", cfg["protein_length_change"], "consequence", what))
     if csq == "synonymous":
-        ev.append(Evidence("SBP2", cfg["synonymous"], "consequence", "synonymous change away from the splice sites"))
+        # SBP2 needs a splicing prediction of no effect; being silent is not enough
+        sc, name = splice_score(row, germline_rules)
+        limit = (germline_rules.get("splice") or {}).get("benign_max")
+        if sc is not None and limit is not None and sc <= limit and not row.get("csq_other_coding"):
+            ev.append(Evidence("SBP2", cfg["synonymous"], "consequence", f"synonymous, no predicted splice effect ({name} {sc:.2f})"))
     for p in predictor_evidence(row, germline_rules):
         up = p.points > 0
         ev.append(Evidence("OP1" if up else "SBP1", cfg["computational"] * (1 if up else -1), p.source, p.detail))
