@@ -219,6 +219,21 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Left-alignment of insertions and deletions, 1 January 2027
+
+The sources store an insertion or deletion in a repeat at its left-most
+position. A caller or a hand-made file may write it elsewhere, and the look-up
+then finds nothing, silently. Every run now moves indels to the left-most
+position first: everywhere when `--genome GRCh38.fa` (indexed) is given, and
+otherwise wherever the gene models hold the reference (exons and 60 bases
+either side), with no extra file. The run record says which was used and how
+many indels moved.
+
+Measured on ClinVar insertions and deletions rewritten at their right-most
+position (`benchmarks/leftalign_rescue.py`): of 1,017, none can be found as
+written; 935 (91.9%) are found again with the gene models alone and 1,016
+(99.9%) with the genome file.
+
 ### Tumour type and mutation burden, 1 January 2027
 
 `varanno ingest doid doid.obo` loads the Disease Ontology (CC0), the hierarchy

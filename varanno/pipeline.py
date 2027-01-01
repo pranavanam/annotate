@@ -51,7 +51,8 @@ def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
 
 
 def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = None, normal: str | None = None,
-        ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None) -> dict:
+        ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None,
+        genome: str | None = None) -> dict:
     names = sample_names(vcf)
     if normal and not tumour:
         raise ValueError("a normal sample needs a tumour sample")
@@ -63,7 +64,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         roles = {"sample": sample or names[0]} if names else {}
     out = Path(out)
     summary = {"mode": "tumour" if tumour else "germline", "samples": roles}
-    summary["annotation"] = annotate(vcf, bundle_root, out, profile, roles)
+    summary["annotation"] = annotate(vcf, bundle_root, out, profile, roles, genome)
     summary["germline"] = classify_file(out, out, bundle_root=bundle_root, ancestry=ancestry)
     kb = None
     if tumour:

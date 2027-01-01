@@ -1,0 +1,12 @@
+{
+ "clinvar_indels_sampled": 1295,
+ "can_be_written_further_right": 1017,
+ "near_exons_only": {
+  "found_in_clinvar": 935,
+  "moved": 939
+ },
+ "with_genome": {
+  "found_in_clinvar": 1016,
+  "moved": 1017
+ }
+}
