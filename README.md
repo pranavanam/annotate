@@ -719,7 +719,7 @@ benchmark calls of all three samples.
   added from what separated them: the caller's PASS, 20 reads in the
   proband and in each parent, an allele fraction between 0.3 and 0.7, and
   no second such variant within 150 bases. That leaves 34 claims: all 24
-  real ones kept (the 25th was already lost to a parent's read depth),
+  real ones kept (the 25th had already failed the first gates),
   3 wrong, 7 in regions the benchmark cannot judge. The gates were chosen
   on this one family, so the 3 in 27 is a best case, and it is the reason
   the report asks for confirmation of any de novo finding by a second
