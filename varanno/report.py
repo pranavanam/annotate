@@ -109,6 +109,12 @@ def call_caution(r: dict, role: str, somatic: bool) -> str | None:
     if dp is None and alt is None and vaf is None and gt is not None:
         why.append("the caller gave no read counts for this call")
     out = ("Weak call, confirm before reporting: " + "; ".join(why) + ".") if why else None
+    flt = r.get("gnomad_filter")
+    if flt not in (None, "", ".", "PASS"):
+        # In the Genome in a Bottle exomes, 29 of 29 listed pathogenic calls at such sites were absent from the person's benchmark.
+        bad = (f"The population data (gnomAD) marks this site as failing its own quality filters ({flt}): sequencing goes wrong here "
+               "in many people, and a call at such a site is often an artefact. Confirm by an independent method before reporting.")
+        out = bad if out is None else out + " " + bad
     if r.get("in_segmental_duplication"):
         dup = ("This position lies in a segmental duplication: a near-identical copy exists elsewhere in the genome, and reads from that copy "
                "placed here look like a variant. Confirm with a method that tells the copies apart before reporting.")

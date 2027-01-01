@@ -168,7 +168,17 @@ def frequency_evidence(max_af: Optional[float], gene: Optional[str], rules: dict
     if flt not in (None, "", "PASS", ".") and f.get("ignore_failed_sites", True) and (where is None or max_af is None):
         # gnomAD marks the site as unreliable: its frequency proves neither rarity nor commonness.
         # (When another population source has the variant, `where` names it and its frequency is used.)
-        return [Evidence("frequency_not_used", 0, "frequency", f"the population data marks this site as failing quality filters ({flt})")]
+        out = [Evidence("frequency_not_used", 0, "frequency", f"the population data marks this site as failing quality filters ({flt})")]
+        # the highest frequency in any population group: an artefact tied to one capture kit can sit in one group only
+        seen = max((float(x) for x in [max_af] + [v for k, v in row.items() if k.startswith("gnomad_af")] if x is not None), default=0.0)
+        if f.get("failed_site_common_blocks_pathogenic", True) and seen >= f["ba1_min_af"]:
+            # In a large share of everyone sequenced, at a site the population data
+            # itself does not trust: a common variant or an artefact that sequencing
+            # produces again and again. Neither is a disease-causing finding.
+            out.append(Evidence("common_at_failed_site", 0, "frequency",
+                                f"called in {seen:.0%} of the population data at a site failing its quality filters: a common variant or a "
+                                "recurrent sequencing artefact, so no pathogenic class is given"))
+        return out
     af = 0.0 if max_af is None else float(max_af)
     seen = f" (in {where})" if where else ""
     exc = ba1_exception(row, rules) if af >= min(f["ba1_min_af"], f.get("bs1_min_af") or f["ba1_min_af"]) else None
@@ -505,6 +515,8 @@ def conclude(ev: list[Evidence], rules: dict) -> Result:
         pathogenic = {e.code for e in ev if e.points > 0}
         if (cls in ("benign", "likely_benign") and benign == {"BP4"}) or (cls in ("pathogenic", "likely_pathogenic") and pathogenic == {"PP3"}):
             cls = "uncertain"
+    if cls in ("pathogenic", "likely_pathogenic") and any(e.code == "common_at_failed_site" for e in ev):
+        cls = "uncertain"
     return Result(cls, pts, ev, version)
 
 

@@ -111,6 +111,17 @@ variant gets `in_segmental_duplication`, and the report asks for
 confirmation by a method that tells the copies apart. Nothing is removed or
 reclassified: real disease variants lie there too (PMS2, CYP21A2, SMN1).
 
+**Calls the population data does not trust.** A site that gnomAD marks as
+failing its quality filters gives no frequency evidence either way. Two
+things follow from the Genome in a Bottle exomes, where 29 of 29 listed
+pathogenic or likely pathogenic calls at such sites were absent from the
+person's benchmark and none of the 19 real ones sat at one: the report puts
+a caution on every listed call at a failed site, and a call seen in 5% or
+more of any gnomAD group at a failed site (KMT2C c.2447dup sits at 50% with
+no homozygote) gets no pathogenic class from the engine, because it is
+either common or a recurrent artefact
+(`frequency.failed_site_common_blocks_pathogenic`).
+
 **Two frameshifts side by side.** A one-base and a two-base deletion a
 few bases apart are, on the same copy, one in-frame change, yet each alone
 reads as a frameshift with an early stop (seen in the Genome in a Bottle
@@ -631,7 +642,11 @@ each worker loads its own gene models and rules); rows are read a batch at a
 time instead of all at once; the source join runs once instead of twice.
 `VARANNO_MEMORY` (for example `4GB`) caps the join's memory; 1GB was too
 little for 1,000,000 variants and 2GB worked, and 5GB was too little for the
-genome-sized file.
+genome-sized file. Without the setting a run caps itself at half of the memory
+free when it starts (at least 2 GB) and falls back to the engine's own limit
+only if that proves too little: left alone, one exome against the full
+frequency data took 11.7 GB of a 15 GB machine and a second run started
+beside it was killed.
 
 The work also showed that the order of the output rows was not fixed: the
 join could return them in the order of the frequency source. The output is

@@ -82,7 +82,8 @@ def test_indian_frequency_joins_the_maximum_for_every_patient():
     assert codes(hfe) == ["BA1_not_applied"]
     # a site gnomAD failed says nothing by itself, but the Indian data still speaks; gnomAD's number is not read
     bad = {"gnomad_af_grpmax": 0.2, "gnomad_filter": "AS_VQSR"}
-    assert codes(bad) == ["frequency_not_used"] and codes(bad | {"genomeindia_af": 0.0731}) == ["BA1"]
+    # (at 5% or more it is also marked as a common variant or recurrent artefact, which blocks a pathogenic class and scores nothing)
+    assert codes(bad) == ["frequency_not_used", "common_at_failed_site"] and codes(bad | {"genomeindia_af": 0.0731}) == ["BA1"]
     assert codes(bad | {"genomeindia_af": 0.002}) == [] and population_max(bad | {"genomeindia_af": 0.002}, R)[0] == pytest.approx(0.002)
     assert patient_population_af(bad | {"gnomad_af_sas": 0.3, "genomeindia_af": 0.002}, "ind", R) == pytest.approx(0.002)
     # with the source taken out of the rules, its column is ignored

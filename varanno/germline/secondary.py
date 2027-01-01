@@ -33,7 +33,8 @@ def load_list(path: str | None = None) -> dict:
     genes = {}
     for g in d["groups"]:
         for name in g["genes"]:
-            genes[name] = {"disease": g["disease"], "category": g["category"], "rule": g["rule"], "reviewer_note": g.get("reviewer_note")}
+            genes[name] = {"disease": g["disease"], "category": g["category"], "rule": g["rule"], "reviewer_note": g.get("reviewer_note"),
+                           "not_lof": bool(g.get("not_loss_of_function"))}
     return {"version": str(d["version"]), "citation": d["citation"], "genes": genes}
 
 
@@ -50,6 +51,15 @@ def findings(rows: Iterable[Mapping], role: str = "sample", path: str | None = N
     for g, rs in sorted(by_gene.items()):
         info = sf["genes"][g]
         rule, why = info["rule"], None
+        wrong_mechanism = 0
+        if info["not_lof"]:
+            # kept only when an expert classification stands behind it; the reviewer then checks which disease it is for
+            own = [r for r in rs if r.get("csq_lof_type") and str(r.get("reported_basis") or "").startswith("computed")]
+            wrong_mechanism, rs = len(own), [r for r in rs if r not in own]
+            if not rs:
+                below.append({"gene": g, "disease": info["disease"], "variants": wrong_mechanism,
+                              "why_not": "loss-of-function variant classified by the engine alone; the listed disease is not caused by loss of this gene"})
+                continue
         gts = [r.get(f"{role}_gt") for r in rs]
         if rule in ("any", "x_any"):
             keep, why = rs, _WHY[rule]

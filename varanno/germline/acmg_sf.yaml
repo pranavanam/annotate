@@ -8,11 +8,17 @@
 #       x_two = X-linked, hemizygous, homozygous or two variants; one heterozygous variant is not reported
 #       hfe = only p.Cys282Tyr homozygotes (NM_000410.3)
 #       truncating = only truncating variants
+# not_loss_of_function: the listed disease is caused by activating or
+#       binding-defect variants of the gene, not by its loss. A loss-of-function
+#       variant that only the engine classified (no expert classification for
+#       the listed disease) is then not a secondary finding. Seen in a healthy
+#       Genome in a Bottle exome: an APOB frameshift, which lowers cholesterol,
+#       was returned under familial hypercholesterolemia.
 version: "3.3"
 citation: "Lee K, et al. ACMG SF v3.3 list for reporting of secondary findings in clinical exome and genome sequencing. Genet Med 2025;27(8):101454. doi:10.1016/j.gim.2025.101454"
 groups:
   - {category: cancer, disease: Familial adenomatous polyposis, rule: any, genes: [APC]}
-  - {category: cancer, disease: Familial medullary thyroid cancer / multiple endocrine neoplasia 2, rule: any, genes: [RET],
+  - {category: cancer, disease: Familial medullary thyroid cancer / multiple endocrine neoplasia 2, rule: any, genes: [RET], not_loss_of_function: true,
      reviewer_note: "Reportable for multiple endocrine neoplasia 2, which is caused by activating variants: check which disease the variant's classification is for. Loss-of-function RET variants cause Hirschsprung disease."}
   - {category: cancer, disease: Hereditary breast and/or ovarian cancer, rule: any, genes: [BRCA1, BRCA2, PALB2]}
   - {category: cancer, disease: Hereditary paraganglioma-pheochromocytoma syndrome, rule: any, genes: [SDHD, SDHAF2, SDHC, SDHB, MAX, TMEM127]}
@@ -39,7 +45,7 @@ groups:
   - {category: cardiovascular, disease: Dilated cardiomyopathy, rule: truncating, genes: [TTN]}
   - {category: cardiovascular, disease: "Ehlers-Danlos syndrome, vascular type", rule: any, genes: [COL3A1]}
   - {category: cardiovascular, disease: Familial hypercholesterolemia, rule: any, genes: [LDLR]}
-  - {category: cardiovascular, disease: Familial hypercholesterolemia, rule: any, genes: [APOB, PCSK9],
+  - {category: cardiovascular, disease: Familial hypercholesterolemia, rule: any, genes: [APOB, PCSK9], not_loss_of_function: true,
      reviewer_note: "Reportable for familial hypercholesterolemia: check which disease the variant's classification is for. Loss-of-function variants in this gene lower cholesterol and are not a secondary finding."}
   - {category: cardiovascular, disease: Hypertrophic cardiomyopathy, rule: any, genes: [MYH7, MYBPC3, TNNI3, TPM1, MYL3, ACTC1, PRKAG2, MYL2]}
   - {category: cardiovascular, disease: Long QT syndrome types 1 and 2, rule: any, genes: [KCNQ1, KCNH2]}
