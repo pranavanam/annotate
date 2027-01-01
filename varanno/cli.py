@@ -69,6 +69,14 @@ def main(argv=None) -> int:
     df.add_argument("new")
     df.add_argument("--out", help="write the full list of changes here as JSON")
 
+    ra = sub.add_parser("reanalyse", help="rerun with the old run's settings against the current sources, and list what changed")
+    ra.add_argument("old", help="result table of the earlier run, or with --all the folder of stored runs")
+    ra.add_argument("--vcf", help="the sample's VCF")
+    ra.add_argument("--out", help="new result table (.parquet)")
+    ra.add_argument("--bundles", default="bundles")
+    ra.add_argument("--all", action="store_true", help="sweep a service's run folder: rerun every stored run whose sources have moved")
+    ra.add_argument("--check-only", action="store_true", help="with --all: say which runs are behind, rerun nothing")
+
     k = sub.add_parser("build-knowledge", help="derive gene roles and known oncogenic changes from the bundles")
     k.add_argument("--bundles", default="bundles")
     k.add_argument("--version", required=True)
@@ -144,6 +152,16 @@ def main(argv=None) -> int:
     elif args.cmd == "report":
         from .report import write
         print(json.dumps(write(args.result, args.out, args.panel, args.panel_name, args.patient_id, args.secondary_findings), indent=2))
+    elif args.cmd == "reanalyse":
+        from .compare import reanalyse, sweep
+        if args.all:
+            print(json.dumps(sweep(args.old, args.bundles, rerun=not args.check_only), indent=2))
+        else:
+            if not args.vcf or not args.out:
+                ap.error("reanalyse needs --vcf and --out (or --all for a folder of stored runs)")
+            d = reanalyse(args.old, args.vcf, args.bundles, args.out)
+            Path(args.out + ".changes.json").write_text(json.dumps(d, indent=2) + "\n")
+            print(json.dumps(d | {"changes": f"{d['changed']} written to {args.out}.changes.json"}, indent=2))
     elif args.cmd == "diff":
         from .compare import diff
         d = diff(args.old, args.new)

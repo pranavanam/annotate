@@ -37,3 +37,40 @@ def test_identical_runs_need_no_review(tmp_path):
     _write(a, rows, []); _write(b, rows, [])
     d = diff(a, b)
     assert d["changed"] == 0 and d["needs_review"] is False and d["sources_that_differ"] == {}
+
+
+VCF = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n1\t1000\t.\tA\tG\t.\t.\t.\tGT:DP\t0/1:40\n"
+
+
+def _bundle(root, version):
+    d = root / "notes" / version
+    d.mkdir(parents=True)
+    pq.write_table(pa.table({"x": [1]}), d / "data.parquet")
+    (d / "manifest.json").write_text(json.dumps({"source": "notes", "version": version, "commercial_use": "yes", "key": "knowledge", "licence": "CC0"}))
+
+
+def test_sweep_reruns_only_the_runs_whose_sources_moved(tmp_path):
+    from varanno.compare import sources_moved, sweep
+    from varanno.pipeline import run
+    bundles, runs = tmp_path / "bundles", tmp_path / "runs"
+    _bundle(bundles, "2026-01")
+    d = runs / "r1"
+    d.mkdir(parents=True)
+    (d / "input.vcf").write_text(VCF)
+    run(d / "input.vcf", d / "result.parquet", bundles, ancestry="sas")
+    assert sources_moved(d / "result.parquet", bundles) == {}
+    assert sweep(runs, bundles) == {"runs": 1, "up_to_date": 1, "rerun": 0, "need_review": [], "failed": {}}
+    _bundle(bundles, "2026-02")                                   # a new release arrives
+    assert sources_moved(d / "result.parquet", bundles) == {"notes": ["2026-01", "2026-02"]}
+    look = sweep(runs, bundles, rerun=False)
+    assert look["rerun"] == 0 and look["need_review"][0]["not_rerun"] is True and not (d / "result.1.parquet").exists()
+    done = sweep(runs, bundles)
+    assert done["rerun"] == 1 and done["failed"] == {} and done["need_review"] == []      # rerun, nothing changed for the report
+    assert (d / "result.1.parquet").exists() and (d / "result.1.parquet.run.json").exists()
+    history = json.loads((d / "changes.json").read_text())
+    assert history[0]["replaced"] == "result.1.parquet" and history[0]["sources_that_differ"] == {"notes": ["2026-01", "2026-02"]}
+    assert json.loads((d / "result.parquet.run.json").read_text())["run"]["ancestry"] == "sas"        # the settings carried over
+    assert sweep(runs, bundles)["up_to_date"] == 1
+    (d / "input.vcf").unlink()
+    _bundle(bundles, "2026-03")
+    assert "no longer stored" in sweep(runs, bundles)["failed"]["r1"]
