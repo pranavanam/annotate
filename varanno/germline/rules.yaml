@@ -36,7 +36,8 @@ frequency:
   # Variants exempt from BA1 (and BS1): common, yet with a plausible disease
   # role. ClinGen SVI list, Ghosh et al. 2018 (Hum Mutat 39:1525) Table 1.
   # Matched by ClinVar variation id, or by gene and coding name on MANE
-  # Select. Re-check against ClinGen's current list before clinical use.
+  # Select (names checked on Ensembl 116 gene models). Re-check against
+  # ClinGen's current list before clinical use.
   ba1_exceptions:
     - {gene: ACAD9, hgvs_c: "c.-44_-41dup", name: "ACAD9 c.-44_-41dupTAAG", clinvar: 1018}
     - {gene: GJB2, hgvs_c: "c.109G>A", name: "GJB2 p.Val37Ile", clinvar: 17023}
@@ -46,7 +47,9 @@ frequency:
     - {gene: MEFV, hgvs_c: "c.1223G>A", name: "MEFV p.Arg408Gln", clinvar: 2552}
     - {gene: PIBF1, hgvs_c: "c.1214G>A", name: "PIBF1 p.Arg405Gln", clinvar: 217689}
     - {gene: ACADS, hgvs_c: "c.511C>T", name: "ACADS p.Arg171Trp", clinvar: 3830}
-    - {gene: BTD, hgvs_c: "c.1330G>C", name: "BTD p.Asp444His", clinvar: 1900}
+    # BTD: the list names it on NM_000060.4 (c.1330G>C, p.Asp444His). On MANE
+    # Select (NM_001370658.1) the same variant is c.1270G>C, p.Asp424His.
+    - {gene: BTD, hgvs_c: "c.1270G>C", name: "BTD p.Asp444His (p.Asp424His on MANE Select)", clinvar: 1900}
   # A site that gnomAD itself marks as failing its quality filters gives no
   # frequency evidence either way.
   ignore_failed_sites: true

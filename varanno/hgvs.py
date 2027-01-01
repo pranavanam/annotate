@@ -13,7 +13,7 @@ from typing import Optional
 
 AA3 = {"A": "Ala", "R": "Arg", "N": "Asn", "D": "Asp", "C": "Cys", "Q": "Gln", "E": "Glu", "G": "Gly", "H": "His", "I": "Ile",
        "L": "Leu", "K": "Lys", "M": "Met", "F": "Phe", "P": "Pro", "S": "Ser", "T": "Thr", "W": "Trp", "Y": "Tyr", "V": "Val",
-       "*": "Ter", "X": "Xaa"}
+       "*": "Ter", "X": "Xaa", "U": "Sec"}
 _COMP = str.maketrans("ACGTN", "TGCAN")
 
 
