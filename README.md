@@ -163,6 +163,12 @@ positive status or overexpression (a different test, said so), or alterations
 of the gene in general. A record that asks only for a point mutation or an exon
 change of the same gene is not listed as a match for a fusion or amplification.
 
+Tumour-wide biomarkers are searched as well: a high mutation burden found by
+the run, and microsatellite instability when the laboratory states it
+(`varanno evidence sample.parquet --biomarker msi-high`; the pipeline does not
+call MSI itself). A record that asks for the opposite state ("MSS", "pMMR",
+"low TMB") is counted as excluding the biomarker.
+
 ## Measured on 31 December 2026
 
 All numbers are from real data on one 4-core machine. 153 tests pass.

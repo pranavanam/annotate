@@ -205,7 +205,8 @@ def match(t: Target, tumour_type: str | None, fx: Fetcher, country: str | None =
         specific = list(dict.fromkeys([x for x in t.protein[:2]] + ([f"{t.ref}{t.pos}"] if t.ref and t.kind in ("sub", "nonsense") else [])
                                       + ([f"exon {t.exon}"] if t.exon else [])))
         if t.event:
-            specific = {"fusion": ["fusion", "rearrangement", "translocation", "positive"] + list(t.partner[:1]),
+            specific = {"status": ["high", "deficient", "MSI-H", "dMMR", "TMB-H", "stable", "proficient", "MSS", "pMMR"],
+                        "fusion": ["fusion", "rearrangement", "translocation", "positive"] + list(t.partner[:1]),
                         "amplification": ["amplification", "amplified", "copy number", "positive", "overexpression"],
                         "deletion": ["deletion", "loss", "deleted", "alteration"]}[t.event]
         narrowed = specific
@@ -250,7 +251,7 @@ def match(t: Target, tumour_type: str | None, fx: Fetcher, country: str | None =
                      "records_read": len(read), "records_naming_gene_any_tumour_type": total_any,
                      "other_tumour_types_narrowed_to": narrowed, "truncated": truncated, "requests": recs},
         "counts": {"asks_for_alteration": len(fors), "by_tumour_scope": by_scope(fors),
-                   "by_level": {lvl: sum(r["match"]["level"] == lvl for r in fors) for lvl in (("fusion_pair", "gene_fusion", "amplification", "deletion", "positive_status", "gene_alteration") if t.event else
+                   "by_level": {lvl: sum(r["match"]["level"] == lvl for r in fors) for lvl in (("high_status", "fusion_pair", "gene_fusion", "amplification", "deletion", "positive_status", "gene_alteration") if t.event else
                                                                                                      ("variant", "residue", "exon_class", "gene_mutation"))
                                 if not t.event or lvl in {r["match"]["level"] for r in fors}},
                    "conflicting": len(conflicting), "excludes_alteration": len(against), "gene_named_only_or_other_alteration": len(passing)},

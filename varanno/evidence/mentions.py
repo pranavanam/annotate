@@ -34,7 +34,7 @@ _ONE = "ACDEFGHIKLMNPQRSTVWY"
 _THREE = "|".join(v for k, v in AA3.items() if k not in "*X")
 LEVELS = {"variant": 5, "residue": 4, "exon_class": 4, "gene_mutation": 3, "gene_named": 1, "other_alteration": 0,
           # structural findings
-          "fusion_pair": 5, "amplification": 5, "deletion": 5, "gene_fusion": 4, "positive_status": 3, "gene_alteration": 3}
+          "high_status": 5, "fusion_pair": 5, "amplification": 5, "deletion": 5, "gene_fusion": 4, "positive_status": 3, "gene_alteration": 3}
 _COMP = str.maketrans("ACGT", "TGCA")
 
 
@@ -86,6 +86,8 @@ class Target:
     @property
     def event_phrases(self) -> list[str]:
         """How the finding is usually written, gene included ("MET amplification")."""
+        if self.event == "status":
+            return list(STATUS[self.gene]["phrases"])
         genes = list(self.names[:2])
         if self.event == "fusion":
             pairs = [f"{p}-{g}" for p in self.partner[:1] for g in genes[:1]] + [f"{g}-{p}" for p in self.partner[:1] for g in genes[:1]]
@@ -93,6 +95,35 @@ class Target:
         if self.event == "amplification":
             return [x for g in genes for x in (f"{g} amplification", f"{g} amplifications", f"{g}-amplified", f"amplification of {g}")]
         return [x for g in genes for x in (f"{g} deletion", f"{g} deletions", f"{g} loss", f"loss of {g}", f"deletion of {g}", f"{g}-deleted")]
+
+
+# Tumour-wide biomarkers with a high and a low state. "names" are searched and located in text;
+# "high" and "low" say which state a sentence speaks of.
+STATUS = {
+    "TMB": {"label": "Tumour mutational burden: high",
+            "names": ("TMB", "tumor mutational burden", "tumour mutational burden", "tumor mutation burden", "tumour mutation burden"),
+            "phrases": ("TMB-high", "TMB-H", "high TMB", "high tumor mutational burden", "tumor mutational burden-high", "high tumour mutational burden"),
+            "high": r"TMB[- ]?H(?:igh)?\b|high[- ]TMB|hypermutat\w+|"
+                    r"(?:high|elevated)[- ](?:tissue |blood )?tumou?r mutation(?:al)? burden|tumou?r mutation(?:al)? burden(?: \(TMB\))?[- ]high|"
+                    r"(?:TMB|burden)[^.;]{0,40}?(?:\u2265|>=|>|at least|of)\s?\d+\s?(?:mut|muts|mutations?)\s?(?:/|per)\s?(?:Mb|megabase)",
+            "low": r"TMB[- ]?L(?:ow)?\b|low[- ]TMB|low tumou?r mutation(?:al)? burden|(?:TMB|burden)[^.;]{0,30}?<\s?\d+\s?mut"},
+    "MSI": {"label": "Microsatellite instability: high",
+            "names": ("MSI", "microsatellite instability", "dMMR", "mismatch repair", "MSS", "microsatellite stable", "pMMR"),
+            "phrases": ("MSI-H", "MSI-high", "microsatellite instability-high", "high microsatellite instability", "dMMR", "mismatch repair deficient",
+                        "mismatch repair deficiency"),
+            "high": r"MSI[- ]?H(?:igh)?\b|high[- ](?:level )?(?:MSI|microsatellite instability)|microsatellite instability(?: \(MSI\))?[- ]high|\bdMMR\b|"
+                    r"(?:mismatch repair|MMR)(?: \((?:d?MMR)\))?[- ]deficien\w+|deficien\w+ (?:in )?(?:DNA )?mismatch repair|microsatellite[- ]unstable|MSI[- ]positive",
+            "low": r"\bMSS\b|microsatellite[- ]stable|microsatellite stability|\bpMMR\b|(?:mismatch repair|MMR)(?: \(p?MMR\))?[- ]proficien\w+|"
+                   r"proficien\w+ (?:in )?(?:DNA )?mismatch repair|MSI[- ]?L(?:ow)?\b|non[- ]MSI[- ]?H|MSI[- ]negative"},
+}
+
+
+def from_biomarker(name: str) -> Target:
+    """Target for a tumour-wide biomarker: 'tmb-high' or 'msi-high'."""
+    key = name.strip().upper().replace("_", "-").split("-")[0]
+    if key not in STATUS:
+        raise ValueError(f"unknown biomarker {name!r}; expected tmb-high or msi-high")
+    return Target(key, tuple(STATUS[key]["names"][1:]), label=STATUS[key]["label"], event="status")
 
 
 # the gene of a fusion that treatment and trials are named after, whichever side it is on
@@ -224,6 +255,8 @@ def _family_forms(name: str) -> list[str]:
 
 
 def _gene_re(t: Target) -> re.Pattern:
+    if t.event == "status":
+        return re.compile(rf"(?<![A-Za-z0-9]){_names_re(t.names)}(?![a-z])", re.I)
     names = sorted(set(t.names), key=len, reverse=True)
     body = "|".join([f for n in names for f in _family_forms(n)] + [re.escape(n) for n in names])
     # "BRAFV600E" (a superscript flattened) and "BRCAm" still name the gene
@@ -249,6 +282,8 @@ _POSITIVE_MEANS_FUSION = ("ALK", "ROS1", "RET", "NTRK1", "NTRK2", "NTRK3", "NTRK
 
 def exact_re(t: Target) -> re.Pattern | None:
     """Matches any full name of this variant."""
+    if t.event == "status":
+        return re.compile(STATUS[t.gene]["high"], re.I)
     if t.event:
         g, w = _names_re(t.names), _EVENT_WORDS[t.event]
         alts = [rf"(?<![A-Za-z0-9]){g}(?:\sgene)?[\s-]{{0,2}}(?:{w})", rf"(?:{w})\s(?:of|in|involving)\s(?:the\s)?{g}(?![A-Za-z0-9])"]
@@ -451,6 +486,8 @@ _CONDITIONAL = re.compile(r"\bif\b[^,.;]{0,40}$", re.I)
 def read_sentence(sentence: str, t: Target) -> Mention | None:
     """What one sentence says about the target, or None when it names neither
     the gene nor the variant."""
+    if t.event == "status":
+        return _read_status(sentence, t)
     if t.event:
         return _read_event(sentence, t)
     s = clean(sentence)
@@ -518,6 +555,35 @@ def read_sentence(sentence: str, t: Target) -> Mention | None:
         if not negated and level == "variant" and m_exact and _EXCEPT_BEFORE.search(s[max(0, m_exact.start() - 45): m_exact.start() + (len(m_exact[0]) - len(m_exact[0].lstrip("( ")))]):
             negated = True
     return Mention(level, negated, s if len(s) <= 400 else _excerpt(s, genes[0].start()), detail, status_word)
+
+
+def _read_status(sentence: str, t: Target) -> Mention | None:
+    """What one sentence says about a tumour-wide biomarker being high.
+
+    high_status, not negated   the sentence speaks of the high state ("MSI-H or dMMR")
+    high_status, negated       it speaks of the low state ("MSS", "pMMR"), or denies the high one
+    gene_named                 the biomarker is named without a state, or with both ("MSI-H or MSS")
+    """
+    s = clean(sentence)
+    cfg = STATUS[t.gene]
+    high = list(re.finditer(cfg["high"], s, re.I))
+    low = list(re.finditer(cfg["low"], s, re.I))
+    high = [h for h in high if not any(m.start() <= h.start() < m.end() for m in low)]      # "non-MSI-H" is the low state only
+    if not high and not low and not _gene_re(t).search(s):
+        return None
+    text = s if len(s) <= 400 else _excerpt(s, (high or low or [_gene_re(t).search(s)])[0].start())
+    if (high and low) or (not high and not low) or _NEUTRAL.search(s):
+        return Mention("gene_named", False, text, "named without one state")
+    if low:
+        denied = any(_NEGATOR.search(s[max(0, m.start() - 40): m.start()]) for m in low)      # "not MSS" is rare but means high
+        return Mention("high_status", not denied, text, low[0][0], status_word=True)
+    negated = False
+    for m in high:
+        if (re.search(r"\b(?:no|not|non|without|absence of|lack of|excluding|other than)[\s-](?:\w+\s){0,3}$", s[max(0, m.start() - 45): m.start()], re.I)
+                or _list_negated(s, m.start()) or _NEG_TAIL.search(s[m.end():])):
+            negated = True
+            break
+    return Mention("high_status", negated, text, high[0][0])
 
 
 _GENERIC_ALTERATION = re.compile(r"alteration|altered|aberration|abnormalit|genomic (?:event|change)|molecular (?:alteration|driver)|driver", re.I)

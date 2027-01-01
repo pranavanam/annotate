@@ -25,7 +25,7 @@ ATTRIBUTION = {
 }
 LEVEL_WORDS = {"variant": "names this variant", "residue": "names this residue, any change", "exon_class": "names this exon and kind of change",
                "gene_mutation": "names mutations of the gene in general",
-               "fusion_pair": "names this fusion", "gene_fusion": "names a fusion or rearrangement of the gene, partner not named",
+               "high_status": "names this status", "fusion_pair": "names this fusion", "gene_fusion": "names a fusion or rearrangement of the gene, partner not named",
                "amplification": "names amplification of the gene", "deletion": "names deletion or loss of the gene",
                "positive_status": "names positive status or overexpression, which is a different test",
                "gene_alteration": "names alterations of the gene in general"}
@@ -96,6 +96,26 @@ def attach(rep: dict, result_parquet, papers: int = 6, trials: int = 8, labels: 
                     ap["indications_not_shown"] = max(0, len(ap["indications"]) - labels)
                     ap["indications"] = ap["indications"][:labels]
             v["published_evidence"] = pub
+    marks = []
+    for name in ev.get("biomarkers") or []:
+        e = ev["variants"][name]
+        pub = {"finding": "status", "names_searched": e.get("names_searched")}
+        for k in ("literature", "trials", "approvals", "approvals_eu"):
+            if k in e:
+                pub[k] = _strip(e[k])
+        if "papers" in (pub.get("literature") or {}):
+            pub["literature"]["papers"] = pub["literature"]["papers"][:papers]
+            pub["literature"]["found_by_index_only"] = []
+        if "trials" in (pub.get("trials") or {}):
+            tr = pub["trials"]
+            tr["trials_not_shown"] = tr.get("trials_not_shown", 0) + max(0, len(tr["trials"]) - trials)
+            tr["trials"], tr["conflicting"], tr["excluding"] = tr["trials"][:trials], tr.get("conflicting", [])[:3], tr.get("excluding", [])[:3]
+        for k in ("approvals", "approvals_eu"):
+            if "indications" in (pub.get(k) or {}):
+                pub[k]["indications_not_shown"] = max(0, len(pub[k]["indications"]) - labels)
+                pub[k]["indications"] = pub[k]["indications"][:labels]
+        marks.append({"name": name, "basis": e.get("basis"), "published_evidence": pub})
+    rep["biomarkers"] = marks
     rep["evidence"] = {
         "searched_at": ev.get("generated_at"), "oldest_answer_used": ev.get("oldest_answer_used"), "age_days": age,
         "stale": age is not None and age > STALE_DAYS, "tumour_type": ev.get("tumour_type"), "tumour_names_searched": ev.get("tumour_names_searched"),
@@ -283,7 +303,13 @@ def footer_html(rep: dict) -> str:
     ev = rep.get("evidence")
     if not ev:
         return ""
-    out = ["<h2>Literature, trial and drug label searches</h2>",
+    out = []
+    if rep.get("biomarkers"):
+        out.append('<h2>Tumour-wide biomarkers</h2><div class="note">Trials, labels and papers that name the biomarker in its high state. '
+                   "Records that ask for the opposite state (stable, proficient, low) are counted as excluding it.</div>")
+        for b in rep["biomarkers"]:
+            out.append(f'<div class="v"><h3>{_e(b["name"])}</h3><div class="sub">{_e(b.get("basis"))}</div>{variant_html(b)}</div>')
+    out += ["<h2>Literature, trial and drug label searches</h2>",
            f'<div class="note">Searched {_e(ev.get("searched_at"))}' + (f'; the oldest answer used is from {_e(ev.get("oldest_answer_used"))}' if ev.get("oldest_answer_used") else "")
            + f'. Sent to the services: {_e(ev.get("sent_to_services"))}.</div>']
     if ev.get("stale"):

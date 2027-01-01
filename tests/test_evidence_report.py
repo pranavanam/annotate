@@ -175,3 +175,35 @@ def test_copy_number_changes_and_fusions_get_the_same_sections(tmp_path):
     rep = build(out)
     named = {v["name"]: v for sec in rep["sections"] for v in sec["variants"] if v.get("event")}
     assert set(named) == {"EML4::ALK fusion", "CDKN2A deep deletion"} and all("published_evidence" in v for v in named.values())
+
+
+def test_high_mutation_burden_and_stated_msi_are_searched_as_biomarkers(tmp_path):
+    out = _table(tmp_path)
+    meta = json.loads((tmp_path / "r.parquet.run.json").read_text())
+    meta["run"]["tmb"] = {"per_megabase": 14.2, "high": True, "high_at": 10, "mutations": 475, "coding_megabases": 33.4, "notes": []}
+    (tmp_path / "r.parquet.run.json").write_text(json.dumps(meta))
+    pem = ("KEYTRUDA is indicated for unresectable or metastatic microsatellite instability-high (MSI-H) or mismatch repair deficient (dMMR) solid tumors. ( 1.1 ) "
+           "KEYTRUDA is indicated for tumor mutational burden-high (TMB-H) [≥10 mutations/megabase] solid tumors. ( 1.2 )")
+    rules = [("clinicaltrials.gov", 200, lambda u: {"totalCount": 2, "studies": [] if "pageSize=1&" in u else [
+                 study("NCT00000011", "Immunotherapy in MSI-H tumours", "Inclusion Criteria:\n* MSI-H or dMMR solid tumour.\n* TMB-H (at least 10 mut/Mb) is allowed."),
+                 study("NCT00000012", "Chemotherapy in MSS tumours", "Inclusion Criteria:\n* Microsatellite stable (MSS) tumour.")]}),
+             ("label.json", 200, {"results": [label("s1", "PEMBROLIZUMAB", "Keytruda", "BLA125514", pem)]}), ("drugsfda.json", 200, {"results": []}),
+             ("ema.europa.eu", 200, {"data": [medicine("EMEA/H/C/9", "dostarlimab", "Jemperli", "Jemperli is indicated for dMMR/MSI-H endometrial cancer.")]}),
+             ("europepmc", 200, {"hitCount": 0, "resultList": {"result": []}})]
+    fx, web = fetcher(rules, tmp_path / "cache")
+    C.collect(out, fetcher=fx, biomarkers=["msi-high"])
+    ev = json.loads((tmp_path / "r.parquet.evidence.json").read_text())
+    assert ev["biomarkers"] == ["Microsatellite instability: high", "Tumour mutational burden: high"]       # MSI as stated, TMB from the run itself
+    msi, tmb = (ev["variants"][k] for k in ev["biomarkers"])
+    assert msi["basis"].startswith("stated by the laboratory") and tmb["basis"].startswith("14.2 mutations per megabase")
+    assert [t["nct"] for t in msi["trials"]["trials"]] == ["NCT00000011"] and [t["nct"] for t in msi["trials"]["excluding"]] == ["NCT00000012"]
+    assert [t["nct"] for t in tmb["trials"]["trials"]] == ["NCT00000011"]
+    assert [i["drug"] for i in msi["approvals"]["indications"]] == ["PEMBROLIZUMAB"] and "TMB-H" in tmb["approvals"]["indications"][0]["match"]["sentence"]
+    assert [i["drug"] for i in msi["approvals_eu"]["indications"]] == ["dostarlimab"] and tmb["approvals_eu"]["indications"] == []
+    page = to_html(build(out))
+    assert "Tumour-wide biomarkers" in page and "Microsatellite instability: high" in page and "14.2 mutations per megabase" in page
+    # without a high burden and without a stated biomarker nothing is searched
+    meta["run"]["tmb"]["high"] = False
+    (tmp_path / "r.parquet.run.json").write_text(json.dumps(meta))
+    C.collect(out, fetcher=fx)
+    assert json.loads((tmp_path / "r.parquet.evidence.json").read_text())["biomarkers"] == [] and "Tumour-wide biomarkers" not in to_html(build(out))
