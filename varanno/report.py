@@ -20,6 +20,12 @@ DISCLAIMER = ("Draft for research use. The classification rules are not clinical
               "Every finding must be reviewed by a qualified clinical scientist before any clinical use.")
 P_LP = ("pathogenic", "likely_pathogenic")
 ONC = ("oncogenic", "likely_oncogenic")
+# The reported class follows an existing expert classification where there is
+# one. When the evidence computed here points to disease and that record does
+# not, the variant would otherwise vanish from the report.
+CLASH_TITLE = "Computed class is more severe than the existing classification"
+CLASH_NOTE = ("The reported class follows ClinVar or CIViC, which does not call these variants pathogenic or oncogenic, while the evidence "
+              "computed here does. Shown so the disagreement is reviewed, not as findings.")
 _ZYG = {"het": "heterozygous", "hom": "homozygous", "hemi": "hemizygous"}
 
 
@@ -43,7 +49,8 @@ def _name(r: dict) -> str:
     gene = r.get("csq_gene") or "no gene"
     c, p = r.get("csq_hgvs_c"), r.get("csq_hgvs_p")
     if c:
-        return f"{gene} {c} ({p})" if p else f"{gene} {c}"
+        gene = f"{r['csq_refseq']}({gene}):" if r.get("csq_refseq") else f"{gene} "
+        return f"{gene}{c} ({p})" if p else f"{gene}{c}"
     aa = r.get("csq_aa_change")
     csq = (r.get("csq_consequence") or "").replace("_", " ")
     what = aa if aa else csq
@@ -61,7 +68,7 @@ def _variant(r: dict, mode: str) -> dict:
         "name": _name(r),
         "gene": r.get("csq_gene"),
         "genomic": f"chr{r['chrom']}:{r['pos']} {r['ref']}>{r['alt']} (GRCh38)",
-        "transcript": r.get("csq_transcript"), "exon": r.get("csq_exon"),
+        "transcript": " / ".join(x for x in (r.get("csq_refseq"), r.get("csq_transcript")) if x) or None, "exon": r.get("csq_exon"),
         "consequence": (r.get("csq_consequence") or "").replace("_", " "), "note": r.get("csq_note"),
         "class": r.get("reported_class"), "class_basis": r.get("reported_basis"),
         "computed_class": r.get("oncogenicity_class") if somatic else r.get("germline_class"),
@@ -87,8 +94,41 @@ def _variant(r: dict, mode: str) -> dict:
     }
 
 
-def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str | None = None, patient_id: str | None = None) -> dict:
+def _event(e: dict) -> dict:
+    """A copy number change or fusion, shaped like a variant for the page."""
+    if e["type"] == "fusion":
+        name = f"{e['gene5']}::{e['gene3']} fusion"
+        facts = f"breakpoints {e.get('breakpoint5')} and {e.get('breakpoint3')} · {e['reads']} supporting reads"
+        csq = "in frame" if e.get("in_frame") else "out of frame" if e.get("in_frame") is False else "reading frame not given by the caller"
+    else:
+        name = f"{e['gene']} {'amplification' if e['type'] == 'amplification' else 'deep deletion'}"
+        facts = f"{e['where']} (GRCh38) · log2 ratio {e['log2']}" + (f" · {e['copies']} copies" if e.get("copies") is not None else "")
+        csq = f"{int(e['gene_fraction'] * 100)}% of the gene" + (f" · {e['role_note']}" if e.get("role_note") else "")
+    recs = e.get("records") or []
+    return {"event": True, "name": name, "gene": e.get("gene") or e.get("gene3"), "genomic": facts, "consequence": csq, "class": None,
+            "tier": e.get("tier"), "tier_basis": e.get("tier_basis"),
+            "therapy_evidence": [{k: x.get(k) for k in ("record", "tier", "type", "significance", "disease", "therapies", "same_tumour", "link", "match", "profile")}
+                                 for x in recs[:6]],
+            "therapy_evidence_more": max(0, len(recs) - 6)}
+
+
+def _read_as(placed) -> str | None:
+    if isinstance(placed, dict):
+        return f"{placed['name']} ({placed['doid']})"
+    return placed
+
+
+def _tmb_line(t: dict | None) -> str | None:
+    if not t or t.get("per_megabase") is None:
+        return None
+    return (f"{t['per_megabase']} per megabase ({t['mutations']} mutations over {t['coding_megabases']} megabases of coding sequence), "
+            + (f"at or above the setting of {t['high_at']}" if t.get("high") else f"below the setting of {t['high_at']}, or not judged"))
+
+
+def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str | None = None, patient_id: str | None = None,
+          secondary_findings: bool = False) -> dict:
     rows = pq.read_table(result_parquet).to_pylist()
+    all_rows = rows
     meta_path = Path(str(result_parquet) + ".run.json")
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     run = meta.get("run") or {}
@@ -117,6 +157,15 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             "Pathogenic or likely pathogenic variants carried by the normal sample. These are inherited findings: confirm in an "
             "accredited germline test and offer genetic counselling before reporting.",
             [_variant(r, mode) for r in sorted((r for r in germ if r.get("reported_class") in P_LP), key=by)])
+        clash = [r for r in som if r.get("oncogenicity_class") in ONC and r.get("reported_class") not in ONC] + \
+                [r for r in germ if r.get("germline_class") in P_LP and r.get("reported_class") not in P_LP]
+        if clash:
+            add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode) for r in sorted(clash, key=by)])
+        st = run.get("structural") or {}
+        if st:
+            ev = [e for e in st.get("events", []) if panel_genes is None or {e.get("gene"), e.get("gene5"), e.get("gene3")} & set(panel_genes)]
+            files = "; ".join(f"{k.replace('_', ' ')} from {v['caller']} ({v['file']})" for k, v in st.items() if isinstance(v, dict) and "caller" in v)
+            add("Copy number changes and gene fusions", f"Read from the callers' files: {files}. " + " ".join(st.get("notes", [])), [_event(e) for e in ev])
         counts = {"somatic_or_undetermined": len(som), "germline": len(germ), "origin_undetermined_among_reported": len(und),
                   "somatic_uncertain_or_benign_not_listed": len(som) - len(t12) - len(onc3)}
     else:
@@ -128,14 +177,39 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         add("Variants of uncertain significance closest to likely pathogenic",
             "Uncertain variants with three or more points of pathogenic evidence (likely pathogenic starts at six). Listed for review, not as findings.",
             [_variant(r, mode) for r in vus])
+        clash = sorted((r for r in rows if r.get("germline_class") in P_LP and r.get("reported_class") not in P_LP), key=by)
+        if clash:
+            add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode) for r in clash])
         benign = sum(r.get("reported_class") in ("benign", "likely_benign") for r in rows)
         counts = {"pathogenic_or_likely": len(plp), "uncertain_listed": len(vus),
                   "uncertain_not_listed": sum(r.get("reported_class") == "uncertain" for r in rows) - len(vus), "benign_or_likely_not_listed": benign}
+    sf_summary = None
+    if secondary_findings:
+        # Secondary findings are looked for in the whole exome or genome, not
+        # only in the panel, and in the inherited variants only.
+        from .germline.secondary import findings
+        role = "normal" if mode == "tumour" else "sample"
+        pool = [r for r in all_rows if mode != "tumour" or r.get("report_as") == "germline"]
+        sf = findings(pool, role)
+        items = []
+        for f in sf["findings"]:
+            for r in sorted(f["variants"], key=by):
+                v = _variant(r, "germline")
+                v["tier_caution"] = f"{f['disease']}. Reportable because: {f['why']}." + (f" {f['reviewer_note']}" if f["reviewer_note"] else "")
+                items.append(v)
+        add(f"Secondary findings (ACMG SF v{sf['list_version']})",
+            f"Pathogenic and likely pathogenic variants in the {sf['genes_on_list']} genes of the ACMG secondary findings list that meet its "
+            "reporting rules. Return them only if the patient agreed to receive secondary findings, and confirm before reporting. "
+            + sf["citation"], items)
+        sf_summary = {"list_version": sf["list_version"], "reportable_genes": [f["gene"] for f in sf["findings"]],
+                      "not_reportable": sf["not_reportable"]}
+        counts["secondary_findings_genes"] = len(sf["findings"])
     rep = {
+        "secondary_findings": sf_summary,
         "title": "Tumour variant report" if mode == "tumour" else "Germline variant report",
         "status": DISCLAIMER,
         "patient_id": patient_id, "mode": mode, "samples": run.get("samples"),
-        "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"),
+        "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"), "tumour_type_read_as": _read_as(run.get("tumour_type_read_as")), "tmb": run.get("tmb"),
         "panel": {"name": panel_name, "genes": len(panel_genes), "variants_outside_panel": total - len(rows)} if panel_genes is not None else None,
         "variants_analysed": len(rows), "counts": counts, "sections": sections,
         "methods": {
@@ -146,8 +220,10 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         },
         "limits": [
             "Small variants only: no copy number changes, fusions or other structural variants, and no tumour mutational burden or microsatellite status.",
-            "Variant names follow HGVS on the MANE Select transcript (Ensembl identifier). An insertion or deletion more than 60 bases into an intron is named where it was called, without moving it to the 3' end of a repeat.",
+            "Variant names follow HGVS on the MANE Select transcript, given by its RefSeq number where the pairing is loaded. An insertion or deletion more than 60 bases into an intron is named where it was called, without moving it to the 3' end of a repeat.",
             "Regions the sequencing did not cover are not known to this report: absence of a finding is not a negative result for those regions.",
+            "Mitochondrial variants are not interpreted (the gene models hold no mitochondrial genes), nor are symbolic records such as <DEL>. "
+            "Each gene is read on its MANE Select transcript only: a change that is silent or intronic there can alter the protein of another transcript.",
             "Evidence from the patient and family (phenotype, segregation, de novo status) is not used and can change a classification.",
         ],
     }
@@ -175,6 +251,22 @@ def _e(x) -> str:
     return html.escape("" if x is None else str(x))
 
 
+def _evidence_table(v: dict) -> str:
+    out: list[str] = []
+    if v.get("therapy_evidence"):
+        out.append('<table class="ev"><tr><th>Tier</th><th>Evidence</th><th>Therapy</th><th>Tumour type</th><th>Record</th></tr>')
+        for x in v["therapy_evidence"]:
+            sig = {"SENSITIVITYRESPONSE": "sensitivity or response"}.get(x.get("significance"), (x.get("significance") or "").replace("_", " ").lower())
+            what = f'{(x.get("type") or "").capitalize()}: {sig}' + ("" if x.get("match") == "exact" else f' (evidence for "{x.get("profile")}")')
+            rec = f'<a href="{_e(x.get("link"))}">{_e(x.get("record"))}</a>' if (x.get("link") or "").startswith("https://") else _e(x.get("record"))
+            out.append(f'<tr><td>{_e(x.get("tier"))}</td><td>{_e(what)}</td><td>{_e((x.get("therapies") or "").replace("|", " + "))}</td>'
+                       f'<td>{_e(x.get("disease"))}{"" if x.get("same_tumour") else " (other tumour type)"}</td><td>{rec}</td></tr>')
+        out.append("</table>")
+        if v.get("therapy_evidence_more"):
+            out.append(f'<div class="sub">and {v["therapy_evidence_more"]} more records in the data file</div>')
+    return "".join(out)
+
+
 def _variant_html(v: dict) -> str:
     kind = "bad" if v["class"] in P_LP + ONC else ""
     tags = f'<span class="tag {kind}">{_e((v["class"] or "").replace("_", " "))}</span>'
@@ -200,6 +292,10 @@ def _variant_html(v: dict) -> str:
     if v.get("frequency_highest") is not None:
         freq.append(f'highest {v["frequency_highest"]}' + (f' ({v["frequency_highest_population"]})' if v.get("frequency_highest_population") else ""))
     out = [f'<div class="v"><h3>{_e(v["name"])}{tags}</h3>', f'<div class="sub">{_e(" · ".join(x for x in facts if x))}</div>']
+    if v.get("event"):
+        out[0] = out[0].replace('<span class="tag "></span>', "")
+        out.append(f'<div class="sub">Tier from: {_e(v.get("tier_basis") or "")}</div>')
+        return "".join(out) + _evidence_table(v) + "</div>"
     if reads:
         out.append(f'<div class="sub">{_e(" · ".join(reads))}</div>')
     out.append(f'<div class="sub">Population frequency: {_e(", ".join(freq) if freq else "not found in gnomAD")}</div>')
@@ -214,17 +310,7 @@ def _variant_html(v: dict) -> str:
         out.append("<ul>" + "".join(f"<li>{_e(x)}</li>" for x in v["evidence"]) + "</ul>")
     if v.get("tier_caution"):
         out.append(f'<div class="status">{_e(v["tier_caution"])}</div>')
-    if v.get("therapy_evidence"):
-        out.append('<table class="ev"><tr><th>Tier</th><th>Evidence</th><th>Therapy</th><th>Tumour type</th><th>Record</th></tr>')
-        for x in v["therapy_evidence"]:
-            sig = {"SENSITIVITYRESPONSE": "sensitivity or response"}.get(x.get("significance"), (x.get("significance") or "").replace("_", " ").lower())
-            what = f'{(x.get("type") or "").capitalize()}: {sig}' + ("" if x.get("match") == "exact" else f' (evidence for "{x.get("profile")}")')
-            rec = f'<a href="{_e(x.get("link"))}">{_e(x.get("record"))}</a>' if (x.get("link") or "").startswith("https://") else _e(x.get("record"))
-            out.append(f'<tr><td>{_e(x.get("tier"))}</td><td>{_e(what)}</td><td>{_e((x.get("therapies") or "").replace("|", " + "))}</td>'
-                       f'<td>{_e(x.get("disease"))}{"" if x.get("same_tumour") else " (other tumour type)"}</td><td>{rec}</td></tr>')
-        out.append("</table>")
-        if v.get("therapy_evidence_more"):
-            out.append(f'<div class="sub">and {v["therapy_evidence_more"]} more records in the data file</div>')
+    out.append(_evidence_table(v))
     out.append(_evidence.variant_html(v))
     out.append("</div>")
     return "".join(out)
@@ -232,7 +318,8 @@ def _variant_html(v: dict) -> str:
 
 def to_html(rep: dict) -> str:
     rows = [("Patient", rep.get("patient_id")), ("Samples", ", ".join(f"{k}: {v}" for k, v in (rep.get("samples") or {}).items()) or None),
-            ("Ancestry given", rep.get("ancestry")), ("Tumour type", rep.get("tumour_type")),
+            ("Ancestry given", rep.get("ancestry")), ("Tumour type", rep.get("tumour_type")), ("Tumour type read as", rep.get("tumour_type_read_as")),
+            ("Tumour mutation burden (draft)", _tmb_line(rep.get("tmb"))),
             ("Panel", f'{rep["panel"]["name"] or "gene list"} ({rep["panel"]["genes"]} genes; {rep["panel"]["variants_outside_panel"]} variants outside it not analysed)'
              if rep.get("panel") else None),
             ("Variants analysed", rep.get("variants_analysed")),
@@ -245,7 +332,7 @@ def to_html(rep: dict) -> str:
         out.append(f"<h2>{_e(s['title'])} ({len(s['variants'])})</h2><div class=\"note\">{_e(s['note'])}</div>")
         out += [_variant_html(v) for v in s["variants"]] or ['<div class="none">None found.</div>']
     m = rep["methods"]
-    out.append("<h2>Limits of this analysis</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in rep["limits"]) + "</ul>")
+    out.append("<h2>Limits of this analysis</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in rep["limits"] + [f"Mutation burden: {n}" for n in (rep.get("tmb") or {}).get("notes", [])]) + "</ul>")
     out.append(_evidence.footer_html(rep))
     out.append("<h2>Methods and data versions</h2>")
     out.append(f'<div class="note">varanno {_e(m.get("varanno_version"))}, {_e(m.get("profile"))} licence profile, run {_e(m.get("run_at"))}. '
@@ -259,9 +346,10 @@ def to_html(rep: dict) -> str:
     return "\n".join(out)
 
 
-def write(result_parquet, out_html, panel: str | None = None, panel_name: str | None = None, patient_id: str | None = None) -> dict:
+def write(result_parquet, out_html, panel: str | None = None, panel_name: str | None = None, patient_id: str | None = None,
+          secondary_findings: bool = False) -> dict:
     genes = read_panel(panel) if panel else None
-    rep = build(result_parquet, genes, panel_name or (Path(panel).stem if panel else None), patient_id)
+    rep = build(result_parquet, genes, panel_name or (Path(panel).stem if panel else None), patient_id, secondary_findings)
     out_html = Path(out_html)
     out_html.write_text(to_html(rep), encoding="utf-8")
     out_html.with_suffix(".json").write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")

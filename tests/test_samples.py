@@ -120,7 +120,15 @@ def test_reported_class_prefers_expert_curation_and_keeps_the_computed_one(tmp_p
                         {"gene": "BRAF", "aa_change": "G469A", "source": "civic", "record": "EID9", "strength": "likely_oncogenic"}])
     assert known_somatic({"csq_gene": "BRAF", "csq_aa_change": "V600E"}, kb) == ("oncogenic", "CIViC assertion AID270")
     assert known_somatic({"csq_gene": "BRAF", "csq_aa_change": "G469A"}, kb) == (None, None)           # a single evidence item is not a classification
-    assert known_somatic({"csq_gene": "X", "csq_aa_change": "A1T", "clinvar_oncogenicity": "Likely_oncogenic", "clinvar_variation_id": "5"}, kb)[0] == "likely_oncogenic"
+    onc = {"csq_gene": "X", "csq_aa_change": "A1T", "clinvar_oncogenicity": "Likely_oncogenic", "clinvar_variation_id": "5"}
+    assert known_somatic(onc | {"clinvar_onc_review_status": "criteria_provided,_single_submitter"}, kb)[0] == "likely_oncogenic"
+    # a ClinVar somatic record with no stated criteria is not an expert classification
+    assert known_somatic(onc | {"clinvar_onc_review_status": "no_assertion_criteria_provided"}, kb) == (None, None)
+    assert known_somatic(onc, kb) == (None, None)
+    # the whole ClinVar term reaches the reviewer when it says more than the class
+    assert known_germline({"clinvar_clnsig": "Pathogenic,_low_penetrance", "clinvar_stars": 2, "clinvar_variation_id": "8"}) == \
+        ("pathogenic", "ClinVar VCV8 (2 stars): Pathogenic, low penetrance")
+    assert known_germline({"clinvar_clnsig": "Benign|other", "clinvar_stars": 2, "clinvar_variation_id": "9"})[1].endswith(": Benign; other")
     clinvar.ingest(DATA / "clinvar_mini.vcf", tmp_path / "bundles")
     f = _vcf(tmp_path, ["P1"], [("chr1", "1000", ".", "G", "A", ".", ".", ".", "GT:AD:DP", "0/1:15,16:31"),
                                 ("chr2", "42", ".", "C", "G", ".", ".", ".", "GT:AD:DP", "0/1:15,16:31")])

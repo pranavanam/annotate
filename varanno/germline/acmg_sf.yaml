@@ -1,0 +1,59 @@
+# ACMG SF v3.3: genes and diseases recommended for return as secondary
+# findings from clinical exome and genome sequencing.
+# Source: Lee K, et al. Genet Med 2025;27(8):101454, Table 1.
+# https://doi.org/10.1016/j.gim.2025.101454
+# rule: any = every pathogenic or likely pathogenic variant is reportable
+#       two = autosomal recessive: two such variants (or one homozygous)
+#       x_any = X-linked, reportable hemizygous, heterozygous or homozygous
+#       x_two = X-linked, hemizygous, homozygous or two variants; one heterozygous variant is not reported
+#       hfe = only p.Cys282Tyr homozygotes (NM_000410.3)
+#       truncating = only truncating variants
+version: "3.3"
+citation: "Lee K, et al. ACMG SF v3.3 list for reporting of secondary findings in clinical exome and genome sequencing. Genet Med 2025;27(8):101454. doi:10.1016/j.gim.2025.101454"
+groups:
+  - {category: cancer, disease: Familial adenomatous polyposis, rule: any, genes: [APC]}
+  - {category: cancer, disease: Familial medullary thyroid cancer / multiple endocrine neoplasia 2, rule: any, genes: [RET]}
+  - {category: cancer, disease: Hereditary breast and/or ovarian cancer, rule: any, genes: [BRCA1, BRCA2, PALB2]}
+  - {category: cancer, disease: Hereditary paraganglioma-pheochromocytoma syndrome, rule: any, genes: [SDHD, SDHAF2, SDHC, SDHB, MAX, TMEM127]}
+  - {category: cancer, disease: Juvenile polyposis syndrome, rule: any, genes: [BMPR1A]}
+  - {category: cancer, disease: Juvenile polyposis syndrome / hereditary hemorrhagic telangiectasia syndrome, rule: any, genes: [SMAD4]}
+  - {category: cancer, disease: Li-Fraumeni syndrome, rule: any, genes: [TP53]}
+  - {category: cancer, disease: Lynch syndrome, rule: any, genes: [MLH1, MSH2, MSH6, PMS2]}
+  - {category: cancer, disease: Multiple endocrine neoplasia type 1, rule: any, genes: [MEN1]}
+  - {category: cancer, disease: MUTYH-associated polyposis, rule: two, genes: [MUTYH]}
+  - {category: cancer, disease: NF2-related schwannomatosis, rule: any, genes: [NF2]}
+  - {category: cancer, disease: Peutz-Jeghers syndrome, rule: any, genes: [STK11]}
+  - {category: cancer, disease: PTEN hamartoma tumor syndrome, rule: any, genes: [PTEN]}
+  - {category: cancer, disease: Retinoblastoma, rule: any, genes: [RB1]}
+  - {category: cancer, disease: Tuberous sclerosis complex, rule: any, genes: [TSC1, TSC2]}
+  - {category: cancer, disease: von Hippel-Lindau syndrome, rule: any, genes: [VHL]}
+  - {category: cancer, disease: WT1-related Wilms tumor, rule: any, genes: [WT1]}
+  - {category: cardiovascular, disease: Aortopathies, rule: any, genes: [FBN1, TGFBR1, TGFBR2, SMAD3, ACTA2, MYH11]}
+  - {category: cardiovascular, disease: Arrhythmogenic right ventricular cardiomyopathy, rule: any, genes: [PKP2, DSP, DSC2, TMEM43, DSG2]}
+  - {category: cardiovascular, disease: Catecholaminergic polymorphic ventricular tachycardia, rule: any, genes: [RYR2]}
+  - {category: cardiovascular, disease: Catecholaminergic polymorphic ventricular tachycardia, rule: two, genes: [CASQ2, TRDN]}
+  - {category: cardiovascular, disease: Dilated cardiomyopathy, rule: any, genes: [TNNT2, FLNC, BAG3, DES, RBM20, TNNC1, PLN]}
+  - {category: cardiovascular, disease: Dilated cardiomyopathy, rule: any, genes: [LMNA],
+     reviewer_note: "Report only when the variant has case evidence of cardiac disease, or is a new loss-of-function variant; a missense variant never associated with cardiac disease is not reported."}
+  - {category: cardiovascular, disease: Dilated cardiomyopathy, rule: truncating, genes: [TTN]}
+  - {category: cardiovascular, disease: "Ehlers-Danlos syndrome, vascular type", rule: any, genes: [COL3A1]}
+  - {category: cardiovascular, disease: Familial hypercholesterolemia, rule: any, genes: [LDLR, APOB, PCSK9]}
+  - {category: cardiovascular, disease: Hypertrophic cardiomyopathy, rule: any, genes: [MYH7, MYBPC3, TNNI3, TPM1, MYL3, ACTC1, PRKAG2, MYL2]}
+  - {category: cardiovascular, disease: Long QT syndrome types 1 and 2, rule: any, genes: [KCNQ1, KCNH2]}
+  - {category: cardiovascular, disease: Long QT syndrome 3; Brugada syndrome, rule: any, genes: [SCN5A]}
+  - {category: cardiovascular, disease: Long QT syndrome types 14 to 16, rule: any, genes: [CALM1, CALM2, CALM3]}
+  - {category: metabolism, disease: Biotinidase deficiency, rule: two, genes: [BTD]}
+  - {category: metabolism, disease: Cerebrotendinous xanthomatosis, rule: two, genes: [CYP27A1]}
+  - {category: metabolism, disease: Fabry disease, rule: x_any, genes: [GLA]}
+  - {category: metabolism, disease: Hereditary hemochromatosis, rule: hfe, genes: [HFE]}
+  - {category: metabolism, disease: Ornithine transcarbamylase deficiency, rule: x_any, genes: [OTC]}
+  - {category: metabolism, disease: Pompe disease, rule: two, genes: [GAA]}
+  - {category: metabolism, disease: X-linked adrenoleukodystrophy, rule: x_two, genes: [ABCD1]}
+  - {category: other, disease: Hereditary hemorrhagic telangiectasia, rule: any, genes: [ACVRL1, ENG]}
+  - {category: other, disease: Hereditary TTR (transthyretin) amyloidosis, rule: any, genes: [TTR]}
+  - {category: other, disease: Malignant hyperthermia, rule: any, genes: [CACNA1S]}
+  - {category: other, disease: Malignant hyperthermia, rule: any, genes: [RYR1],
+     reviewer_note: "Reportable for malignant hyperthermia, not for congenital myopathy: check which disease the variant's classification is for."}
+  - {category: other, disease: Maturity-onset diabetes of the young, rule: any, genes: [HNF1A]}
+  - {category: other, disease: RPE65-related retinopathy, rule: two, genes: [RPE65]}
+  - {category: other, disease: Wilson disease, rule: two, genes: [ATP7B]}

@@ -184,3 +184,43 @@ def ingest(gff3_path, bundle_root, cds_fasta, version: str | None = None, plus_c
                            "cds_fasta": Path(cds_fasta).name,
                            "genome_fasta": Path(genome_fasta).name if genome_fasta else None, "flank": FLANK,
                            "other_coding_regions": len(regions), "transcript_set": "MANE Select" + (" + Plus Clinical" if plus_clinical else "")})
+
+
+REFSEQ_FILE = "refseq.parquet"
+
+
+def add_refseq(bundle_root, mane_json, version: str, gff3_path=None) -> dict:
+    """Pair each loaded transcript with its MANE RefSeq transcript (NM number).
+
+    mane_json is the MANE list from Ensembl Tark (tark.ensembl.org/api/transcript/manelist/).
+    MANE pairs are identical in sequence only for one version of each transcript,
+    so with the GFF3 given a pair is kept only when the Ensembl version is the one loaded.
+    """
+    import json
+    folder = Path(bundle_root) / "genemodels" / version
+    loaded = set(pq.read_table(folder / "data.parquet", columns=["transcript"]).column("transcript").to_pylist())
+    versions: dict[str, str] = {}
+    if gff3_path:
+        with _open(gff3_path) as fh:
+            for line in fh:
+                if "\ttranscript_id=" in line or ";transcript_id=" in line:
+                    a = dict(kv.split("=", 1) for kv in line.rstrip("\n").split("\t")[8].split(";") if "=" in kv)
+                    if a.get("transcript_id") in loaded and "version" in a:
+                        versions[a["transcript_id"]] = a["version"]
+    rows, other_version = [], 0
+    for r in json.load(open(mane_json)):
+        t = r["ens_stable_id"]
+        if t not in loaded or r.get("mane_type") != "MANE SELECT":
+            continue
+        if versions and versions.get(t) != str(r["ens_stable_id_version"]):
+            other_version += 1
+            continue
+        rows.append({"transcript": t, "transcript_version": str(r["ens_stable_id_version"]),
+                     "refseq": f'{r["refseq_stable_id"]}.{r["refseq_stable_id_version"]}'})
+    pq.write_table(pa.Table.from_pylist(rows, schema=pa.schema([("transcript", pa.string()), ("transcript_version", pa.string()), ("refseq", pa.string())])),
+                   folder / REFSEQ_FILE, compression="zstd")
+    m = json.loads((folder / "manifest.json").read_text())
+    m.update({"refseq_pairs": len(rows), "refseq_pairs_left_out_other_version": other_version, "refseq_source": Path(mane_json).name,
+              "refseq_versions_checked": bool(versions)})
+    (folder / "manifest.json").write_text(json.dumps(m, indent=2) + "\n")
+    return m

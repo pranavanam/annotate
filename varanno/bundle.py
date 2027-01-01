@@ -57,3 +57,21 @@ def find_bundles(root: str | Path) -> list[dict]:
         m["path"] = str(latest / m.get("data_glob", "data.parquet"))
         out.append(m)
     return out
+
+
+def frequency_chromosomes(root: str | Path | None) -> set[str] | None:
+    """Chromosomes the loaded population-frequency bundle actually holds, or
+    None when there is no such bundle to ask.
+
+    gnomAD is ingested one chromosome at a time, and has no mitochondrial
+    calls in its exome files. A variant on a chromosome that was never
+    loaded is not "absent from population data"; nothing is known about it.
+    """
+    if root is None:
+        return None
+    b = next((b for b in find_bundles(root) if b.get("source") == "gnomad"), None)
+    if b is None:
+        return None
+    import duckdb
+    path = b["path"].replace("'", "''")
+    return {r[0] for r in duckdb.sql(f"SELECT DISTINCT chrom FROM read_parquet('{path}')").fetchall()}

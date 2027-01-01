@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 
 from .annotate import annotate
 from .germline.run import classify_file
+from .ingest.clinvar import stars_for
 from .somatic.run import classify_file as somatic_file
 from .somatic.run import load_knowledge
 from .vcf import sample_names
@@ -33,10 +34,19 @@ _SOMATIC = {"Oncogenic": "oncogenic", "Likely_oncogenic": "likely_oncogenic", "O
 
 def known_germline(row: dict) -> tuple[str | None, str | None]:
     sig, stars = row.get("clinvar_clnsig"), row.get("clinvar_stars")
-    cls = _GERMLINE.get((sig or "").split("|")[0].split(",")[0])
+    term = (sig or "").split("|")[0].split(",")[0]
+    cls = _GERMLINE.get(term)
     if cls and stars is not None and stars >= KNOWN_MIN_STARS:
-        return cls, f"ClinVar VCV{row.get('clinvar_variation_id')} ({stars} stars)"
+        basis = f"ClinVar VCV{row.get('clinvar_variation_id')} ({stars} stars)"
+        if sig != term:
+            # ClinVar said more than the class: "Pathogenic, low penetrance",
+            # "Pathogenic|risk factor". The reviewer must see the whole term.
+            basis += f": {sig.replace('_', ' ').replace('|', '; ')}"
+        return cls, basis
     return None, None
+
+
+KNOWN_SOMATIC_MIN_STARS = 1  # ClinVar somatic record: the submitter must at least have stated its criteria
 
 
 def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
@@ -45,13 +55,15 @@ def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
         if k["source"] == "civic" and k["record"].startswith("AID") and k["aa_change"] == aa:
             return k["strength"], f"CIViC assertion {k['record']}"
     cls = _SOMATIC.get(row.get("clinvar_oncogenicity") or "")
-    if cls:
-        return cls, f"ClinVar VCV{row.get('clinvar_variation_id')} (somatic classification)"
+    status = row.get("clinvar_onc_review_status")
+    if cls and stars_for(status) >= KNOWN_SOMATIC_MIN_STARS:
+        return cls, f"ClinVar VCV{row.get('clinvar_variation_id')} (somatic classification, {(status or '').replace('_', ' ')})"
     return None, None
 
 
 def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = None, normal: str | None = None,
-        ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial") -> dict:
+        ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None,
+        genome: str | None = None, cnv: str | None = None, fusions: str | None = None) -> dict:
     names = sample_names(vcf)
     if normal and not tumour:
         raise ValueError("a normal sample needs a tumour sample")
@@ -63,7 +75,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         roles = {"sample": sample or names[0]} if names else {}
     out = Path(out)
     summary = {"mode": "tumour" if tumour else "germline", "samples": roles}
-    summary["annotation"] = annotate(vcf, bundle_root, out, profile, roles)
+    summary["annotation"] = annotate(vcf, bundle_root, out, profile, roles, genome)
     summary["germline"] = classify_file(out, out, bundle_root=bundle_root, ancestry=ancestry)
     kb = None
     if tumour:
@@ -84,11 +96,38 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
     t = t.append_column("reported_class", pa.array(cls)).append_column("reported_basis", pa.array(basis))
     pq.write_table(t, out, compression="zstd")
     summary["reported_from_existing_expert_classification"] = known
+    if tumour and (cnv or fusions):
+        from .bundle import find_bundles
+        from .somatic import structural
+        from .somatic.engine import ROLE_SOURCES, load_rules
+        ok = [b for b in find_bundles(bundle_root) if profile == "research" or b.get("commercial_use") == "yes"]
+        path = {b["source"]: b["path"] for b in ok}
+        roles: dict = {}
+        for src in ROLE_SOURCES:                     # a gene's role from any allowed source
+            for r in (pq.read_table(path[src], columns=["gene", "tsg", "oncogene"]).to_pylist() if src in path else []):
+                d = roles.setdefault(r["gene"], {"tsg": False, "oncogene": False})
+                d["tsg"] |= bool(r["tsg"]); d["oncogene"] |= bool(r["oncogene"])
+        models = next((b["path"] for b in ok if "/genemodels/" in str(b["path"])), None)
+        if cnv and not models:
+            raise ValueError("copy number needs the gene models bundle, to place segments on genes")
+        summary["structural"] = structural.annotate_events(kb, path.get("civic"), load_rules(), tumour_type, models, cnv, fusions, roles)
+    if tumour:
+        from .bundle import find_bundles
+        from .somatic import burden as tmb
+        from .somatic.engine import load_rules
+        gm = next((b["path"] for b in find_bundles(bundle_root) if "/genemodels/" in str(b["path"])), None)
+        if gm:
+            territory = tmb.coding_territory(gm)
+            if regions:
+                territory = tmb.intersect(territory, tmb.read_bed(regions))
+            summary["tmb"] = tmb.burden(rows, load_rules(), territory, has_normal=normal is not None, whole_coding=regions is None)
     # keep the run's settings beside the table, for the report and for audit
     meta = Path(str(out) + ".run.json")
     rec = json.loads(meta.read_text())
     rec["run"] = {"mode": summary["mode"], "samples": roles, "ancestry": ancestry, "tumour_type": tumour_type,
                   "germline_rules": summary["germline"]["rules_version"],
-                  "somatic_rules": summary["somatic"]["rules_version"] if tumour else None}
+                  "somatic_rules": summary["somatic"]["rules_version"] if tumour else None,
+                  "tumour_type_read_as": summary["somatic"].get("tumour_type_read_as") if tumour else None,
+                  "regions": str(regions) if regions else None, "tmb": summary.get("tmb"), "structural": summary.get("structural")}
     meta.write_text(json.dumps(rec, indent=2) + "\n")
     return summary

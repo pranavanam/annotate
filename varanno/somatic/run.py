@@ -8,7 +8,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ..bundle import find_bundles
+from ..bundle import find_bundles, frequency_chromosomes
 from ..germline.engine import load_rules as load_germline_rules
 from .engine import Knowledge, load_rules, oncogenicity, origin, tier
 
@@ -20,7 +20,7 @@ def load_knowledge(bundle_root, profile: str = "commercial") -> Knowledge:
     ok = [b for b in find_bundles(bundle_root) if profile == "research" or b.get("commercial_use") == "yes"]
     p = {b["source"]: b["path"] for b in ok}
     rec = [b["path"] for b in ok if b.get("content") == "recurrence"]
-    return Knowledge.load(p.get("civic"), p.get("oncogenic"), rec)
+    return Knowledge.load(p.get("civic"), p.get("oncogenic"), rec, p.get("doid"))
 
 
 def classify_file(annotated, out, bundle_root, tumour_type: str | None = None, rules_path=None, profile: str = "commercial") -> dict:
@@ -28,9 +28,10 @@ def classify_file(annotated, out, bundle_root, tumour_type: str | None = None, r
     kb = load_knowledge(bundle_root, profile)
     t = pq.read_table(annotated)
     have_freq = any(c.startswith("gnomad_") for c in t.column_names)
+    covered = frequency_chromosomes(bundle_root) if have_freq else None   # frequency evidence only where the data is loaded
     onc_c, onc_p, onc_codes, tiers, basis, recs, orig, orig_why = [], [], [], [], [], [], [], []
     for row in t.to_pylist():
-        o = oncogenicity(row, kb, rules, grules, have_frequency_data=have_freq)
+        o = oncogenicity(row, kb, rules, grules, have_frequency_data=have_freq and (covered is None or row.get("chrom") in covered))
         tr = tier(row, kb, rules, o, tumour_type)
         og = origin(row, rules)
         orig.append(og[0]); orig_why.append(og[1])
@@ -42,5 +43,8 @@ def classify_file(annotated, out, bundle_root, tumour_type: str | None = None, r
           .append_column("amp_tier_basis", pa.array(basis)).append_column("amp_tier_records", pa.array(recs))
           .append_column("origin", pa.array(orig)).append_column("origin_basis", pa.array(orig_why)))
     pq.write_table(t, out, compression="zstd")
-    return {"variants": t.num_rows, "tumour_type": tumour_type, "rules_version": str(rules.get("version")),
+    doid = kb.diseases.resolve(tumour_type) if kb.diseases is not None and tumour_type else None
+    placed = {"doid": f"DOID:{doid}", "name": kb.diseases.name[doid]} if doid else \
+        ("not recognised in the disease hierarchy: matched to evidence by shared words" if tumour_type else None)
+    return {"variants": t.num_rows, "tumour_type": tumour_type, "tumour_type_read_as": placed, "rules_version": str(rules.get("version")),
             "frequency_data": have_freq, "profile": profile, "origin": dict(Counter(orig)), "hotspot_data": bool(kb.recurrence), "oncogenicity": dict(Counter(onc_c)), "tiers": dict(Counter(tiers))}

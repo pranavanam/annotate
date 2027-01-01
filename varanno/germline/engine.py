@@ -74,21 +74,59 @@ def _gene_rules(rules: dict, gene: Optional[str]) -> dict:
     return f
 
 
-def frequency_evidence(max_af: Optional[float], gene: Optional[str], rules: dict, have_frequency_data: bool) -> list[Evidence]:
+_CODING = {"missense", "synonymous", "stop_gained", "stop_lost", "start_lost", "frameshift", "inframe_insertion",
+           "inframe_deletion", "splice_donor", "splice_acceptor", "splice_region"}
+
+
+def ba1_exception(row: Mapping, rules: dict) -> Optional[dict]:
+    """The entry of the BA1 exception list this variant is on, if any.
+
+    ClinGen keeps a short list of variants that are common and still have a
+    plausible disease role (Ghosh et al. 2018, Table 1), for example HFE
+    p.Cys282Tyr. Frequency must not call those benign. A variant is matched
+    by its ClinVar variation id when ClinVar is joined, else by gene and
+    coding name on the MANE Select transcript."""
+    vid, gene, name = row.get("clinvar_variation_id"), row.get("csq_gene"), row.get("csq_hgvs_c")
+    for x in (rules.get("frequency") or {}).get("ba1_exceptions") or []:
+        if vid is not None and x.get("clinvar") is not None and str(vid) == str(x["clinvar"]):
+            return x
+        if gene and name and gene == x.get("gene") and name == x.get("hgvs_c"):
+            return x
+    return None
+
+
+def frequency_evidence(max_af: Optional[float], gene: Optional[str], rules: dict, have_frequency_data: bool,
+                       row: Optional[Mapping] = None) -> list[Evidence]:
     """BA1, BS1, PM2 from the highest allele frequency across populations.
 
     max_af None means the variant was not found. That counts as absent only
-    when frequency data was actually loaded; otherwise nothing is concluded.
+    when frequency data was actually loaded for the place the variant is in;
+    otherwise nothing is concluded. row, when given, lets three safeguards
+    work: the BA1 exception list, sites that failed gnomAD's own quality
+    filters, and absence outside the regions the frequency data covers.
     """
     if not have_frequency_data:
         return []
     f = _gene_rules(rules, gene)
+    row = row or {}
+    flt = row.get("gnomad_filter")
+    if flt not in (None, "", "PASS", ".") and f.get("ignore_failed_sites", True):
+        # gnomAD marks the site as unreliable: its frequency proves neither rarity nor commonness
+        return [Evidence("frequency_not_used", 0, "frequency", f"the population data marks this site as failing quality filters ({flt})")]
     af = 0.0 if max_af is None else float(max_af)
+    exc = ba1_exception(row, rules) if af >= min(f["ba1_min_af"], f.get("bs1_min_af") or f["ba1_min_af"]) else None
+    if exc is not None:
+        return [Evidence("BA1_not_applied", 0, "frequency",
+                         f"max population AF {af:.4g}, but the variant is on the ClinGen BA1 exception list ({exc.get('name') or exc.get('hgvs_c')}): frequency is not evidence here")]
     if af >= f["ba1_min_af"]:
         return [Evidence("BA1", -8, "frequency", f"max population AF {af:.4g} >= {f['ba1_min_af']}", standalone=True)]
     if f.get("bs1_min_af") is not None and af >= f["bs1_min_af"]:
         return [Evidence("BS1", -4, "frequency", f"max population AF {af:.4g} >= gene threshold {f['bs1_min_af']}")]
     if af <= f["pm2_max_af"]:
+        if max_af is None and not f.get("absent_counts_outside_coding", False) and row.get("csq_consequence") is not None \
+                and row.get("csq_consequence") not in _CODING:
+            # exome frequency data does not look here, so not finding the variant says nothing
+            return []
         why = "absent from population data" if max_af is None else f"max population AF {af:.4g} <= {f['pm2_max_af']}"
         return [Evidence("PM2_Supporting", 1, "frequency", why)]
     return []
@@ -294,14 +332,42 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known
     if own is not None and rules["frequency"].get("patient_population", "include") == "include":
         max_af = float(own) if max_af is None else max(float(max_af), float(own))
     ev = (lof_evidence(row, rules) + known_missense_evidence(row, rules, known) + hotspot_evidence(row, rules, known)
-          + frequency_evidence(max_af, gene, rules, have_frequency_data)
+          + frequency_evidence(max_af, gene, rules, have_frequency_data, row)
           + splice_evidence(row, rules, predictor_evidence(row, rules)))
+    ev = cap_pp3_pm1(ev, rules)
     version = str(rules.get("version", ""))
     for e in ev:
         if e.standalone:
             return Result("benign", e.points, [e], version)
     pts = sum(e.points for e in ev)
     cls = class_for(pts, rules)
-    if rules.get("predictor_alone_is_uncertain") and ev and all(e.code in ("PP3", "BP4") for e in ev):
-        cls = "uncertain"
+    if rules.get("predictor_alone_is_uncertain"):
+        # A class must rest on something besides the computational prediction
+        # on its own side. Evidence pointing the other way (PM2 beside BP4)
+        # does not make the prediction any stronger.
+        benign = {e.code for e in ev if e.points < 0}
+        pathogenic = {e.code for e in ev if e.points > 0}
+        if (cls in ("benign", "likely_benign") and benign == {"BP4"}) or (cls in ("pathogenic", "likely_pathogenic") and pathogenic == {"PP3"}):
+            cls = "uncertain"
     return Result(cls, pts, ev, version)
+
+
+def cap_pp3_pm1(ev: list[Evidence], rules: dict) -> list[Evidence]:
+    """PP3 and PM1 together count for at most `pp3_pm1_max_points`.
+
+    ClinGen's PP3/BP4 recommendation (Pejaver et al. 2022) limits the two
+    combined to strong, because predictors already use the domain and
+    hotspot information that PM1 stands for. PM1 is lowered, PP3 is kept."""
+    cap = rules.get("pp3_pm1_max_points")
+    pp3 = sum(e.points for e in ev if e.code == "PP3")
+    if cap is None or pp3 <= 0:
+        return ev
+    out = []
+    for e in ev:
+        if e.code.startswith("PM1"):
+            allowed = max(0, int(cap) - pp3)
+            if e.points > allowed:
+                code = "PM1" if allowed >= 2 else "PM1_Supporting" if allowed == 1 else "PM1_not_counted"
+                e = Evidence(code, allowed, e.source, e.detail + f"; lowered from {e.points} because PP3 and PM1 together count for at most {cap} points")
+        out.append(e)
+    return out

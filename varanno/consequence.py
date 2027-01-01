@@ -30,8 +30,33 @@ def revcomp(s: str) -> str:
     return s.translate(_COMP)[::-1]
 
 
+def _aa(codon: str) -> str:
+    a = CODON.get(codon)
+    if a is not None:
+        return a
+    # "tga" in lower case marks a selenocysteine codon of the reference
+    # (see Transcript); any other mix of cases is read as ordinary bases
+    return "U" if codon == "tga" else CODON.get(codon.upper(), "X")
+
+
 def translate(seq: str) -> str:
-    return "".join(CODON.get(seq[i:i + 3], "X") for i in range(0, len(seq) - len(seq) % 3, 3))
+    return "".join(_aa(seq[i:i + 3]) for i in range(0, len(seq) - len(seq) % 3, 3))
+
+
+def mark_selenocysteine(cds: str) -> str:
+    """Lower-case every in-frame TGA before the last codon.
+
+    Twenty-five human genes (SELENON, GPX4, TXNRD1 ...) read an internal TGA
+    as selenocysteine. Read as a stop it would end the protein there: every
+    later change would be misnamed and decay wrongly predicted. The marked
+    codon translates to U (Sec) while it is intact and in frame; once a
+    variant changes it or shifts the frame it is read as ordinary bases."""
+    out = []
+    last = len(cds) - len(cds) % 3 - 3
+    for i in range(0, len(cds), 3):
+        c = cds[i:i + 3]
+        out.append(c.lower() if c == "TGA" and i < last else c)
+    return "".join(out)
 
 
 @dataclass
@@ -49,6 +74,7 @@ class Consequence:
     exon: Optional[str] = None          # "3/11", coding and non-coding exons counted
     intron_offset: Optional[int] = None  # intronic: +n bases after the donor exon, -n before the acceptor exon
     exon_edge: Optional[int] = None      # exonic: +n = n-th base from the donor end, -n = n-th from the acceptor end
+    refseq: Optional[str] = None         # the MANE RefSeq transcript identical to `transcript`, NM_004333.6
     hgvs_c: Optional[str] = None         # c.1799T>A, on `transcript`
     hgvs_p: Optional[str] = None         # p.Val600Glu
     other_coding: Optional[bool] = None  # not coding here, but inside the coding sequence of another transcript
@@ -66,7 +92,7 @@ class Transcript:
         self.start, self.end = r["tx_start"], r["tx_end"]
         self.exons = list(zip(r["exon_starts"], r["exon_ends"]))
         self.cds = list(zip(r["cds_starts"], r["cds_ends"]))
-        self.seq = r["cds_seq"]
+        self.seq = mark_selenocysteine(r["cds_seq"])
         w = r.get("exon_window_seqs")
         # (genomic position of the first base, sequence) per exon, or None
         self.windows = None
@@ -171,6 +197,7 @@ class GeneModels:
     """Transcripts indexed by chromosome for overlap queries."""
 
     def __init__(self, rows: list[dict], other_cds: Optional[list[dict]] = None):
+        self.refseq: dict[str, str] = {}
         # merged coding regions of the transcripts that are not loaded, per chromosome
         self._other: Optional[dict[str, tuple[list[int], list[int]]]] = None
         if other_cds is not None:
@@ -191,7 +218,11 @@ class GeneModels:
     @classmethod
     def load(cls, parquet_path: str | Path) -> "GeneModels":
         other = Path(parquet_path).with_name("other_cds.parquet")
-        return cls(pq.read_table(parquet_path).to_pylist(), pq.read_table(other).to_pylist() if other.exists() else None)
+        gm = cls(pq.read_table(parquet_path).to_pylist(), pq.read_table(other).to_pylist() if other.exists() else None)
+        pairs = Path(parquet_path).with_name("refseq.parquet")
+        if pairs.exists():                          # MANE RefSeq transcript for each Ensembl one
+            gm.refseq = {r["transcript"]: r["refseq"] for r in pq.read_table(pairs).to_pylist()}
+        return gm
 
     def in_other_coding(self, chrom: str, lo: int, hi: int) -> Optional[bool]:
         """True if lo..hi touches coding sequence of a transcript that is not loaded; None if unknown."""
@@ -221,6 +252,15 @@ class GeneModels:
         best, best_t = Consequence(), None
         if not ref and not alt:
             return best                           # reference and alternate are the same: nothing changes
+        if set(ref + alt) - set("ACGT"):
+            # <DEL>, <NON_REF>, *, a breakend or an N: not a sequence that can
+            # be translated. Reading it as bases would invent a frameshift.
+            hit = self.overlapping(chrom, pos, max(pos, end))
+            best.consequence = "other"
+            best.gene = hit[0].gene if hit else None
+            best.transcript = hit[0].id if hit else None
+            best.note = "symbolic or ambiguous allele: not interpreted"
+            return best
         for t in self.overlapping(chrom, pos - (0 if ref else 1), end):
             c = _one(t, pos, ref, alt)
             if (not ref or not alt) and SEVERITY[c.consequence] >= SEVERITY["splice_region"]:
@@ -237,6 +277,7 @@ class GeneModels:
                 best, best_t = c, t
         if best_t is not None:
             from .hgvs import coding_name, protein_name
+            best.refseq = self.refseq.get(best_t.id)
             best.hgvs_c = coding_name(best_t, pos, ref, alt)
             if best.consequence not in ("splice_donor", "splice_acceptor"):
                 best.hgvs_p = protein_name(best_t, pos, ref, alt, translate)
@@ -349,6 +390,22 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
 
     # --- coding sequence -----------------------------------------------------
     touches_cds = any(lo <= ce and hi >= cs for cs, ce in t.cds) if not ins else any(cs < pos <= ce or (cs <= pos - 1 < ce) for cs, ce in t.cds)
+    edge_note = None
+    if ins and not touches_cds:
+        # An insertion exactly between a coding exon and its intron. The two
+        # splice-site bases are still in place, so the inserted bases lengthen
+        # the exon: a coding change, not an untranslated one.
+        left_coding, right_coding = t.cds_index(pos - 1) is not None, t.cds_index(pos) is not None
+        left_exonic, right_exonic = t.exon_number(pos - 1) is not None, t.exon_number(pos) is not None
+        if (left_coding and not right_exonic) or (right_coding and not left_exonic):
+            a, b = t.cds_index(pos - 1), t.cds_index(pos)
+            at0 = (b if b is not None else a + 1) if t.strand == "+" else (a if a is not None else b + 1)
+            if 0 < at0 < len(t.seq):
+                touches_cds, edge_note = True, "insertion at the exon edge, read as lengthening the exon"
+            else:
+                # before the start codon or after the stop codon: not coding
+                c.consequence = "splice_region"
+                return c
     if not touches_cds:
         in_exon = any(lo <= e and hi >= s for s, e in ex)
         if in_exon:
@@ -384,13 +441,15 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
     seq = t.seq
     mut = seq[:at] + new + seq[at + del_len:]
     c.cds_pos, c.protein_pos = at + 1, at // 3 + 1
+    c.note = edge_note
     exon_pos = pos if not ins else (pos if t.exon_number(pos) else pos - 1)
     en = t.exon_number(exon_pos if not ins else exon_pos) or t.exon_number(hi)
     if en:
         c.exon = f"{en}/{n_ex}"
     junction = t.last_junction_cds()
 
-    if at < 3 and translate(mut[:3]) != "M":
+    # start codon changed (37 MANE Select transcripts start at a codon other than ATG)
+    if at < 3 and mut[:3] != seq[:3] and translate(mut[:3]) != "M":
         c.consequence, c.lof_type = "start_lost", "start_loss"
         nxt = translate(seq).find("M", 1)
         c.frac_lost = round(nxt / c.protein_len, 4) if nxt > 0 and c.protein_len else None
