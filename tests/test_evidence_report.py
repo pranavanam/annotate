@@ -141,3 +141,37 @@ def test_command_line_runs_offline_from_the_cache(tmp_path, capsys):
     assert main(["evidence", str(out), "--cache", str(tmp_path / "cache"), "--offline"]) == 0
     s = json.loads(capsys.readouterr().out)
     assert s["variants_searched"] == 1 and s["errors"] == 0 and all(v["requests"] == v["from_cache"] for v in s["requests"].values())
+
+
+def test_copy_number_changes_and_fusions_get_the_same_sections(tmp_path):
+    out = _table(tmp_path)
+    meta = json.loads((tmp_path / "r.parquet.run.json").read_text())
+    meta["run"]["structural"] = {"events": [
+        {"type": "fusion", "gene5": "EML4", "gene3": "ALK", "breakpoint5": "2:1", "breakpoint3": "2:2", "reads": 29, "in_frame": True, "tier": "I-A", "tier_basis": "x",
+         "records": [{"record": "EID1", "therapies": "Crizotinib"}]},
+        {"type": "deletion", "gene": "CDKN2A", "log2": -3.0, "copies": 0, "gene_fraction": 1.0, "where": "chr9:1-2", "tier": "II-C", "tier_basis": "x", "records": []}], "notes": []}
+    (tmp_path / "r.parquet.run.json").write_text(json.dumps(meta))
+    alk = "XALKORI is indicated for metastatic NSCLC whose tumors are anaplastic lymphoma kinase (ALK)-positive. ( 1.1 )"
+    pd1 = "IMMUNO is indicated for NSCLC with no EGFR or ALK genomic tumor aberrations. ( 1.1 )"
+    rules = [("clinicaltrials.gov", 200, lambda u: {"totalCount": 1, "studies": [] if "pageSize=1&" in u else [
+                 study("NCT00000009", "ALK trial", "Inclusion Criteria:\n* Documented ALK rearrangement.\nExclusion Criteria:\n* Pregnancy.")]}),
+             ("label.json", 200, {"results": [label("s1", "CRIZOTINIB", "Xalkori", "NDA202570", alk), label("s2", "IMMUNOMAB", "Immuno", "BLA1", pd1)]}),
+             ("drugsfda.json", 200, {"results": []}),
+             ("ema.europa.eu", 200, {"data": [medicine("EMEA/H/C/9", "lorlatinib", "Lorviqua", "Lorviqua is indicated for adults with ALK-positive advanced NSCLC.")]}),
+             ("europepmc", 200, {"hitCount": 1, "resultList": {"result": [paper(99200001, "EML4-ALK fusion in lung cancer", "Text.")]}})]
+    fx, web = fetcher(rules, tmp_path / "cache")
+    s = C.collect(out, fetcher=fx)
+    assert s["variants_searched"] == 3 and s["errors"] == 0
+    ev = json.loads((tmp_path / "r.parquet.evidence.json").read_text())["variants"]
+    f = ev["EML4::ALK fusion"]
+    assert f["finding"] == "fusion" and [i["drug"] for i in f["approvals"]["indications"]] == ["CRIZOTINIB"]
+    assert f["approvals"]["indications"][0]["in_curated_evidence"] is True and [i["drug"] for i in f["approvals"]["restrictions"]] == ["IMMUNOMAB"]
+    assert f["approvals"]["indications"][0]["match"]["level"] == "gene_fusion" and [i["drug"] for i in f["approvals_eu"]["indications"]] == ["lorlatinib"]
+    assert f["trials"]["trials"][0]["match"]["level"] == "gene_fusion" and f["literature"]["papers"][0]["found_in"] == "title"
+    assert 'TITLE_ABS:"EML4-ALK"' in f["literature"]["searched"]["title_abstract_query"]
+    assert ev["CDKN2A deletion"]["approvals"]["indications"] == []
+    page = to_html(build(out))
+    assert "Published papers naming this finding" in page and "names a fusion or rearrangement of the gene, partner not named" in page and "NCT00000009" in page
+    rep = build(out)
+    named = {v["name"]: v for sec in rep["sections"] for v in sec["variants"] if v.get("event")}
+    assert set(named) == {"EML4::ALK fusion", "CDKN2A deep deletion"} and all("published_evidence" in v for v in named.values())

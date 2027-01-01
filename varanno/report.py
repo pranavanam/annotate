@@ -295,7 +295,7 @@ def _variant_html(v: dict) -> str:
     if v.get("event"):
         out[0] = out[0].replace('<span class="tag "></span>', "")
         out.append(f'<div class="sub">Tier from: {_e(v.get("tier_basis") or "")}</div>')
-        return "".join(out) + _evidence_table(v) + "</div>"
+        return "".join(out) + _evidence_table(v) + _evidence.variant_html(v) + "</div>"
     if reads:
         out.append(f'<div class="sub">{_e(" · ".join(reads))}</div>')
     out.append(f'<div class="sub">Population frequency: {_e(", ".join(freq) if freq else "not found in gnomAD")}</div>')

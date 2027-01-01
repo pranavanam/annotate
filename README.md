@@ -153,8 +153,15 @@ each other; the literature section is not a complete bibliography.
 Limits: approvals cover the United States and centrally authorised EU
 medicines; Indian (CDSCO) approvals are not covered yet. Matching
 is by text, which is why the matched sentence is always shown and eligibility
-must be confirmed in the trial record. Fusions and copy-number findings are not
-searched yet. Germline-only runs get literature only.
+must be confirmed in the trial record. Germline-only runs get literature only.
+
+Copy number changes and fusions listed by a tumour run are searched too. The
+reader says how exactly a record names the finding: the fusion itself
+("EML4-ALK"), a fusion or rearrangement of the gene with no partner named
+("ALK-positive", "ALK rearrangement"), amplification or deletion of the gene,
+positive status or overexpression (a different test, said so), or alterations
+of the gene in general. A record that asks only for a point mutation or an exon
+change of the same gene is not listed as a match for a fusion or amplification.
 
 ## Measured on 31 December 2026
 
