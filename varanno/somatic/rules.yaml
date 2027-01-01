@@ -107,6 +107,9 @@ copy_number:
   amplification_min_log2: 1.0          # used otherwise (about 4 copies in a pure diploid tumour)
   deep_deletion_max_log2: -1.5         # used when the caller gives no absolute copies; with copies, 0 copies
   amplification_min_gene_fraction: 0.5 # share of the gene the amplified segments must cover
+  build_check:                         # the file's own gene names against GRCh38 gene positions
+    min_genes: 20                      # fewer genes at segment edges than this: not checked
+    min_agreement: 0.97                # below this the file is refused as being on another genome build
 
 # Gene fusions, read from the caller's table.
 fusions:
