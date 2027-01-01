@@ -1,6 +1,6 @@
-about: Gene content of widely sold tumour profiling tests, as published in the makers' FDA documents. Gene names are facts from public regulatory records;
-  the test names are trade marks of their makers, used only to say which test a list describes. varanno is not affiliated with or endorsed by any of them,
-  and analysing these genes is not the same as running the maker's test.
+about: Gene content of widely sold tumour profiling and inherited cancer tests, as published in the makers' FDA documents. Gene names are facts from public
+  regulatory records; the test names are trade marks of their makers, used only to say which test a list describes. varanno is not affiliated with or endorsed
+  by any of them, and analysing these genes is not the same as running the maker's test.
 symbols: Current HGNC symbols as used by the MANE gene models; where the source wrote an older symbol it is recorded under written_in_source_as.
 panels:
 - id: f1cdx
@@ -218,3 +218,16 @@ panels:
   fusion_genes: [ROS1]
   genes: [AKT1, ALK, BRAF, CDK4, DDR2, EGFR, ERBB2, ERBB3, FGFR2, FGFR3, HRAS, KIT, KRAS, MAP2K1, MAP2K2, MET, MTOR, NRAS, PDGFRA, PIK3CA, RAF1, RET, ROS1,
     SMO]
+- id: invitae_common_hereditary_cancers
+  name: Invitae Common Hereditary Cancers Panel
+  maker: Invitae (Labcorp)
+  kind: inherited cancer risk (blood)
+  genes_stated_by_source: 47
+  genes_listed: 47
+  source: {document: 'FDA De Novo DEN210011, decision summary', url: 'https://www.accessdata.fda.gov/cdrh_docs/reviews/DEN210011.pdf', where: Table 1, sha256: 89a18e209b4288126d498bda55d9ae54f32f85cf3bba28c499618bbc3e8810b2,
+    fetched: '2027-01-01'}
+  note: The first inherited cancer panel with FDA marketing authorisation. For EPCAM and GREM1 the source reports copy number changes only; this list does
+    not carry that restriction.
+  genes: [APC, ATM, AXIN2, BARD1, BMPR1A, BRCA1, BRCA2, BRIP1, CDH1, CDK4, CDKN2A, CHEK2, CTNNA1, DICER1, EPCAM, GREM1, HOXB13, KIT, MEN1, MLH1, MSH2, MSH3,
+    MSH6, MUTYH, NBN, NF1, NTHL1, PALB2, PDGFRA, PMS2, POLD1, POLE, PTEN, RAD50, RAD51C, RAD51D, SDHA, SDHB, SDHC, SDHD, SMAD4, SMARCA4, STK11, TP53, TSC1,
+    TSC2, VHL]

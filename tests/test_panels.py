@@ -5,7 +5,7 @@ from varanno import panels
 
 
 def test_every_list_has_its_source_and_the_stated_number_of_genes():
-    assert len(panels.panels()) >= 8
+    assert len(panels.panels()) >= 9
     for p in panels.panels():
         assert p["source"]["url"].startswith("https://www.accessdata.fda.gov/") and p["source"]["where"] and len(p["source"]["sha256"]) == 64
         assert p["genes"] == sorted(set(p["genes"])) and len(p["genes"]) == p["genes_listed"]
@@ -32,3 +32,8 @@ def test_resolve_takes_a_file_or_a_built_in_id(tmp_path):
     assert panels.resolve(str(f)) == (["BRCA1", "BRCA2"], "mine", None)
     genes, name, source = panels.resolve("guardant360cdx")
     assert len(genes) == 55 and name == "Guardant360 CDx gene list" and source["id"] == "guardant360cdx"
+
+
+def test_inherited_cancer_panel_is_built_in():
+    p = panels.get("invitae_common_hereditary_cancers")
+    assert p["genes_listed"] == p["genes_stated_by_source"] == 47 and {"BRCA1", "BRCA2", "MLH1", "EPCAM", "TP53"} <= set(p["genes"])
