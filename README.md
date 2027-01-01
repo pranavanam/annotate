@@ -92,6 +92,14 @@ Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work var
 fraction (GT, AD, DP, AF as GATK, DeepVariant and Mutect2 write them) and
 drops variants the named samples do not carry.
 
+**What is refused or left out before annotation.** A record the variant
+caller marked as failing its own filters (FILTER other than PASS or `.`) is
+left out and counted by filter value in the run record; `--include-filtered`
+keeps it, with the caller's value in `input_filter`. A VCF that is not on
+GRCh38 is refused: the header's contig lengths are compared with GRCh38, and
+single-base reference alleles with the genome file (or, without one, with the
+reference kept around exons). `--no-build-check` turns that off.
+
 - Ancestry (`--ancestry`, one of afr amr asj eas fin mid nfe sas, from the
   request form): the frequency in the patient's population is reported beside
   the class. For the class itself the highest frequency in any population is
@@ -1166,8 +1174,11 @@ Limits of this part:
   rule scores it; mitochondrial variants are not interpreted.
 - Panels are given as a gene list by the user. Gene lists of the common
   commercial panels are not shipped.
-- Somatic callers that write read counts in their own fields (Strelka's
-  tier counts) are not read yet; GT, AD, DP and AF are.
+- Read counts are taken from GT, AD, DP and AF or VAF (GATK, DeepVariant,
+  Mutect2, Strelka2 germline), from Strelka's somatic tier 1 counts
+  (AU/CU/GU/TU, TAR/TIR) and from SomaticSniper's BCOUNT. Octopus writes no
+  allele counts, so its calls carry a genotype and depth only. VarScan's
+  fields (RD, AD, FREQ) are not read yet.
 - `run` reports an existing expert classification of the same variant where
   there is one (ClinVar at two stars or more for germline; a CIViC assertion
   or ClinVar's somatic classification for tumours) and keeps our computed

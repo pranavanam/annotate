@@ -70,6 +70,15 @@ def sources_moved(result_parquet, bundle_root) -> dict:
     return {s: [used.get(s), now.get(s)] for s in sorted(used.keys() | now.keys()) if used.get(s) != now.get(s)}
 
 
+_NAMED = {"profile", "genome", "cnv", "fusions", "purity", "ploidy", "germline_cnv", "include_filtered"}
+
+
+def _run_takes() -> set:
+    import inspect
+    from . import pipeline
+    return set(inspect.signature(pipeline.run).parameters)
+
+
 def reanalyse(old_parquet, vcf, bundle_root, out_parquet) -> dict:
     """Run the sample again with the settings of the old run, against the
     sources as they are now, and return what changed."""
@@ -82,7 +91,11 @@ def reanalyse(old_parquet, vcf, bundle_root, out_parquet) -> dict:
     run(vcf, out_parquet, bundle_root, sample=roles.get("sample"), tumour=roles.get("tumour"), normal=roles.get("normal"),
         ancestry=r.get("ancestry"), tumour_type=r.get("tumour_type"), profile=st.get("profile") or m.get("profile", "commercial"),
         regions=r.get("regions"), genome=st.get("genome"), cnv=st.get("cnv"), fusions=st.get("fusions"),
-        purity=st.get("purity"), ploidy=st.get("ploidy") or 2.0, germline_cnv=st.get("germline_cnv"))
+        purity=st.get("purity"), ploidy=st.get("ploidy") or 2.0, germline_cnv=st.get("germline_cnv"),
+        # a run made before the switch existed kept the records its caller had failed
+        include_filtered=bool(st.get("include_filtered", True)),
+        # every other stored setting run() takes (sv, hrd_segments, msi_result, and whatever is added later)
+        **{k: v for k, v in st.items() if k in _run_takes() and k not in _NAMED})
     return diff(old_parquet, out_parquet)
 
 

@@ -13,11 +13,25 @@ class Record(NamedTuple):
     ref: str
     alt: str
     info: dict[str, str]
+    filter: str = "."
 
 
 def open_text(path: str | Path):
+    """Open a VCF as text. Whether it is compressed is read from the file's
+    first two bytes, not from its name: public caller output exists that is
+    plain text under a .gz name, and compressed files without the suffix."""
     p = str(path)
-    return gzip.open(p, "rt", encoding="utf-8") if p.endswith((".gz", ".bgz")) else open(p, "rt", encoding="utf-8")
+    with open(p, "rb") as fh:
+        packed = fh.read(2) == b"\x1f\x8b"
+    return gzip.open(p, "rt", encoding="utf-8") if packed else open(p, "rt", encoding="utf-8")
+
+
+def passed(filter_value: str) -> bool:
+    """True when the caller let the record through: FILTER is PASS, or empty
+    (a caller that applied no filters writes "."). A truth set may write PASS
+    together with a confidence label (PASS;HighConf)."""
+    f = (filter_value or ".").strip()
+    return f in (".", "", "PASS") or "PASS" in f.split(";")
 
 
 def parse_info(s: str) -> dict[str, str]:
@@ -57,7 +71,7 @@ def read_vcf(path: str | Path) -> Iterator[Record]:
             for alt in f[4].split(","):
                 if alt in (".", ""):
                     continue
-                yield Record(f[0], int(f[1]), f[2], f[3], alt, info)
+                yield Record(f[0], int(f[1]), f[2], f[3], alt, info, f[6] if len(f) > 6 else ".")
 
 
 def sample_names(path: str | Path) -> list[str]:
@@ -71,9 +85,35 @@ def sample_names(path: str | Path) -> list[str]:
     return []
 
 
-def _call(fmt: list[str], value: str, allele: int) -> dict:
+def _own_counts(d: dict, ref: str, alt: str) -> tuple[int, int] | None:
+    """(reference reads, alternate reads) from the fields of callers that do
+    not write AD, or None.
+
+    Strelka somatic, single bases: AU, CU, GU, TU hold the reads showing each
+    base as "tier 1,tier 2"; tier 1 is the count the caller's own allele
+    fraction uses. Strelka somatic, insertions and deletions: TAR (reference
+    allele) and TIR (the indel), same two tiers. SomaticSniper: BCOUNT holds
+    the reads showing A, C, G and T."""
+    first = lambda v: int(v.split(",")[0])
+    try:
+        if ref and alt and len(ref) == 1 and len(alt) == 1 and ref in "ACGT" and alt in "ACGT":
+            if all(b + "U" in d for b in "ACGT"):
+                return first(d[ref + "U"]), first(d[alt + "U"])
+            if d.get("BCOUNT") not in (None, ".", ""):
+                n = dict(zip("ACGT", (int(x) for x in d["BCOUNT"].split(","))))
+                return n[ref], n[alt]
+        elif d.get("TAR") not in (None, ".", "") and d.get("TIR") not in (None, ".", ""):
+            return first(d["TAR"]), first(d["TIR"])
+    except (ValueError, KeyError, IndexError):
+        return None
+    return None
+
+
+def _call(fmt: list[str], value: str, allele: int, ref: str = "", alt: str = "") -> dict:
     """Genotype, depth, alternate reads and allele fraction of one sample for
-    one alternate allele (1-based index). Missing values stay None."""
+    one alternate allele (1-based index). Missing values stay None. ref and
+    alt are the record's alleles, needed for callers that count reads per
+    base instead of per allele."""
     d = dict(zip(fmt, value.split(":")))
     num = lambda v: None if v in (None, "", ".") else float(v)
     out = {"gt": None, "dp": None, "alt_reads": None, "vaf": None}
@@ -90,9 +130,14 @@ def _call(fmt: list[str], value: str, allele: int) -> dict:
         total = sum(x for x in ad if x is not None)
         if total:
             out["dp"], out["vaf"] = int(total), ad[allele] / total
+    own = _own_counts(d, ref.upper(), alt.upper()) if ad is None else None
+    if own is not None:
+        out["alt_reads"] = own[1]
+        if own[0] + own[1]:
+            out["dp"], out["vaf"] = own[0] + own[1], own[1] / (own[0] + own[1])
     if d.get("DP") not in (None, ".", ""):
         out["dp"] = int(float(d["DP"])) if out["dp"] is None else out["dp"]
-    af = d.get("AF")
+    af = d.get("AF") if d.get("AF") not in (None, ".", "") else d.get("VAF")    # DeepVariant writes VAF
     if out["vaf"] is None and af not in (None, ".", ""):
         parts = af.split(",")
         if allele - 1 < len(parts) and parts[allele - 1] not in (".", ""):
@@ -103,7 +148,9 @@ def _call(fmt: list[str], value: str, allele: int) -> dict:
 def read_vcf_calls(path: str | Path, samples: list[str]) -> Iterator[tuple[Record, dict[str, dict]]]:
     """Like read_vcf, with each named sample's call for the alternate allele.
 
-    Reads GT, AD, DP and AF, the fields GATK, DeepVariant and Mutect2 write.
+    Reads GT, AD, DP and AF (or VAF), the fields GATK, DeepVariant and
+    Mutect2 write, and the per-base and per-indel read counts of Strelka's
+    somatic caller and of SomaticSniper (see _own_counts).
     """
     cols: dict[str, int] = {}
     with open_text(path) as fh:
@@ -124,4 +171,4 @@ def read_vcf_calls(path: str | Path, samples: list[str]) -> Iterator[tuple[Recor
             for n, alt in enumerate(f[4].split(","), 1):
                 if alt in (".", "", "*"):
                     continue
-                yield Record(f[0], int(f[1]), f[2], f[3], alt, info), {x: _call(fmt, f[i], n) for x, i in cols.items()}
+                yield Record(f[0], int(f[1]), f[2], f[3], alt, info, f[6]), {x: _call(fmt, f[i], n, f[3], alt) for x, i in cols.items()}
