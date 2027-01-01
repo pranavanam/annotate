@@ -100,8 +100,10 @@ def _tmb_line(t: dict | None) -> str | None:
             + (f"at or above the setting of {t['high_at']}" if t.get("high") else f"below the setting of {t['high_at']}, or not judged"))
 
 
-def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str | None = None, patient_id: str | None = None) -> dict:
+def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str | None = None, patient_id: str | None = None,
+          secondary_findings: bool = False) -> dict:
     rows = pq.read_table(result_parquet).to_pylist()
+    all_rows = rows
     meta_path = Path(str(result_parquet) + ".run.json")
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     run = meta.get("run") or {}
@@ -144,7 +146,29 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         benign = sum(r.get("reported_class") in ("benign", "likely_benign") for r in rows)
         counts = {"pathogenic_or_likely": len(plp), "uncertain_listed": len(vus),
                   "uncertain_not_listed": sum(r.get("reported_class") == "uncertain" for r in rows) - len(vus), "benign_or_likely_not_listed": benign}
+    sf_summary = None
+    if secondary_findings:
+        # Secondary findings are looked for in the whole exome or genome, not
+        # only in the panel, and in the inherited variants only.
+        from .germline.secondary import findings
+        role = "normal" if mode == "tumour" else "sample"
+        pool = [r for r in all_rows if mode != "tumour" or r.get("report_as") == "germline"]
+        sf = findings(pool, role)
+        items = []
+        for f in sf["findings"]:
+            for r in sorted(f["variants"], key=by):
+                v = _variant(r, "germline")
+                v["tier_caution"] = f"{f['disease']}. Reportable because: {f['why']}." + (f" {f['reviewer_note']}" if f["reviewer_note"] else "")
+                items.append(v)
+        add(f"Secondary findings (ACMG SF v{sf['list_version']})",
+            f"Pathogenic and likely pathogenic variants in the {sf['genes_on_list']} genes of the ACMG secondary findings list that meet its "
+            "reporting rules. Return them only if the patient agreed to receive secondary findings, and confirm before reporting. "
+            + sf["citation"], items)
+        sf_summary = {"list_version": sf["list_version"], "reportable_genes": [f["gene"] for f in sf["findings"]],
+                      "not_reportable": sf["not_reportable"]}
+        counts["secondary_findings_genes"] = len(sf["findings"])
     return {
+        "secondary_findings": sf_summary,
         "title": "Tumour variant report" if mode == "tumour" else "Germline variant report",
         "status": DISCLAIMER,
         "patient_id": patient_id, "mode": mode, "samples": run.get("samples"),
@@ -269,9 +293,10 @@ def to_html(rep: dict) -> str:
     return "\n".join(out)
 
 
-def write(result_parquet, out_html, panel: str | None = None, panel_name: str | None = None, patient_id: str | None = None) -> dict:
+def write(result_parquet, out_html, panel: str | None = None, panel_name: str | None = None, patient_id: str | None = None,
+          secondary_findings: bool = False) -> dict:
     genes = read_panel(panel) if panel else None
-    rep = build(result_parquet, genes, panel_name or (Path(panel).stem if panel else None), patient_id)
+    rep = build(result_parquet, genes, panel_name or (Path(panel).stem if panel else None), patient_id, secondary_findings)
     out_html = Path(out_html)
     out_html.write_text(to_html(rep), encoding="utf-8")
     out_html.with_suffix(".json").write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")
