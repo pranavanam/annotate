@@ -30,8 +30,33 @@ def revcomp(s: str) -> str:
     return s.translate(_COMP)[::-1]
 
 
+def _aa(codon: str) -> str:
+    a = CODON.get(codon)
+    if a is not None:
+        return a
+    # "tga" in lower case marks a selenocysteine codon of the reference
+    # (see Transcript); any other mix of cases is read as ordinary bases
+    return "U" if codon == "tga" else CODON.get(codon.upper(), "X")
+
+
 def translate(seq: str) -> str:
-    return "".join(CODON.get(seq[i:i + 3], "X") for i in range(0, len(seq) - len(seq) % 3, 3))
+    return "".join(_aa(seq[i:i + 3]) for i in range(0, len(seq) - len(seq) % 3, 3))
+
+
+def mark_selenocysteine(cds: str) -> str:
+    """Lower-case every in-frame TGA before the last codon.
+
+    Twenty-five human genes (SELENON, GPX4, TXNRD1 ...) read an internal TGA
+    as selenocysteine. Read as a stop it would end the protein there: every
+    later change would be misnamed and decay wrongly predicted. The marked
+    codon translates to U (Sec) while it is intact and in frame; once a
+    variant changes it or shifts the frame it is read as ordinary bases."""
+    out = []
+    last = len(cds) - len(cds) % 3 - 3
+    for i in range(0, len(cds), 3):
+        c = cds[i:i + 3]
+        out.append(c.lower() if c == "TGA" and i < last else c)
+    return "".join(out)
 
 
 @dataclass
@@ -67,7 +92,7 @@ class Transcript:
         self.start, self.end = r["tx_start"], r["tx_end"]
         self.exons = list(zip(r["exon_starts"], r["exon_ends"]))
         self.cds = list(zip(r["cds_starts"], r["cds_ends"]))
-        self.seq = r["cds_seq"]
+        self.seq = mark_selenocysteine(r["cds_seq"])
         w = r.get("exon_window_seqs")
         # (genomic position of the first base, sequence) per exon, or None
         self.windows = None
@@ -423,7 +448,8 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
         c.exon = f"{en}/{n_ex}"
     junction = t.last_junction_cds()
 
-    if at < 3 and translate(mut[:3]) != "M":
+    # start codon changed (37 MANE Select transcripts start at a codon other than ATG)
+    if at < 3 and mut[:3] != seq[:3] and translate(mut[:3]) != "M":
         c.consequence, c.lof_type = "start_lost", "start_loss"
         nxt = translate(seq).find("M", 1)
         c.frac_lost = round(nxt / c.protein_len, 4) if nxt > 0 and c.protein_len else None

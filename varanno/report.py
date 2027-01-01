@@ -161,6 +161,8 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             "Small variants only: no copy number changes, fusions or other structural variants, and no tumour mutational burden or microsatellite status.",
             "Variant names follow HGVS on the MANE Select transcript, given by its RefSeq number where the pairing is loaded. An insertion or deletion more than 60 bases into an intron is named where it was called, without moving it to the 3' end of a repeat.",
             "Regions the sequencing did not cover are not known to this report: absence of a finding is not a negative result for those regions.",
+            "Mitochondrial variants are not interpreted (the gene models hold no mitochondrial genes), nor are symbolic records such as <DEL>. "
+            "Each gene is read on its MANE Select transcript only: a change that is silent or intronic there can alter the protein of another transcript.",
             "Evidence from the patient and family (phenotype, segregation, de novo status) is not used and can change a classification.",
         ],
     }
