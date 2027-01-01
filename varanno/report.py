@@ -324,6 +324,22 @@ def _sex_limits(sx: dict | None) -> list[str]:
     return []
 
 
+_SPLICE_COLUMNS = ("spliceai_ds_max", "openspliceai_ds_max")
+
+
+def _splice_limits(rows: list[dict]) -> list[str]:
+    """Say so when the run had no splice predictions: without them a variant
+    that disturbs splicing away from the two bases at an exon's edge is not
+    recognised, and silent or intronic variants get no benign evidence."""
+    if not rows:
+        return []
+    scored = sum(1 for r in rows if any(r.get(c) is not None for c in _SPLICE_COLUMNS))
+    if scored == 0:
+        return ["No splice predictions were loaded for this sample: variants that disturb splicing outside the two bases at each exon edge "
+                "are not recognised, and silent and intronic variants were classified without splice evidence either way."]
+    return []
+
+
 def _input_limits(meta: dict, covered: set | None) -> list[str]:
     i, out = _input_summary(meta, covered), []
     if i["records_failing_caller_filters"]:
@@ -333,6 +349,14 @@ def _input_limits(meta: dict, covered: set | None) -> list[str]:
     if i["frequency_chromosomes_missing"]:
         out.append("Population frequencies are not loaded for chromosome(s) " + ", ".join(i["frequency_chromosomes_missing"])
                    + ": variants there were classified without frequency evidence, neither as rare nor as common.")
+    unjudged, total = meta.get("records_without_a_filter_verdict"), meta.get("variants")
+    if unjudged and total and unjudged >= 0.99 * total:
+        out.append(f"The variant caller wrote no filter verdict on {unjudged:,} of the {total:,} records analysed: its filtering step "
+                   "(for example FilterMutectCalls after Mutect2, or GATK's variant filtering) may not have been run on this file, "
+                   "so unfiltered calls, which hold many more artefacts, were analysed as given.")
+    if not meta.get("samples"):
+        out.append("The input named no sample (a list of sites, or a file without genotype columns): zygosity, read depth and allele fraction "
+                   "are unknown, so weak calls are not flagged and nothing rests on how the patient carries a variant.")
     if i["genome_build"] == "not checked":
         out.append("The genome build of the input was not checked (the check was switched off).")
     return out
@@ -456,7 +480,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             + "Symbolic records such as <DEL> are not interpreted. "
             "Each gene is read on its MANE Select transcript only: a change that is silent or intronic there can alter the protein of another transcript.",
             _patient_limit(run),
-        ] + _input_limits(meta, covered) + _sex_limits(sx),
+        ] + _input_limits(meta, covered) + _splice_limits(all_rows) + _sex_limits(sx),
     }
     # papers, open trials and drug labels for the listed variants, when `varanno evidence` has been run
     return _evidence.attach(rep, result_parquet)

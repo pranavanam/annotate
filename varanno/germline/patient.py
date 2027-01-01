@@ -457,7 +457,7 @@ def _pairing(x: _Ctx, i, notes) -> list[Evidence]:
     if level:
         out.append(Evidence(_code("PM3", level, "moderate"), cfg["strength_points"][level], "family", f"recessive gene, {why}"))
     elif recessive and not x.rare(i) and others:
-        notes.append("in trans evidence not used: the variant is too common (PM2 not met)")
+        notes.append("in trans evidence not used: the variant is not shown to be rare (PM2 not met: too common, or no usable population data here)")
     return out
 
 

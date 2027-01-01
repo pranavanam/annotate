@@ -225,3 +225,36 @@ def test_report_uses_the_sex_check():
     v = _variant(row | {"sample_gt": "het", "sample_dp": 26, "sample_alt_reads": 8, "sample_vaf": 0.31}, "germline", None, male=True)
     assert "single X chromosome of a male" in v["call_caution"]
     assert _variant(row | {"sample_gt": "het", "sample_dp": 26, "sample_alt_reads": 8, "sample_vaf": 0.31}, "germline", None, male=False)["call_caution"] is None
+
+
+def test_report_says_when_no_splice_predictions_were_loaded():
+    from varanno.report import _splice_limits
+    assert _splice_limits([]) == []
+    assert "No splice predictions" in _splice_limits([{"chrom": "1"}, {"chrom": "2", "openspliceai_ds_max": None}])[0]
+    assert _splice_limits([{"chrom": "1"}, {"chrom": "2", "openspliceai_ds_max": 0.0}]) == []
+
+
+def test_varscan_and_freebayes_read_counts():
+    """Records copied from public example files: VarScan from the Galaxy tool
+    tests (tools-iuc, varscan_mpileup_result1.vcf), FreeBayes from the same
+    collection (freebayes-phix174-test1.vcf). VarScan's AD is one number, the
+    variant reads, which the two-number reading of AD would miss."""
+    from varanno.vcf import _call
+    fmt = "GT:GQ:SDP:DP:RD:AD:FREQ:PVAL:RBQ:ABQ:RDF:RDR:ADF:ADR".split(":")
+    c = _call(fmt, "0/1:0:41:33:31:2:6.06%:9.8E-1:30:32:22:9:2:0", 1, "A", "AC")
+    assert (c["gt"], c["dp"], c["alt_reads"]) == ("het", 33, 2) and abs(c["vaf"] - 2 / 33) < 1e-9
+    fb = "GT:DP:AD:RO:QR:AO:QA:GL".split(":")
+    val = "0/1:9:7,2:7:478:2:70:-1.91487,0,-18.7749"
+    with_ad = _call(fb, val, 1, "A", "G")
+    drop = [i for i, k in enumerate(fb) if k != "AD"]       # older FreeBayes wrote no AD: RO and AO must give the same
+    without = _call([fb[i] for i in drop], ":".join(val.split(":")[i] for i in drop), 1, "A", "G")
+    assert with_ad == without and without["alt_reads"] == 2 and without["dp"] == 9
+
+
+def test_report_says_when_the_file_was_never_filtered():
+    from varanno.report import _input_limits
+    said = lambda meta: [x for x in _input_limits(meta, None) if "no filter verdict" in x]
+    assert said({"samples": {"sample": "S"}, "variants": 1000, "records_without_a_filter_verdict": 1000})
+    assert not said({"samples": {"sample": "S"}, "variants": 1000, "records_without_a_filter_verdict": 12})
+    assert not said({"samples": {"sample": "S"}, "variants": 1000})          # a run from before the count was kept
+    assert [x for x in _input_limits({"variants": 5}, None) if "named no sample" in x]

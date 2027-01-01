@@ -140,6 +140,20 @@ def _call(fmt: list[str], value: str, allele: int, ref: str = "", alt: str = "",
         out["gt"] = ("hom" if n_alt == len(idx) and len(idx) > 1 else "hemi" if n_alt == 1 and len(idx) == 1
                      else "het" if n_alt else "other_allele" if other else "ref")
     ad = [num(x) for x in d["AD"].split(",")] if d.get("AD") not in (None, ".", "") else None
+    if ad is not None and len(ad) == 1 and d.get("RD") not in (None, ".", ""):
+        # VarScan: AD is one number, the reads showing the variant, and RD the
+        # reads showing the reference. It counts for the first alternate allele.
+        ad = [num(d["RD"]), ad[0]] if allele == 1 else None
+    if ad is None:
+        # FreeBayes without AD, and Ion Torrent's caller: RO and AO (one AO per
+        # alternate allele); Ion Torrent's flow-corrected FRO and FAO come first.
+        for r_key, a_key in (("FRO", "FAO"), ("RO", "AO")):
+            if d.get(r_key) not in (None, ".", "") and d.get(a_key) not in (None, ".", ""):
+                try:
+                    ad = [num(d[r_key])] + [num(x) for x in d[a_key].split(",")]
+                except ValueError:
+                    ad = None
+                break
     if ad and allele < len(ad) and ad[allele] is not None:
         out["alt_reads"] = int(ad[allele])
         total = sum(x for x in ad if x is not None)
@@ -153,6 +167,11 @@ def _call(fmt: list[str], value: str, allele: int, ref: str = "", alt: str = "",
     if d.get("DP") not in (None, ".", ""):
         out["dp"] = int(float(d["DP"])) if out["dp"] is None else out["dp"]
     af = d.get("AF") if d.get("AF") not in (None, ".", "") else d.get("VAF")    # DeepVariant writes VAF
+    if af in (None, ".", "") and allele == 1 and str(d.get("FREQ", "")).endswith("%"):
+        try:
+            af = str(float(d["FREQ"].rstrip("%").replace(",", ".")) / 100)      # VarScan writes 6.06%
+        except ValueError:
+            af = None
     if out["vaf"] is None and af not in (None, ".", ""):
         parts = af.split(",")
         if allele - 1 < len(parts) and parts[allele - 1] not in (".", ""):
@@ -164,8 +183,9 @@ def read_vcf_calls(path: str | Path, samples: list[str]) -> Iterator[tuple[Recor
     """Like read_vcf, with each named sample's call for the alternate allele.
 
     Reads GT, AD, DP and AF (or VAF), the fields GATK, DeepVariant and
-    Mutect2 write, and the per-base and per-indel read counts of Strelka's
-    somatic caller and of SomaticSniper (see _own_counts).
+    Mutect2 write, the per-base and per-indel read counts of Strelka's
+    somatic caller and of SomaticSniper (see _own_counts), VarScan's RD, AD
+    and FREQ, and the RO and AO of FreeBayes and Ion Torrent's caller.
     """
     cols: dict[str, int] = {}
     with open_text(path) as fh:
