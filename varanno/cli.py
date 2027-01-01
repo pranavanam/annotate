@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 from .registry import PROFILES, load_registry
 
@@ -42,6 +43,8 @@ def main(argv=None) -> int:
     r.add_argument("--profile", choices=PROFILES, default="commercial")
     r.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
     r.add_argument("--cnv", help="tumour run: copy number segments from CNVkit (.cns) or GATK (.called.seg, .modelFinal.seg)")
+    r.add_argument("--purity", type=float, help="tumour run: fraction of tumour cells in the sample (0.1 to 1), for copy number")
+    r.add_argument("--ploidy", type=float, default=2.0, help="tumour run: average tumour ploidy, used with --purity (default 2)")
     r.add_argument("--fusions", help="tumour run: fusion calls from Arriba (fusions.tsv) or STAR-Fusion")
     r.add_argument("--regions", help="tumour run: BED file of the assay's target regions, for mutation burden on a panel")
 
@@ -60,6 +63,19 @@ def main(argv=None) -> int:
     rp.add_argument("--patient-id")
     rp.add_argument("--secondary-findings", action="store_true",
                     help="add the ACMG secondary findings section (exome or genome, and only when the patient agreed to receive them)")
+
+    df = sub.add_parser("diff", help="what changed between two runs of the same sample, e.g. after new ClinVar or CIViC bundles")
+    df.add_argument("old")
+    df.add_argument("new")
+    df.add_argument("--out", help="write the full list of changes here as JSON")
+
+    ra = sub.add_parser("reanalyse", help="rerun with the old run's settings against the current sources, and list what changed")
+    ra.add_argument("old", help="result table of the earlier run, or with --all the folder of stored runs")
+    ra.add_argument("--vcf", help="the sample's VCF")
+    ra.add_argument("--out", help="new result table (.parquet)")
+    ra.add_argument("--bundles", default="bundles")
+    ra.add_argument("--all", action="store_true", help="sweep a service's run folder: rerun every stored run whose sources have moved")
+    ra.add_argument("--check-only", action="store_true", help="with --all: say which runs are behind, rerun nothing")
 
     k = sub.add_parser("build-knowledge", help="derive gene roles and known oncogenic changes from the bundles")
     k.add_argument("--bundles", default="bundles")
@@ -136,10 +152,27 @@ def main(argv=None) -> int:
     elif args.cmd == "report":
         from .report import write
         print(json.dumps(write(args.result, args.out, args.panel, args.panel_name, args.patient_id, args.secondary_findings), indent=2))
+    elif args.cmd == "reanalyse":
+        from .compare import reanalyse, sweep
+        if args.all:
+            print(json.dumps(sweep(args.old, args.bundles, rerun=not args.check_only), indent=2))
+        else:
+            if not args.vcf or not args.out:
+                ap.error("reanalyse needs --vcf and --out (or --all for a folder of stored runs)")
+            d = reanalyse(args.old, args.vcf, args.bundles, args.out)
+            Path(args.out + ".changes.json").write_text(json.dumps(d, indent=2) + "\n")
+            print(json.dumps(d | {"changes": f"{d['changed']} written to {args.out}.changes.json"}, indent=2))
+    elif args.cmd == "diff":
+        from .compare import diff
+        d = diff(args.old, args.new)
+        if args.out:
+            Path(args.out).write_text(json.dumps(d, indent=2) + "\n")
+            d = d | {"changes": f"{d['changed']} written to {args.out}"}
+        print(json.dumps(d, indent=2))
     elif args.cmd == "run":
         from .pipeline import run
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions), indent=2))
+                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome), indent=2))
