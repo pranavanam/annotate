@@ -1,0 +1,66 @@
+# Broader names for a reported tumour type, used only to widen the condition
+# search on ClinicalTrials.gov, whose search knows synonyms but does not climb
+# from a subtype to its parent ("lung adenocarcinoma" alone misses trials
+# registered under "non-small cell lung cancer").
+#
+# Each entry: a pattern matched anywhere in the reported tumour type (lower
+# case), then the broader names to add. A placeholder until the tumour type
+# ontology of the main engine can supply parents; pass tumour_terms to
+# trials.match() to override.
+broader:
+  - match: "lung adenocarcinoma|adenocarcinoma of (the )?lung|lung squamous|squamous cell (lung|carcinoma of the lung)|large cell lung|nsclc|non[- ]small"
+    add: [non-small cell lung cancer, lung cancer]
+  - match: "small cell lung|sclc"
+    add: [lung cancer]
+  - match: "colon|rectal|rectum|colorectal"
+    add: [colorectal cancer]
+  - match: "melanoma"
+    add: [melanoma]
+  - match: "breast"
+    add: [breast cancer]
+  - match: "ovar|fallopian|primary peritoneal"
+    add: [ovarian cancer]
+  - match: "prostat"
+    add: [prostate cancer]
+  - match: "pancrea"
+    add: [pancreatic cancer]
+  - match: "cholangio|bile duct|biliary|gallbladder"
+    add: [biliary tract cancer, cholangiocarcinoma]
+  - match: "gastric|stomach|gastro-?o?esophageal|o?esophag"
+    add: [gastric cancer, esophageal cancer, gastroesophageal junction cancer]
+  - match: "hepatocellular|liver"
+    add: [hepatocellular carcinoma, liver cancer]
+  - match: "glioblastoma|glioma|astrocytoma|oligodendroglioma"
+    add: [glioma, brain tumor]
+  - match: "thyroid"
+    add: [thyroid cancer]
+  - match: "urothelial|bladder"
+    add: [urothelial carcinoma, bladder cancer]
+  - match: "renal|kidney"
+    add: [renal cell carcinoma, kidney cancer]
+  - match: "endometri|uterine"
+    add: [endometrial cancer, uterine cancer]
+  - match: "cervi"
+    add: [cervical cancer]
+  - match: "head and neck|oral cavity|oropharyn|laryn|hypopharyn|tongue"
+    add: [head and neck cancer, head and neck squamous cell carcinoma]
+  - match: "gastrointestinal stromal|\\bgist\\b"
+    add: [gastrointestinal stromal tumor, sarcoma]
+  - match: "sarcoma"
+    add: [sarcoma]
+  - match: "acute myeloid|\\baml\\b"
+    add: [acute myeloid leukemia, leukemia]
+  - match: "acute lymphoblastic|\\ball\\b"
+    add: [acute lymphoblastic leukemia, leukemia]
+  - match: "chronic myeloid|\\bcml\\b"
+    add: [chronic myeloid leukemia, leukemia]
+  - match: "chronic lymphocytic|\\bcll\\b"
+    add: [chronic lymphocytic leukemia, leukemia]
+  - match: "myelodysplas"
+    add: [myelodysplastic syndromes]
+  - match: "myeloma"
+    add: [multiple myeloma]
+  - match: "lymphoma"
+    add: [lymphoma]
+  - match: "neuroblastoma"
+    add: [neuroblastoma]

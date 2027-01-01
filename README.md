@@ -94,6 +94,81 @@ drops variants the named samples do not carry.
   below 10 reads is left undetermined and said so. Tumour-only runs conclude
   nothing about origin. These numbers are in `somatic/rules.yaml` for review.
 
+## Literature, trials and new approvals
+
+`varanno evidence` looks up, for each reportable variant of a `run` table,
+what has been published, which open trials ask for it and which US drug labels
+and EU authorised indications name it. `varanno report` then shows the result
+under each variant in four labelled sections, with a list of every source, request and retrieval time at
+the end of the report.
+
+    varanno evidence sample.parquet --country India   # writes sample.parquet.evidence.json
+    varanno report sample.parquet --out report.html   # picks the evidence file up
+    varanno approvals --since 2026-09-01              # FDA and EMA approvals and new indications naming a gene
+
+Three rules hold throughout (`varanno/evidence/`):
+
+- Nothing is shown without its source: every paper, trial and label row carries
+  its identifier and link, and the sentence that matched is quoted beside it.
+- The engine reports where a name was found, it does not interpret. A trial is
+  listed as asking for the alteration only when its own text names the variant,
+  its residue, its exon class or a mutation of the gene in the inclusion
+  criteria; records that ask for the absence of the alteration ("wild-type",
+  "no known EGFR mutation") are counted separately and never listed as matches.
+- Only gene names, variant names and the tumour type leave the machine. No
+  patient identifier is sent. A search that fails is reported as not searched,
+  never as "nothing found".
+
+Sources (licences recorded in `varanno/sources.yaml`):
+
+| Source | Used for | Terms |
+| --- | --- | --- |
+| Europe PMC | papers naming the variant; full text only of open-access articles; quotes only from CC BY and CC0 articles | metadata freely reusable, text under each article's licence |
+| ClinicalTrials.gov API v2 | open interventional trials by gene, variant and tumour type, with sites in the chosen country | free to use with credit and the retrieval date |
+| openFDA drug labels and Drugs@FDA | indications and restrictions naming the biomarker; first approval and latest indication change | CC0 |
+| EMA medicines tables | EU authorised indications and restrictions naming the biomarker; new authorisations and opinions | reuse allowed, commercial included, with EMA named as the source |
+| CDSCO (India) | not used | site not reachable from the build environment; PDF lists without a stated reuse licence, marked `confirm` |
+| LitVar / PubTator | not used | no explicit licence statement found, marked `confirm` |
+
+`varanno approvals` reads every application with an approval or efficacy
+supplement in the period, opens the current label and lists those whose
+indication names a cancer gene, marking drugs the curated therapy evidence does
+not yet hold. That is how a new approval reaches the report before the curated
+knowledge base catches up. An `OPENFDA_API_KEY` in the environment lifts the
+public rate limit (without it a four-month window takes a few minutes). For
+the European Union the same command reads the EMA tables: new authorisations,
+positive opinions on new medicines and positive opinions on changes to an
+indication (`--regulator fda,ema`).
+
+Measured against curation (`benchmarks/literature_recall.py`, 1 January 2027):
+of 208 papers that CIViC curators cite for ten well-known variants, the
+title-and-abstract search reaches 121 (58.2%), 146 (70.2%) with open full text
+and 151 (72.6%) with papers that name only the residue ("KRAS codon 12"), which
+are listed apart. Of the 102 cited papers whose full text Europe PMC holds, 98
+are found. The rest name the variant only in a table, a figure or full text that
+is not open access, which no openly licensed search can read. Those papers still
+reach the report through the curated evidence rows, so the two lists complement
+each other; the literature section is not a complete bibliography.
+
+Limits: approvals cover the United States and centrally authorised EU
+medicines; Indian (CDSCO) approvals are not covered yet. Matching
+is by text, which is why the matched sentence is always shown and eligibility
+must be confirmed in the trial record. Germline-only runs get literature only.
+
+Copy number changes and fusions listed by a tumour run are searched too. The
+reader says how exactly a record names the finding: the fusion itself
+("EML4-ALK"), a fusion or rearrangement of the gene with no partner named
+("ALK-positive", "ALK rearrangement"), amplification or deletion of the gene,
+positive status or overexpression (a different test, said so), or alterations
+of the gene in general. A record that asks only for a point mutation or an exon
+change of the same gene is not listed as a match for a fusion or amplification.
+
+Tumour-wide biomarkers are searched as well: a high mutation burden found by
+the run, and microsatellite instability when the laboratory states it
+(`varanno evidence sample.parquet --biomarker msi-high`; the pipeline does not
+call MSI itself). A record that asks for the opposite state ("MSS", "pMMR",
+"low TMB") is counted as excluding the biomarker.
+
 ## Measured on 31 December 2026
 
 All numbers are from real data on one 4-core machine. 153 tests pass.
@@ -126,6 +201,24 @@ variant, and PS1/PM5 only see the December 2025 release.
 | Of our benign calls, share that ClinVar agrees with | 99.86% | 99.55% |
 | Pathogenic called benign | 153 | 19 |
 | Benign called pathogenic | 137 | 7 |
+
+**How to read the hold-out numbers (audit, 1 January 2027).** Four things make
+these figures look better than a laboratory should expect in use:
+
+- The share of our calls "that ClinVar agrees with" is counted only among
+  variants that ClinVar resolved to pathogenic or benign during the year. A
+  confident call on a variant that laboratories still hold uncertain is not
+  counted at all. `benchmarks/germline_holdout.py ... vus` now scores those
+  variants too; it has not been run on the full data yet.
+- The rule settings (the PM1 window, the splice cut-offs, the PVS1 default)
+  were chosen while looking at this same hold-out. There is no untouched test
+  set, so expect somewhat lower figures on new data.
+- ClinVar's classes come from laboratories applying the same guideline to
+  much the same public data. High agreement shows that the engine applies the
+  rulebook as they do; it is not agreement with an independent clinical truth.
+  At one star a few large submitters dominate.
+- ClinVar is frozen at December 2025 for the engine, but ClinGen, GenCC,
+  gnomAD and the predictors are the current copies.
 | Opposite calls, share of all | 0.14% | 0.26% |
 
 **Rule changes after this table was measured (audit, germline rules 0.6).**
@@ -443,6 +536,12 @@ MANE Select. ClinVar writes 1,599 repeat changes in repeat-count form
   oncogenicity. The report marks those for the reviewer. Restricting it to
   oncogenic variants is a switch (`tiers.category_needs_oncogenic`), off by
   default because it removes 357 of 460 correct Tier I calls against ClinVar.
+- CIViC records that still cannot reach a small variant: internal tandem
+  duplications (FLT3, BCOR), domain-wide profiles (FLT3 TKD, ABL1 TKD, TP53
+  DNA binding domain), star alleles, profiles that combine two alterations,
+  and an insertion that CIViC names one way and HGVS another. A variant just
+  before a transcript is called `upstream` and named for the gene, but no
+  rule scores it; mitochondrial variants are not interpreted.
 - Panels are given as a gene list by the user. Gene lists of the common
   commercial panels are not shipped.
 - Somatic callers that write read counts in their own fields (Strelka's

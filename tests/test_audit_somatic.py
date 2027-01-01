@@ -94,3 +94,13 @@ def test_a_promoter_variant_gets_no_evidence_from_its_position_alone():
     from varanno.germline.engine import classify
     res = classify(row | {"clingen_hi_score": 3, "gencc_best_classification": "Definitive"}, G, have_frequency_data=True)
     assert res.classification == "uncertain" and not [e for e in res.evidence if e.points]
+
+
+def test_a_trial_for_every_change_but_this_one_is_not_a_match():
+    """'Any KRAS mutation other than G12C' was read as asking for G12C."""
+    from varanno.evidence.mentions import read_sentence, target
+    kras = target("KRAS", hgvs_p="p.Gly12Cys", aa_change="G12C", exon=2, consequence="missense", aliases={})
+    for s in ("Any KRAS mutation other than G12C.", "KRAS mutations except for G12C are allowed.", "KRAS mutation, but not G12C."):
+        assert read_sentence(s, kras).negated, s
+    for s in ("Documented KRAS G12C mutation.", "KRAS G12C mutation, not previously treated.", "KRAS mutation (G12C, G12D or G12V)."):
+        assert not read_sentence(s, kras).negated, s

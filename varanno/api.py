@@ -74,11 +74,14 @@ def create_app(bundles: str | None = None, data: str | None = None, api_key: str
         vcf.write_bytes(body)
         try:
             summary = run(vcf, d / "result.parquet", bundles, sample, tumour, normal, ancestry, tumour_type, profile, purity=purity, ploidy=ploidy)
-        except (ValueError, KeyError) as e:
+        except Exception as e:
+            # whatever went wrong, the upload is patient data and is not left behind in a folder no request can reach
             for f in d.iterdir():
                 f.unlink()
             d.rmdir()
-            raise HTTPException(400, str(e))
+            if isinstance(e, (ValueError, KeyError)):
+                raise HTTPException(400, str(e))
+            raise
         (d / "summary.json").write_text(json.dumps(summary, indent=2))
         return JSONResponse({"id": run_id, "summary": summary}, status_code=201)
 
