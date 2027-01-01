@@ -23,6 +23,22 @@ def load_knowledge(bundle_root, profile: str = "commercial") -> Knowledge:
     return Knowledge.load(p.get("civic"), p.get("oncogenic"), rec, p.get("doid"))
 
 
+def established(row, kb) -> str | None:
+    """An existing expert classification of this variant as oncogenic or
+    disease-causing, as the words for the tier basis; None without one. The
+    same records `run` shows as the reported class: a CIViC assertion, a
+    ClinVar somatic classification with stated criteria, or a ClinVar
+    germline classification at two stars or more."""
+    from ..pipeline import known_germline, known_somatic
+    cls, basis = known_somatic(row, kb)
+    if cls in ("oncogenic", "likely_oncogenic"):
+        return f"the variant is classified {cls.replace('_', ' ')} by {basis}"
+    cls, basis = known_germline(row)
+    if cls in ("pathogenic", "likely_pathogenic"):
+        return f"the variant is classified {cls.replace('_', ' ')} (germline) by {basis}"
+    return None
+
+
 def classify_file(annotated, out, bundle_root, tumour_type: str | None = None, rules_path=None, profile: str = "commercial") -> dict:
     rules, grules = load_rules(rules_path), load_germline_rules()
     kb = load_knowledge(bundle_root, profile)
@@ -32,7 +48,7 @@ def classify_file(annotated, out, bundle_root, tumour_type: str | None = None, r
     onc_c, onc_p, onc_codes, onc_ev, tiers, basis, recs, orig, orig_why = [], [], [], [], [], [], [], [], []
     for row in rows_of(t):
         o = oncogenicity(row, kb, rules, grules, have_frequency_data=have_freq and (covered is None or row.get("chrom") in covered))
-        tr = tier(row, kb, rules, o, tumour_type)
+        tr = tier(row, kb, rules, o, tumour_type, established=established(row, kb))
         og = origin(row, rules)
         orig.append(og[0]); orig_why.append(og[1])
         onc_c.append(o.classification); onc_p.append(o.points)

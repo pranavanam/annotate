@@ -4,7 +4,7 @@
 # STATUS: draft, not clinically validated. Every threshold below must be
 # signed off before any clinical use.
 
-version: "0.11-draft"
+version: "0.12-draft"
 
 # Points framework: Tavtigian et al. 2020 (Hum Mutat 41:1734), the Bayesian
 # form of ACMG/AMP 2015. Supporting 1, moderate 2, strong 4, very strong 8.
@@ -33,6 +33,26 @@ frequency:
   # BA1: stand-alone benign. ACMG default 5% (Ghosh et al. 2018). Applied to
   # the highest frequency across populations, so no ancestry can hide it.
   ba1_min_af: 0.05
+  # What BA1 (and BS1) are tested on.
+  #  faf: gnomAD's filtering allele frequency: the lower bound of the 95%
+  #    confidence interval of the highest frequency among the continental
+  #    groups, founder groups (Ashkenazi, Finnish, Amish) left out. ClinGen's
+  #    instruction to its expert panels (Variant Curation Expert Panel Review
+  #    Committee, communication of 23 June 2025: the exome and genome
+  #    combined "Grpmax Filtering AF" "is the allele frequency VCEPs should
+  #    use when applying BA1 and BS1"), gnomAD's own advice (Gudmundsson
+  #    2022, Hum Mutat 43:1012), and the sense of the BA1 definition itself
+  #    (Ghosh 2018: ">0.05 in any general continental population dataset of
+  #    at least 2,000 observed alleles"; Finnish excluded as a founder
+  #    population). A 5% frequency resting on a handful of alleles, or seen
+  #    only in a founder group, no longer calls a variant benign.
+  #  af: the highest plain frequency in any group, the rule before 0.12.
+  # PM2 (rarity) still reads the highest plain frequency anywhere, the
+  # patient's own population included: that is the cautious side for PM2.
+  benign_frequency: faf
+  # Used where a row has no filtering frequency: the group that gives the
+  # maximum must hold at least this many alleles (Ghosh 2018).
+  ba1_min_alleles: 2000
   # Variants exempt from BA1 (and BS1): common, yet with a plausible disease
   # role. ClinGen SVI list, Ghosh et al. 2018 (Hum Mutat 39:1525) Table 1.
   # Matched by ClinVar variation id, or by gene and coding name on MANE
@@ -90,8 +110,11 @@ frequency:
   # as the patient's own population; `population_column` is the column
   # holding the frequency in one gnomAD group.
   other_populations:
-    - {column: gnomad_joint_af_max, name: "gnomAD exomes and genomes together", population_column: "gnomad_joint_af_{group}"}
-    - {column: genomeindia_af, name: "GenomeIndia, 9,768 Indian genomes", ancestries: [ind]}
+    # faf_column: the source's own filtering allele frequency, read for BA1/BS1.
+    # counts_for_benign: a source without one still counts for BA1/BS1 by its
+    # plain frequency (GenomeIndia: 19,536 alleles, no bottleneck).
+    - {column: gnomad_joint_af_max, name: "gnomAD exomes and genomes together", population_column: "gnomad_joint_af_{group}", faf_column: gnomad_joint_faf95_max}
+    - {column: genomeindia_af, name: "GenomeIndia, 9,768 Indian genomes", ancestries: [ind], counts_for_benign: true}
   # --ancestry codes that are not gnomAD groups, and the gnomAD group read for them.
   ancestries:
     ind: {gnomad: sas}
@@ -99,9 +122,10 @@ frequency:
 predictors:
   # PP3/BP4 points by score interval, from Table 1 of Bergquist et al. 2025
   # (Genet Med 27:101402), the ClinGen SVI calibration. Intervals are
-  # inclusive. Benign evidence stops at -3 for AlphaMissense in that table.
-  # Transcribed from an extracted copy of the table: check against the
-  # printed table before clinical use.
+  # inclusive. Benign evidence stops at -3 for AlphaMissense in that table
+  # (strong benign and very strong were never reached). Checked number by
+  # number against Table 1 of the paper's full text (PMC12208618) on
+  # 1 January 2027.
   alphamissense:
     column: alphamissense_am_pathogenicity
     intervals:
@@ -121,14 +145,32 @@ lof:
   # Loss of function must be a known disease mechanism for the gene.
   # Established: ClinGen haploinsufficiency score 3 (sufficient evidence).
   clingen_hi_established: [3]
-  # Presumed: the gene has a GenCC gene-disease classification at one of these
-  # levels but no ClinGen dosage verdict (most recessive disease genes).
-  # presumed_strength_drop lowers PVS1 by that many levels for such genes.
-  # Measured on the chromosome 3 hold-out (README): with 0, 68% of new
-  # pathogenic variants are called and 2 of 1,819 pathogenic calls are wrong;
-  # with 1, 16% are called and none are wrong. 0 is the draft default and is
-  # a decision for the clinical geneticist. Set presumed_gencc to [] to
-  # require the ClinGen verdict.
+  # Without that verdict (most recessive disease genes) the test of Abou
+  # Tayoun et al. 2018, Table 1 ("Criteria for LoF disease mechanism") is
+  # applied, from GenCC gene-disease validity and the loss-of-function
+  # variants ClinVar already holds for the gene (`varanno build-knowledge`
+  # counts them into the `lofcounts` bundle):
+  #   full strength: validity Strong or Definitive AND 3 or more
+  #     loss-of-function variants classified pathogenic AND they are more
+  #     than 10% of the gene's pathogenic variants AND they lie in more than
+  #     one exon (single-exon genes excepted);
+  #   lowered: validity at least Moderate AND 2 or more loss-of-function
+  #     variants associated with the disease, in more than one exon. The
+  #     paper lowers by one level when a null mouse model also shows the
+  #     disease and by two when it is one or the other; no mouse data is
+  #     loaded, so it is two here;
+  #   otherwise PVS1 is not applied at any strength.
+  # Our stand-in for the paper's "pathogenic without PVS1": classified
+  # Pathogenic (not only Likely pathogenic) in ClinVar at one star or more,
+  # since loss of function with rarity alone reaches only Likely pathogenic.
+  # mechanism: gencc_only restores the rule before 0.12 (validity alone, using
+  # presumed_gencc and presumed_strength_drop below; these two are also what
+  # is used when the lofcounts bundle is not loaded).
+  # Measured on the hold-out and on healthy exomes: README, "Consensus
+  # defaults, 2 January 2027".
+  mechanism: table1
+  full: {validity: [Definitive, Strong], min_pathogenic_lof: 3, min_lof_share: 0.10}
+  reduced: {validity: [Definitive, Strong, Moderate], min_reported_lof: 2, drop: 2}
   presumed_gencc: [Definitive, Strong]
   presumed_strength_drop: 0
   # A truncation that escapes decay, or an in-frame exon skip, is strong when
@@ -372,3 +414,26 @@ sex_check:
   min_variants: 100
   male_max_heterozygous: 0.25
   female_min_heterozygous: 0.35
+
+# The report. A pathogenic or likely pathogenic finding whose CALL is in doubt
+# for one of these reasons is listed in a section of its own, "to confirm by a
+# second method before reporting", not among the findings. The class is not
+# changed: a real disease variant can lie at such a site.
+#   gnomad_failed_site     the population data marks the site as failing its
+#                          quality filters. gnomAD: such variants "should be
+#                          interpreted with caution" (Gudmundsson 2022). In the
+#                          Genome in a Bottle exomes all 25 checkable findings
+#                          at such sites were false and none of the 19 real
+#                          ones sat at one; 0.8% of ClinVar's pathogenic
+#                          variants do.
+#   segmental_duplication  the position has a near-identical copy elsewhere
+#                          (needs the giab_segdups bundle). Not on by default:
+#                          add it to route those findings the same way.
+# Basis: ACMG technical standard for sequencing (Rehder 2021, Genet Med
+# 23:1399): "In the absence of a validated approach, laboratories should
+# continue orthogonal confirmation", and in regions of high homology
+# "confirmation of variant calls using gene-specific ancillary technology may
+# be necessary". An empty list puts every finding back in the main section
+# with only its caution, as before rules 0.12.
+report:
+  needs_confirmation: [gnomad_failed_site]

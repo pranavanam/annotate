@@ -38,8 +38,11 @@ def test_frequency_flows_into_classification(tmp_path):
     common = classify(rows["chr7:3000:A>T"], rules, have_frequency_data=True)
     # 21% in gnomAD, but gnomAD failed the site (AS_VQSR): no frequency evidence either way
     assert common.classification == "uncertain" and common.evidence[0].code == "frequency_not_used" and common.points == 0
-    passed = classify(rows["chr7:3000:A>T"] | {"gnomad_filter": "PASS"}, rules, have_frequency_data=True)
+    passed = classify(rows["chr7:3000:A>T"] | {"gnomad_filter": "PASS", "gnomad_faf95_max": 0.2}, rules, have_frequency_data=True)
     assert passed.classification == "benign" and passed.evidence[0].code == "BA1"
+    # the test file gives neither the cautious estimate nor the number of alleles behind the 21%: not enough for BA1
+    bare = classify(rows["chr7:3000:A>T"] | {"gnomad_filter": "PASS"}, rules, have_frequency_data=True)
+    assert bare.classification == "uncertain" and bare.evidence[0].code == "BA1_not_reached"
     rare = classify(rows["chr1:1000:G>A"], rules, have_frequency_data=True)
     assert rare.to_dict()["codes"] == "PM2_Supporting(+1)"
     absent = classify(rows["chr2:42:C>G"], rules, have_frequency_data=True)

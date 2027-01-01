@@ -105,7 +105,8 @@ def build(bundle_root, version: str) -> dict:
         f2 / "data.parquet", compression="zstd")
     m2 = write_manifest(f2, reg["oncogenic"], version, p["clinvar"], len(known), {"key": "knowledge"})
     m3 = build_pathogenic_aa(bundle_root, version, gm=gm)
-    return {"pathogenic_aa": {"rows": m3["rows"]}, "generoles": {"rows": m1["rows"], "tsg": sum(r["tsg"] for r in role_rows), "oncogene": sum(r["oncogene"] for r in role_rows)},
+    m4 = build_lof_counts(bundle_root, version, gm=gm)
+    return {"pathogenic_aa": {"rows": m3["rows"]}, "lofcounts": {"rows": m4["rows"]}, "generoles": {"rows": m1["rows"], "tsg": sum(r["tsg"] for r in role_rows), "oncogene": sum(r["oncogene"] for r in role_rows)},
             "oncogenic": {"rows": m2["rows"]}}
 
 
@@ -141,3 +142,52 @@ def build_pathogenic_aa(bundle_root, version: str, gm: GeneModels | None = None,
         [("gene", pa.string()), ("protein_pos", pa.int32())])), folder / "benign_residues.parquet", compression="zstd")
     return write_manifest(folder, load_registry()["pathogenic_aa"], version, src, len(rows),
                           {"key": "knowledge", "min_stars": min_stars, "benign_missense_residues": len(benign), "clinvar_input": Path(src).parent.name})
+
+
+def build_lof_counts(bundle_root, version: str, gm: GeneModels | None = None, clinvar_parquet=None, min_stars: int = 1) -> dict:
+    """Per gene, how many loss-of-function variants ClinVar already holds as
+    disease-causing, for the test of Abou Tayoun et al. 2018 (Table 1) of
+    whether loss of function is a disease mechanism of the gene.
+
+    pathogenic_lof   classified Pathogenic (not only Likely pathogenic) at
+                     min_stars or more. The paper asks for variants that are
+                     pathogenic "without PVS1"; ClinVar does not record which
+                     criteria a submitter used, and Pathogenic is the stand-in,
+                     because loss of function with rarity alone reaches only
+                     Likely pathogenic.
+    reported_lof     Pathogenic or Likely pathogenic.
+    pathogenic_all   all the gene's Pathogenic or Likely pathogenic variants.
+    lof_locations    distinct exons (and splice sites) the loss-of-function
+                     variants lie in: the paper wants more than one.
+    clinvar_parquet lets a benchmark count from an older release."""
+    from ..benchmark.temporal import CLASS_SQL
+    p = _paths(bundle_root)
+    gm = gm or GeneModels.load(p.get("ensembl") or p["genemodels"])
+    src = str(clinvar_parquet or p["clinvar"])
+    genes: dict[str, dict] = {}
+    for chrom, pos, ref, alt, sig in duckdb.sql(
+            f"SELECT chrom,pos,ref,alt,clnsig FROM read_parquet('{src}') "
+            f"WHERE stars >= {int(min_stars)} AND length(ref) <= 300 AND length(alt) <= 300 AND {CLASS_SQL.format(c='clnsig')} = 'P'").fetchall():
+        c = gm.annotate(chrom, pos, ref, alt)
+        if not c.gene:
+            continue
+        g = genes.setdefault(c.gene, {"gene": c.gene, "pathogenic_lof": 0, "reported_lof": 0, "pathogenic_all": 0, "where": set()})
+        g["pathogenic_all"] += 1
+        if c.lof_type and c.lof_type not in ("start_loss",):
+            g["reported_lof"] += 1
+            g["pathogenic_lof"] += sig.startswith("Pathogenic")      # Pathogenic, or Pathogenic/Likely_pathogenic across submitters
+            g["where"].add(c.exon if c.exon and c.intron_offset is None else f"splice site near {pos // 20}")
+    rows = []
+    one_exon = {t.gene: len(t.exons) == 1 for ts in gm.by_chrom.values() for t in ts}
+    for g in sorted(genes.values(), key=lambda g: g["gene"]):
+        t = one_exon.get(g["gene"])
+        rows.append({"gene": g["gene"], "pathogenic_lof": int(g["pathogenic_lof"]), "reported_lof": g["reported_lof"],
+                     "pathogenic_all": g["pathogenic_all"], "lof_locations": len(g["where"]),
+                     "single_exon": bool(t)})
+    folder = Path(bundle_root) / "lofcounts" / version
+    folder.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.Table.from_pylist(rows, schema=pa.schema(
+        [("gene", pa.string()), ("pathogenic_lof", pa.int32()), ("reported_lof", pa.int32()), ("pathogenic_all", pa.int32()),
+         ("lof_locations", pa.int32()), ("single_exon", pa.bool_())])), folder / "data.parquet", compression="zstd")
+    return write_manifest(folder, load_registry()["lofcounts"], version, src, len(rows),
+                          {"key": "gene", "min_stars": min_stars, "clinvar_input": Path(src).parent.name})

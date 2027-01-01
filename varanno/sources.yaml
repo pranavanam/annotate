@@ -252,6 +252,12 @@ sources:
     commercial_use: "yes"
     url: https://github.com/pranavanam/annotate
     reviewed: 2026-12-31
+  lofcounts:
+    layer: derived-lof-mechanism
+    licence: derived by varanno from ClinVar (public domain)
+    commercial_use: "yes"
+    url: https://github.com/pranavanam/annotate
+    reviewed: 2027-01-01
   tcga:
     layer: somatic-recurrence
     licence: NIH open access (unrestricted-access tier of the Genomic Data Commons); cite TCGA and GDC, no re-identification

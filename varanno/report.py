@@ -82,6 +82,26 @@ def _quality() -> dict:
     return _QUALITY
 
 
+CONFIRM_TITLE = "Pathogenic or likely pathogenic calls to confirm by a second method before reporting"
+CONFIRM_NOTE = ("The classification of these variants stands, but the call itself is in doubt: the site fails the population data's own "
+                "quality filters{dups}. Calls at such sites are often artefacts that short-read sequencing repeats from person to "
+                "person (in seven healthy reference exomes, all 25 that could be checked were false and no true finding sat at one). "
+                "ACMG's sequencing standard asks for orthogonal confirmation where no validated alternative exists; treat these as not "
+                "found until a second method shows them.")
+
+
+def _confirm_reasons() -> list[str]:
+    """report.needs_confirmation in the germline rules: which doubts about a call move a finding to the confirmation section."""
+    from .germline.engine import load_rules
+    return list((load_rules().get("report") or {}).get("needs_confirmation") or [])
+
+
+def needs_confirmation(r: dict, reasons: list[str]) -> bool:
+    if "gnomad_failed_site" in reasons and r.get("gnomad_filter") not in (None, "", ".", "PASS"):
+        return True
+    return "segmental_duplication" in reasons and bool(r.get("in_segmental_duplication"))
+
+
 def call_caution(r: dict, role: str, somatic: bool) -> str | None:
     """Why the call itself, not its interpretation, needs a second look.
     Nothing is removed for this: a weakly supported call of a serious
@@ -174,7 +194,7 @@ def _variant(r: dict, mode: str, covered: set | None = None, male: bool = False)
         # gene-wide evidence ("PALB2 mutation") applied to a variant whose own effect is not established
         "tier_caution": ("The tier rests on evidence for mutations of this gene in general, and this variant's own oncogenicity is "
                          f"{(r.get('reported_class') or 'uncertain').replace('_', ' ')}. Confirm that the evidence applies to it.")
-        if somatic and records and records[0].get("match") != "exact" and r.get("reported_class") not in ONC else None,
+        if somatic and records and records[0].get("match") != "exact" and not records[0].get("held") and r.get("reported_class") not in ONC else None,
         "class_without_patient": r.get("germline_class_without_patient") if not somatic else None,
         "patient_notes": json.loads(r.get("patient_notes") or "[]") if not somatic else [],
         "phenotype_match": json.loads(r.get("phenotype_match") or "null") if not somatic else None,
@@ -436,6 +456,8 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
     rows = [r for r in all_rows if r.pop("_in_panel")]
     sections: list[dict] = []
     add = lambda title, note, items: sections.append({"title": title, "note": note, "variants": items})
+    reasons = _confirm_reasons()
+    confirm_note = CONFIRM_NOTE.format(dups=", or the position lies in a segmental duplication" if "segmental_duplication" in reasons else "")
     by = lambda r: (r.get("csq_gene") or "", r["pos"])
     if mode == "tumour":
         som = [r for r in rows if r["report_as"] == "somatic"]
@@ -448,10 +470,14 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         add("Other oncogenic or likely oncogenic somatic variants (Tier III)",
             "Oncogenic by the ClinGen/CGC/VICC standard, with no curated therapy, diagnostic or prognostic evidence found.", [_variant(r, mode, covered, male) for r in onc3])
         und = [r for r in t12 + onc3 if r.get("origin") == "undetermined"]
+        gplp = sorted((r for r in germ if r.get("reported_class") in P_LP), key=by)
+        doubt = [r for r in gplp if needs_confirmation(r, reasons)]
         add("Germline findings in the matched normal",
             "Pathogenic or likely pathogenic variants carried by the normal sample. These are inherited findings: confirm in an "
             "accredited germline test and offer genetic counselling before reporting.",
-            [_variant(r, mode, covered, male) for r in sorted((r for r in germ if r.get("reported_class") in P_LP), key=by)])
+            [_variant(r, mode, covered, male) for r in gplp if r not in doubt])
+        if doubt:
+            add(CONFIRM_TITLE, confirm_note, [_variant(r, mode, covered, male) for r in doubt])
         clash = [r for r in som if r.get("oncogenicity_class") in ONC and r.get("reported_class") not in ONC] + \
                 [r for r in germ if r.get("germline_class") in P_LP and r.get("reported_class") not in P_LP]
         if clash:
@@ -464,7 +490,9 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         counts = {"somatic_or_undetermined": len(som), "germline": len(germ), "origin_undetermined_among_reported": len(und),
                   "somatic_uncertain_or_benign_not_listed": len(som) - len(t12) - len(onc3)}
     else:
-        plp = sorted((r for r in rows if r.get("reported_class") in P_LP), key=by)
+        plp_all = sorted((r for r in rows if r.get("reported_class") in P_LP), key=by)
+        doubt = [r for r in plp_all if needs_confirmation(r, reasons)]
+        plp = [r for r in plp_all if r not in doubt]
         vus = sorted((r for r in rows if r.get("reported_class") == "uncertain"
                       and json.loads(r.get("germline_evidence") or "[]") and (r.get("germline_points") or 0) >= 3), key=by)
         add("Pathogenic and likely pathogenic variants", "ACMG/AMP classification. Zygosity and the gene's inheritance pattern decide "
@@ -472,10 +500,12 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         add("Variants of uncertain significance closest to likely pathogenic",
             "Uncertain variants with three or more points of pathogenic evidence (likely pathogenic starts at six). Listed for review, not as findings.",
             [_variant(r, mode, covered, male) for r in vus])
+        if doubt:
+            add(CONFIRM_TITLE, confirm_note, [_variant(r, mode, covered, male) for r in doubt])
         clash = sorted((r for r in rows if r.get("germline_class") in P_LP and r.get("reported_class") not in P_LP), key=by)
         if clash:
             add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode, covered, male) for r in clash])
-        counts = {"pathogenic_or_likely": len(plp), "uncertain_listed": len(vus),
+        counts = {"pathogenic_or_likely": len(plp), "pathogenic_or_likely_to_confirm_first": len(doubt), "uncertain_listed": len(vus),
                   "uncertain_not_listed": n_uncertain - len(vus), "benign_or_likely_not_listed": n_benign}
     gc = run.get("germline_cnv") or {}
     if gc:

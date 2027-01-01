@@ -86,7 +86,7 @@ def test_events_are_tiered_from_matching_evidence():
     assert sv.tier_event({"type": "amplification", "gene": "ERBB2"}, ev, kb, RULES, "breast cancer").tier == "I-B"
     assert sv.tier_event({"type": "deletion", "gene": "ERBB2"}, ev, kb, RULES, None).tier == "III"      # a deletion is not an amplification
     loss = sv.tier_event({"type": "deletion", "gene": "PTEN"}, ev, kb, RULES, "melanoma")
-    assert loss.tier == "II-C" and "confirm" in loss.basis
+    assert loss.tier == "II-D" and "confirm" in loss.basis
 
 
 def test_purity_turns_a_diluted_ratio_back_into_tumour_copies():
