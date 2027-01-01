@@ -167,15 +167,16 @@ def test_report_shows_heteroplasmy():
     assert "heteroplasmy" in html and "heterozygous" not in html and "in all copies in" in html
 
 
-def test_lineage_frequency_is_strong_benign_not_stand_alone():
+def test_lineage_frequency_is_off_by_default_and_strong_benign_when_on():
     rules = load_rules(None)
     row = {"chrom": "MT", "csq_consequence": "missense", "gnomad_mito_an": 56000, "gnomad_mito_filter": "PASS",
            "gnomad_mito_af_hom": 0.003, "gnomad_mito_af_het": 0.0, "gnomad_mito_faf_hapmax_hom": 0.05, "gnomad_mito_hapmax": "K"}
-    r = classify(row, rules, have_frequency_data=True)
+    assert "lineage_min_af" not in rules["mitochondrial"]                  # off unless the laboratory switches it on
+    assert classify(row, rules, have_frequency_data=True).evidence == []
+    on = {**rules, "mitochondrial": rules["mitochondrial"] | {"lineage_min_af": 0.01}}
+    r = classify(row, on, have_frequency_data=True)
     assert [e.code for e in r.evidence] == ["BS1"] and "lineage K" in r.evidence[0].detail and r.classification == "likely_benign"
-    assert classify(row | {"gnomad_mito_faf_hapmax_hom": 0.004}, rules, have_frequency_data=True).evidence == []
-    off = {**rules, "mitochondrial": {k: v for k, v in rules["mitochondrial"].items() if k != "lineage_min_af"}}
-    assert classify(row, off, have_frequency_data=True).evidence == []
+    assert classify(row | {"gnomad_mito_faf_hapmax_hom": 0.004}, on, have_frequency_data=True).evidence == []
 
 
 def test_mitotip_counts_only_in_the_outer_quarters(tmp_path):
