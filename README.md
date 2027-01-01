@@ -202,6 +202,27 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Tumour type and mutation burden, 1 January 2027
+
+`varanno ingest doid doid.obo` loads the Disease Ontology (CC0), the hierarchy
+CIViC names its diseases by. `--tumour-type` accepts a name, a common short
+form (NSCLC, AML, CRC, GIST, HCC) or a DOID. Evidence counts as the patient's
+tumour type when its disease is the reported type or a broader class of it:
+evidence in lung non-small cell carcinoma covers lung adenocarcinoma, and no
+longer matches on a shared word alone. When the reported type is the broader
+one, `tiers.broader_tumour_type_counts` decides (default yes, and the basis
+asks for the subtype to be confirmed). A type the hierarchy cannot place is
+matched by words as before, and the run record says how the type was read.
+4,931 of 5,307 CIViC records carry an id found in the hierarchy.
+
+A tumour run also gives mutation burden: somatic protein-changing mutations
+per megabase of coding sequence. For a panel pass the assay's target regions
+(`varanno run ... --regions panel.bed`); without them the territory is all
+MANE Select coding sequence (33.4 megabases), right only for an exome or
+genome. Settings are in `somatic/rules.yaml` under `tmb`. The number is not
+calibrated against a reference assay: the cut-off of 10 is a setting, and the
+run never calls a territory under 0.8 megabases high.
+
 ### Variant names (HGVS), 1 January 2027
 
 Every variant gets a coding name and, where it applies, a protein name on the

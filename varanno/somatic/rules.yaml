@@ -1,5 +1,5 @@
 # Somatic rules as data. Draft, not clinically validated.
-version: 0.2-draft
+version: "0.3-draft"
 
 # Oncogenicity: ClinGen/CGC/VICC standard operating procedure
 # (Horak et al. 2022, Genet Med 24:986). Points as in that paper.
@@ -52,6 +52,13 @@ tiers:
   evidence_types: [PREDICTIVE, DIAGNOSTIC, PROGNOSTIC]
   same_tumour: {A: "I-A", B: "I-B", C: "II-C", D: "II-D"}
   other_tumour: {A: "II-C", B: "II-C", C: "II-C", D: "II-D"}
+  # Tumour type is matched through the Disease Ontology: evidence counts as
+  # the patient's tumour type when its disease is the reported type or a
+  # broader class of it (evidence in lung carcinoma covers lung adenocarcinoma).
+  # When the reported type is the broader one ("lung cancer" against evidence
+  # in lung adenocarcinoma) this setting decides; the basis then asks for the
+  # subtype to be confirmed.
+  broader_tumour_type_counts: true
   # Gene-wide and exon-wide CIViC profiles ("KRAS MUTATION") count only for
   # variants that change the protein.
   # When true, they count only for variants classified oncogenic or likely
@@ -72,3 +79,16 @@ origin:
   germline_min_normal_vaf: 0.25
   somatic_max_normal_vaf: 0.02
   somatic_max_normal_alt_reads: 1
+
+# Tumour mutation burden. Draft settings for review: assays differ in what
+# they count (some count synonymous changes, some leave out known drivers),
+# and a cut-off carries over from one assay to another only after calibration.
+tmb:
+  consequences: [missense, stop_gained, frameshift, inframe_insertion, inframe_deletion,
+                 start_lost, stop_lost, splice_donor, splice_acceptor]
+  count_synonymous: false
+  min_tumour_vaf: 0.05
+  min_tumour_depth: 25
+  tumour_only_max_population_af: 0.0     # without a normal: keep only variants never seen in the population data
+  min_megabases: 0.8                     # below this the number is reported with a warning and never called high
+  high_at: 10                            # mutations per megabase

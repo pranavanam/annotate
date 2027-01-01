@@ -51,7 +51,7 @@ def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
 
 
 def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = None, normal: str | None = None,
-        ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial") -> dict:
+        ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None) -> dict:
     names = sample_names(vcf)
     if normal and not tumour:
         raise ValueError("a normal sample needs a tumour sample")
@@ -84,11 +84,23 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
     t = t.append_column("reported_class", pa.array(cls)).append_column("reported_basis", pa.array(basis))
     pq.write_table(t, out, compression="zstd")
     summary["reported_from_existing_expert_classification"] = known
+    if tumour:
+        from .bundle import find_bundles
+        from .somatic import burden as tmb
+        from .somatic.engine import load_rules
+        gm = next((b["path"] for b in find_bundles(bundle_root) if "/genemodels/" in str(b["path"])), None)
+        if gm:
+            territory = tmb.coding_territory(gm)
+            if regions:
+                territory = tmb.intersect(territory, tmb.read_bed(regions))
+            summary["tmb"] = tmb.burden(rows, load_rules(), territory, has_normal=normal is not None, whole_coding=regions is None)
     # keep the run's settings beside the table, for the report and for audit
     meta = Path(str(out) + ".run.json")
     rec = json.loads(meta.read_text())
     rec["run"] = {"mode": summary["mode"], "samples": roles, "ancestry": ancestry, "tumour_type": tumour_type,
                   "germline_rules": summary["germline"]["rules_version"],
-                  "somatic_rules": summary["somatic"]["rules_version"] if tumour else None}
+                  "somatic_rules": summary["somatic"]["rules_version"] if tumour else None,
+                  "tumour_type_read_as": summary["somatic"].get("tumour_type_read_as") if tumour else None,
+                  "regions": str(regions) if regions else None, "tmb": summary.get("tmb")}
     meta.write_text(json.dumps(rec, indent=2) + "\n")
     return summary
