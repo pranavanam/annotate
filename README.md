@@ -644,8 +644,8 @@ matching cancer role.
 
 Limits: the readers follow the callers' documented formats and have not yet
 been run on real output from a production pipeline; tumour purity and ploidy
-are not modelled; structural-variant VCFs (Manta and others) are not read yet;
-profiles that combine a fusion with a point mutation (`BCR::ABL1 Fusion AND
+are not modelled (see the purity option below); structural-variant VCFs are
+read since the section below; profiles that combine a fusion with a point mutation (`BCR::ABL1 Fusion AND
 ABL1 T315I`) are not matched; CIViC's "loss" can mean lost expression, and the
 basis says so when such a record sets the tier.
 
@@ -668,6 +668,74 @@ agreement (`copy_number.build_check` in the somatic rules; the two GRCh37
 files score 89% and 86%; the 97% cut-off is not yet confirmed on a real
 GRCh38 file). Fusions are matched by gene name, so they are not refused, but
 the run notes how many breakpoints lie outside their gene on GRCh38.
+
+### Structural variants from DNA (Manta, GRIDSS, Delly, Lumpy, SvABA), 1 January 2027
+
+```
+varanno run tumour.vcf --tumour T --normal N --tumour-type "glioblastoma" \
+    --sv somaticSV.vcf.gz --out result.parquet
+```
+
+`--sv` takes the structural variant VCF of a DNA caller. One reader
+(`varanno/somatic/sv_vcf.py`) covers the callers that follow the VCF breakend
+notation: Manta, GRIDSS (and GRIPSS/PURPLE output), Delly, Lumpy/Smoove and
+SvABA, with each caller's own read-count fields. A junction is two
+breakpoints, each with the side of the chromosome that stays attached. From
+that and the strands of the genes at the two ends:
+
+- **Gene fusion**: the 5' gene keeps its start and the 3' gene its end. It is
+  tiered from CIViC exactly like a fusion from RNA. The reading frame is
+  predicted from the coding bases either side of the junction and shown as a
+  prediction ("EML4 exon 13 joined to ALK exon 20, predicted in frame, confirm
+  by RNA"). A predicted out-of-frame fusion keeps its evidence, with a warning
+  in capitals, because only RNA shows what is really made and missing a real
+  ALK fusion is the worse error. A fusion the RNA caller also reports is
+  listed once, with the DNA breakpoints beside it.
+- **Rearrangement inside one gene**: the exons deleted, duplicated or
+  inverted are named on the MANE Select transcript. Two have names and curated
+  evidence and are tiered: EGFR vIII (deletion of exons 2 to 7) and MET exon
+  14 skipping (`structural_variants.named` in `somatic/rules.yaml`).
+- **Breakpoint in a gene with no fusion**: listed as a rearrangement of that
+  gene, Tier III, and evidence for fusions of the gene is deliberately not
+  applied.
+
+Single-gene rearrangements are listed only for genes with curated fusion
+evidence or a cancer role. Left out, and counted in the run summary: junctions
+the caller itself filtered, junctions with under 3 supporting reads in the
+tumour, junctions with more than 1 read in the matched normal, junctions
+between genes, and rearrangements inside one intron.
+
+The genome build is read from the chromosome lengths in the VCF header. A
+GRCh37 file is refused, since junctions are placed on genes by position. A
+header with no lengths is read and the report says the build could not be
+checked.
+
+Measured (`benchmarks/sv_public_files.py`, result in
+`benchmarks/results/sv_public_files_2027-01-01.json`): the reader was run on
+example files of Manta 0.29.6, GRIDSS and Delly 0.6.8 from the
+StructuralVariantAnnotation package, on the COLO829 somatic truth set
+(Valle-Inclan 2022, 68 events) and on a GRIDSS/PURPLE call set of the same
+tumour. Every record was read or counted under a stated reason (insertions
+and single breakends are not read). All four files that state chromosome
+lengths are GRCh37 and were refused, as intended. For the measurement only,
+genes were placed with Ensembl's GRCh37 gene set: in 57 of the 68 truth
+events the genes found are the ones the truth file names; in the other 11 the
+reader names a gene the truth file does not (or spells differently, NHSL1),
+and the only truth gene not found is a pseudogene. Both COLO829 files give
+the same three gene fusions (RARB::BICC1 predicted in frame) and the
+deletion of PTEN exon 6. The frame prediction gives "in frame" for the
+well-known junctions tried on GRCh38 gene models: EML4 exon 13, 6 and 20 to
+ALK exon 20, BCR exon 13, 14 and 1 to ABL1 exon 2, KIF5B exon 15 to RET exon
+12.
+
+Limits, plainly: no public GRCh38 caller file with a known driver fusion was
+found, so the whole path has been run only on GRCh37 files with substitute
+gene models and on constructed records. Lumpy and SvABA records are checked
+against the documented format only. Rearrangements that move a gene next to
+another gene's promoter or enhancer without breaking either gene (IGH::MYC
+and similar) are not interpreted. Insertions and single breakends are not
+read. The example files are GPL-3 or carry no licence and are downloaded by
+the benchmark, not copied into the repository.
 
 ### ACMG secondary findings, 1 January 2027
 
@@ -989,8 +1057,7 @@ Limits of this part:
 - Gene roles (tumour suppressor or oncogene) in the commercial profile come
   from provisional rules over ClinGen, GenCC and CIViC and cover about 130
   genes. A curated open list is needed.
-- Microsatellite status, expression-based evidence and structural-variant
-  VCFs are not handled.
+- Microsatellite status and expression-based evidence are not handled.
   Tumour mutation burden is reported but not calibrated against a reference
   assay.
 - Cohort protein numbering follows the cohort's transcripts, which for a few
