@@ -85,3 +85,24 @@ def test_events_are_tiered_from_matching_evidence():
     assert sv.tier_event({"type": "deletion", "gene": "ERBB2"}, ev, kb, RULES, None).tier == "III"      # a deletion is not an amplification
     loss = sv.tier_event({"type": "deletion", "gene": "PTEN"}, ev, kb, RULES, "melanoma")
     assert loss.tier == "II-C" and "confirm" in loss.basis
+
+
+def test_purity_turns_a_diluted_ratio_back_into_tumour_copies():
+    import math
+    # 10 copies in a 30% pure diploid tumour: the sample averages 0.3*10 + 0.7*2 = 4.4 copies
+    log2 = math.log2(4.4 / 2)
+    assert round(sv.tumour_copies(log2, 0.3), 6) == 10
+    assert sv.tumour_copies(math.log2(0.7), 0.3) == 0                     # both copies lost in 30% of the cells
+    assert round(sv.tumour_copies(1.0, 1.0), 6) == 4
+    seg = {"chrom": "17", "start": 900, "end": 2100, "log2": log2, "cn": None}
+    faint = seg | {"log2": math.log2((0.3 * 7 + 0.7 * 2) / 2)}             # 7 copies at 30% purity: log2 0.81
+    assert sv.copy_number_events([faint], SPANS, RULES) == []              # missed without purity
+    ev = sv.copy_number_events(sv.apply_purity([faint], 0.3), SPANS, RULES)
+    assert [(e["gene"], e["type"], e["copies"]) for e in ev] == [("ERBB2", "amplification", 7)]
+    deep = {"chrom": "9", "start": 400, "end": 600, "log2": math.log2(0.7), "cn": None}     # log2 -0.51
+    assert sv.copy_number_events([deep], SPANS, RULES) == []
+    assert [e["type"] for e in sv.copy_number_events(sv.apply_purity([deep], 0.3), SPANS, RULES)] == ["deletion"]
+    called = seg | {"cn": 3}
+    assert sv.apply_purity([called], 0.3)[0]["cn"] == 3                    # the caller's own copies are kept
+    with pytest.raises(ValueError):
+        sv.apply_purity([seg], 0.01)

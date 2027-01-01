@@ -63,7 +63,8 @@ def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
 
 def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = None, normal: str | None = None,
         ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None,
-        genome: str | None = None, cnv: str | None = None, fusions: str | None = None) -> dict:
+        genome: str | None = None, cnv: str | None = None, fusions: str | None = None,
+        purity: float | None = None, ploidy: float = 2.0) -> dict:
     names = sample_names(vcf)
     if normal and not tumour:
         raise ValueError("a normal sample needs a tumour sample")
@@ -110,7 +111,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         models = next((b["path"] for b in ok if "/genemodels/" in str(b["path"])), None)
         if cnv and not models:
             raise ValueError("copy number needs the gene models bundle, to place segments on genes")
-        summary["structural"] = structural.annotate_events(kb, path.get("civic"), load_rules(), tumour_type, models, cnv, fusions, roles)
+        summary["structural"] = structural.annotate_events(kb, path.get("civic"), load_rules(), tumour_type, models, cnv, fusions, roles, purity, ploidy)
     if tumour:
         from .bundle import find_bundles
         from .somatic import burden as tmb
