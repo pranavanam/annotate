@@ -1,0 +1,469 @@
+"""How a variant is named in running text, and what a sentence says about it.
+
+Trial eligibility criteria, drug labels and abstracts all name variants
+loosely: "BRAF V600E", "BRAFV600E", "p.Val600Glu", "BRAF V600E/K", "BRAF V600
+mutation", "EGFR exon 19 deletion", "KRAS wild-type". This module turns one
+classified variant into the names to search for (Target) and reads a sentence
+back into one of a few plain statements:
+
+  variant          this exact change is named
+  residue          the same residue is named without a specific change
+  exon_class       the variant's exon and kind of change are named
+  gene_mutation    mutations of the gene in general
+  gene_named       the gene is named with no alteration word (e.g. a drug class)
+  other_alteration the gene is named for a different change, a fusion or amplification
+
+and whether the sentence asks for the alteration or for its absence
+("wild-type", "without", "negative"). It is text matching, deliberately
+conservative, and every result keeps the sentence so a reviewer can check it.
+"""
+from __future__ import annotations
+
+import html
+import re
+from dataclasses import dataclass, field
+from importlib import resources
+
+import yaml
+
+from ..hgvs import AA3
+
+AA1 = {v: k for k, v in AA3.items() if k != "X"}
+AA1["Stop"] = "*"
+_ONE = "ACDEFGHIKLMNPQRSTVWY"
+_THREE = "|".join(v for k, v in AA3.items() if k not in "*X")
+LEVELS = {"variant": 5, "residue": 4, "exon_class": 4, "gene_mutation": 3, "gene_named": 1, "other_alteration": 0}
+_COMP = str.maketrans("ACGT", "TGCA")
+
+
+def load_aliases() -> dict[str, list[str]]:
+    raw = yaml.safe_load(resources.files("varanno.evidence").joinpath("aliases.yaml").read_text())
+    return {g: list(a) for g, a in raw["aliases"].items()}
+
+
+def _one(three: str) -> str:
+    """'GluAla' -> 'EA'; 'Ter' -> '*'."""
+    return "".join(AA1.get(three[i:i + 3], "?") for i in range(0, len(three), 3))
+
+
+@dataclass(frozen=True)
+class Target:
+    gene: str
+    aliases: tuple[str, ...] = ()
+    kind: str = "other"           # sub | nonsense | frameshift | inframe_del | inframe_ins | inframe | splice | other
+    ref: str | None = None        # one-letter reference residue, for sub and nonsense
+    pos: int | None = None        # first affected residue
+    alt: str | None = None
+    protein: tuple[str, ...] = ()  # protein-level names, most common first
+    coding: tuple[str, ...] = ()   # c. names without the "c." prefix
+    exon: int | None = None
+    label: str = field(default="", compare=False)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return (self.gene,) + self.aliases
+
+    @property
+    def search_terms(self) -> list[str]:
+        """Names worth sending to a search service, each as a phrase."""
+        out = list(self.protein)
+        out += [f"p.{p}" for p in self.protein if re.match(r"[A-Z][a-z]{2}\d", p)]
+        out += [f"c.{c}" for c in self.coding]
+        seen, uniq = set(), []
+        for t in out:
+            if t not in seen:
+                seen.add(t)
+                uniq.append(t)
+        return uniq
+
+
+def target(gene: str, hgvs_p: str | None = None, hgvs_c: str | None = None, aa_change: str | None = None,
+           exon: str | int | None = None, consequence: str | None = None, ref: str | None = None, alt: str | None = None,
+           aliases: dict[str, list[str]] | None = None) -> Target:
+    """Build the Target for one variant. ref/alt are the VCF alleles, used only
+    to spell out the bases of a deletion or duplication ("c.5266dupC")."""
+    gene = (gene or "").split("|")[0]
+    al = tuple((aliases if aliases is not None else load_aliases()).get(gene, ()))
+    kind, r, pos, a, prot = "other", None, None, None, []
+    p = (hgvs_p or "").removeprefix("p.").strip("()")
+    if m := re.fullmatch(rf"({_THREE})(\d+)({_THREE}|Ter)", p):
+        r, pos, a = AA1[m[1]], int(m[2]), AA1[m[3]]
+    elif aa_change and (m := re.fullmatch(rf"([{_ONE}])(\d+)([{_ONE}*])", aa_change)):
+        r, pos, a = m[1], int(m[2]), m[3]
+    if r:
+        r3, a3 = AA3[r], AA3[a]
+        if a == "*":
+            kind = "nonsense"
+            prot = [f"{r}{pos}*", f"{r}{pos}X", f"{r3}{pos}Ter", f"{r3}{pos}*", f"{r3}{pos}X", f"{r}{pos}Ter", f"{r3}{pos}Stop"]
+        elif a != r:
+            kind = "sub"
+            prot = [f"{r}{pos}{a}", f"{r3}{pos}{a3}"]
+        else:
+            kind = "synonymous"
+            prot = [f"{r}{pos}{a}", f"{r3}{pos}=", f"{r3}{pos}{a3}"]
+    elif m := re.fullmatch(rf"({_THREE})(\d+)({_THREE})?fs(?:Ter\d+|\*\d+)?", p):
+        kind, r, pos = "frameshift", AA1[m[1]], int(m[2])
+        n = AA1[m[3]] if m[3] else ""
+        prot = ([f"{r}{pos}{n}fs", f"{m[1]}{pos}{m[3]}fs"] if n else []) + [f"{r}{pos}fs", f"{m[1]}{pos}fs"]
+    elif m := re.fullmatch(rf"({_THREE})(\d+)(?:_({_THREE})(\d+))?(delins|del|dup|ins)((?:{_THREE})*)", p):
+        r, pos = AA1[m[1]], int(m[2])
+        rng1 = f"{r}{pos}" + (f"_{AA1[m[3]]}{m[4]}" if m[3] else "")
+        rng3 = f"{m[1]}{pos}" + (f"_{m[3]}{m[4]}" if m[3] else "")
+        tail1, tail3 = _one(m[6]), m[6]
+        kind = {"del": "inframe_del", "dup": "inframe_ins", "ins": "inframe_ins", "delins": "inframe"}[m[5]]
+        prot = [f"{rng1}{m[5]}{tail1}", f"{rng3}{m[5]}{tail3}"]
+        if m[5] == "del" and not m[3]:
+            prot += [f"del{r}{pos}", f"\u0394{r}{pos}"]          # delF508, ΔF508
+        if m[3]:
+            prot.append(f"{rng1.replace('_', '-')}{m[5]}{tail1}")  # E746-A750del
+    elif consequence and consequence.startswith("splice"):
+        kind = "splice"
+    coding = []
+    c = (hgvs_c or "").removeprefix("c.")
+    if c:
+        coding.append(c)
+        if m := re.fullmatch(r"(.+?)(del|dup)", c):
+            # older papers write the bases out: c.68_69delAG, c.5266dupC
+            r_, a_ = (ref or ""), (alt or "")
+            bases = r_[len(a_):] if m[2] == "del" and len(r_) > len(a_) else a_[len(r_):] if len(a_) > len(r_) else ""
+            if not bases and m[2] == "del" and len(r_) > len(a_) >= 1:
+                bases = r_[1:]
+            if 0 < len(bases) <= 12 and set(bases) <= set("ACGT"):
+                coding += [f"{c}{bases}", f"{c}{bases.translate(_COMP)[::-1]}"]
+        if kind == "other" and re.search(r"\d[+-]\d", c):
+            kind = "splice" if re.search(r"[+-][12](?!\d)", c) else "intronic"
+    ex = None
+    if exon is not None and (m := re.match(r"(\d+)", str(exon))):
+        ex = int(m[1])
+    label = f"{gene} " + (f"{r}{pos}{a}" if kind in ("sub", "nonsense") else (prot[0] if prot else (f"c.{c}" if c else "variant")))
+    return Target(gene, al, kind, r, pos, a, tuple(dict.fromkeys(prot)), tuple(dict.fromkeys(coding)), ex, label)
+
+
+def from_row(row: dict, aliases: dict[str, list[str]] | None = None) -> Target:
+    """Target for one row of a table written by `varanno run`."""
+    return target(row.get("csq_gene") or "", row.get("csq_hgvs_p"), row.get("csq_hgvs_c"), row.get("csq_aa_change"),
+                  row.get("csq_exon"), row.get("csq_consequence"), row.get("ref"), row.get("alt"), aliases)
+
+
+# --- text -------------------------------------------------------------------
+_TAG = re.compile(r"<[^>]{1,80}>")
+_WS = re.compile(r"[ \t\u00a0\u2009\u202f]+")
+
+
+def clean(text: str | None) -> str:
+    """Plain text: tags and entities removed, arrows and dashes normalised."""
+    if not text:
+        return ""
+    t = html.unescape(_TAG.sub("", html.unescape(text)))
+    t = t.replace("\u2192", ">").replace("->", ">").replace("\u2010", "-").replace("\u2011", "-").replace("\u2013", "-").replace("\u2014", "-")
+    t = t.replace("\u2217", "*").replace("\uff0a", "*")
+    return _WS.sub(" ", t)
+
+
+def sentences(text: str) -> list[str]:
+    out = []
+    for line in clean(text).splitlines():
+        # structured abstracts arrive with the headings glued on: "...study.MethodsWe genotyped"
+        line = re.sub(r"(?<=[a-z\)\]])\.(?=[A-Z][a-z])", ". ", line)
+        line = line.strip(" \t*\u2022-")
+        if not line:
+            continue
+        # not after "e.g." / "i.e." / "vs." or a single capital (initials)
+        parts = re.split(r"(?<![ (]e\.g\.)(?<![ (]i\.e\.)(?<! vs\.)(?<!\b[A-Z]\.)(?<=[.;?!])\s+(?=[A-Z(\[\d])", line)
+        out += [p.strip() for p in parts if p.strip()]
+    return out
+
+
+def _family_forms(name: str) -> list[str]:
+    """Shared spellings of numbered gene families: BRCA1/2, FGFR1-3, NTRK1/2/3."""
+    m = re.fullmatch(r"([A-Z]{2,6})([1-9])", name)
+    if not m:
+        return []
+    pre, d = re.escape(m[1]), int(m[2])
+    out = [rf"{pre}[1-9](?:/[1-9])*/{d}(?:/[1-9])*", rf"{pre}{d}(?:/[1-9])+"]
+    out += [rf"{pre}{a}-{b}" for a in range(1, d + 1) for b in range(d, 10) if a != b]
+    return out
+
+
+def _gene_re(t: Target) -> re.Pattern:
+    names = sorted(set(t.names), key=len, reverse=True)
+    body = "|".join([f for n in names for f in _family_forms(n)] + [re.escape(n) for n in names])
+    # "BRAFV600E" (a superscript flattened) and "BRCAm" still name the gene
+    return re.compile(rf"(?<![A-Za-z0-9])(?:{body})(?:(?![A-Za-z0-9])|(?=[A-Z]\d)|(?=(?:mut|wt|m)\b))")
+
+
+def _lb(t: Target) -> str:
+    """Left boundary of a protein-change token: a non-word character, or the gene name itself."""
+    return "(?:(?<![A-Za-z0-9])" + "".join(rf"|(?<={re.escape(n)})" for n in set(t.names)) + ")"
+
+
+def exact_re(t: Target) -> re.Pattern | None:
+    """Matches any full name of this variant."""
+    alts = []
+    for p in t.protein:
+        e = re.escape(p)
+        if t.kind == "frameshift":
+            e += r"(?:s|[*X]|Ter)*\d*"          # fs, fs*12, fsTer12
+        alts.append(rf"{_lb(t)}(?:p\.)?\(?{e}(?![A-Za-z0-9*])")
+    for c in t.coding:
+        e = re.escape(c)
+        if c.endswith(("del", "dup")):
+            e += r"[ACGT]{0,12}"
+        alts.append(rf"(?<![A-Za-z0-9_+*\-])(?:c\.)?{e}(?![A-Za-z0-9>])")
+    return re.compile("|".join(alts)) if alts else None
+
+
+_GENERIC_CHANGE = re.compile(
+    rf"(?:p\.)?\(?(?:[{_ONE}]\d{{1,4}}(?:[{_ONE}*X]|fs|del|dup|ins)|(?:{_THREE})\d{{1,4}}(?:{_THREE}|Ter|fs|del|dup|ins|\*)|"
+    rf"[{_ONE}]\d{{1,4}}_[{_ONE}]\d{{1,4}}(?:del|dup|ins)|c\.\d+[^\s,;)]*)")
+_EXON = re.compile(r"\b(?:exons?|ex)\.?\s?(\d{1,2})((?:\s?(?:/|,|or|and|&|-)\s?(?:exon\s)?\d{1,2})*)\s?"
+                   r"(in-?frame\s)?(deletions?|del\b|insertions?|ins\b|duplications?|dup\b|skipping|skip\b|mutations?|alterations?|variants?)?", re.I)
+_MUT = re.compile(r"mutat|mutant|\bmut\b|alteration|altered|variant|aberration|deleterious|pathogenic|loss[- ]of[- ]function|"
+                  r"gain[- ]of[- ]function|activating|inactivat|deficien|truncat|frameshift|missense|nonsense|deletion|insertion|indel|\bmt\b", re.I)
+_OTHER = re.compile(r"fusion|rearrang|translocat|amplif|overexpress|over-expression|copy number|\bIHC\b|\bFISH\b|"
+                    r"\b[0-3]\+|expression|expressing|methylat|\bpositive\b|\bhigh\b|\blow\b|protein loss", re.I)
+_EG = re.compile(r"e\.g\.|such as|including|for example|\bincl\.|\bany\b", re.I)
+_NEG_WORD = (r"(?:wild[- ]?type|\bWT\b|\bwt\b|negative\b|\bunmutated\b|non-?mutated|not mutated|\babsent\b|"
+             r"not (?:detected|present|identified))")
+_NEG_AFTER = re.compile(r"^(?:m|mut)?(?:(?:\s?/\s?|,\s|,?\sand\s|,?\sor\s)[A-Z][A-Za-z0-9-]{1,7})*"
+                        r"(?:[\s-]+(?:[a-z]+|[A-Z]\d+[A-Z*]?(?:/[A-Z])*|[pc]\.\S+|\(\S+\))){0,4}[\s-]*" + _NEG_WORD)
+_NEG_BEFORE = re.compile(r"(?:wild[- ]?type|\bWT\b)[\s-]+(?:for\s)?(?:the\s)?$", re.I)      # "wild-type BRAF"
+# a negator that governs a whole list: "no EGFR mutation, ALK rearrangement or BRAF V600E mutation"
+_NEGATOR = re.compile(r"\bno\b|\bwithout\b|\babsence of\b|\black(?:ing|s)? of\b|\bnegative for\b|\bfree of\b|\bother than\b|"
+                      r"\b(?:not|never) (?:have|had|harbou?r|harbou?ring|carry|carrying)\b|\bexclud(?:e|es|ing)\b|^excluded\b|"
+                      r"\bnegative (?:test )?(?:results? )?for\b", re.I)
+# "... or BRAF V600E mutation are not eligible", "... the results must be negative"
+_NEG_TAIL = re.compile(r"^[^.;]{0,220}?\b(?:(?:is|are|will be|should be|must be|were|was)\s(?:not eligible|ineligible|excluded|not allowed|not permitted|negative)"
+                       r"|results? must be negative|must (?:test|be tested) negative)\b", re.I)
+_FILLER = re.compile(r"\b(?:known|documented|confirmed|activating|sensiti[sz]ing|actionable|driver|targetable|oncogenic|genomic|genetic|molecular|"
+                     r"any|a|an|the|of|in|for|following|presence|evidence|such|as|including|other|tumou?rs?|with|gene|genes|protein|that|"
+                     r"encodes|encoding|ie|i\.e\.|e\.g\.|eg|skipping|exon|exons|status|positive|type|types|class|point|somatic|germline|"
+                     r"previously|identified|detected|patients?|subjects?|participants?|must|have|has|harbou?r(?:ing)?s?)\b", re.I)
+_NEUTRAL = re.compile(r"(?:mutant|mutated|mutation|positive)\s(?:or|and|/)\s(?:wild[- ]?type|WT\b|negative)|(?:wild[- ]?type|WT|negative)\s(?:or|and|/|vs\.?)\s"
+                      r"|regardless of|irrespective of|independent of|\bany\b[^.;]{0,30}\bstatus\b|status (?:is )?not (?:necessary|required)|"
+                      r"status must be known|status (?:is )?known", re.I)
+_DRUG_AFTER = re.compile(r"^(?:\s[A-Z]\d+[A-Z*]?(?:/[A-Z])*)?(?:\s?/\s?[A-Za-z0-9-]+|\s(?:and|or|and/or|\+|plus|\+/-)\s?[A-Za-z0-9-]+)*[\s-]*(?:kinase\s)?(?:inhibit|targeted|targeting|directed|"
+                         r"blockade|TKIs?\b|therap|treatment|antagonist|antibod|containing|based|degrader|agent|regimen|pathway)", re.I)
+_DRUG_BEFORE = re.compile(r"(?:targeting|against|inhibitors? of|inhibition of|anti-|directed (?:at|against)|targets)\s?(?:the\s)?$", re.I)
+
+
+def _list_negated(s: str, start: int) -> bool:
+    """True when a negator earlier in the sentence governs a list that the
+    gene mention at `start` belongs to."""
+    before = s[max(0, start - 260): start]
+    last = None
+    for m in _NEGATOR.finditer(before):
+        last = m
+    if not last:
+        return False
+    between = before[last.end():]
+    if re.search(r"[.;]|\bbut\b|\bunless\b|\bexcept\b|\bhowever\b", between):
+        return False
+    for chunk in re.split(r",|\bor\b|\band\b|[()\[\]:]|\\", between):
+        rest = _FILLER.sub(" ", chunk)
+        rest = _MUT.sub(" ", rest)
+        rest = _OTHER.sub(" ", rest)
+        # gene symbols and change names: at least two capitals or digits (so not a Title Case word)
+        rest = re.sub(r"\b(?=[A-Za-z0-9/-]*[A-Z0-9][A-Za-z0-9/-]*[A-Z0-9])[A-Za-z0-9/-]+\b", " ", rest)
+        if len(re.findall(r"[A-Za-z]{2,}", rest)) > 1:
+            return False
+    return True
+
+
+_BEFORE = re.compile(r"(?:\bno\b|\bwithout\b|\babsence of\b|\black(?:ing|s)?(?: of)?\b|\bnegative for\b|\bfree of\b|"
+                         r"\b(?:not|never) (?:have|had|harbou?r|harbou?ring|carry|carrying|contain|possess|be)\b|\bexclud\w+\b|"
+                         r"wild[- ]?type|\bWT\b)[:,]?(?:[\s-]+[\w/-]+){0,4}[\s-]*$", re.I)
+
+
+_BEFORE = re.compile(r"(?:(" + _MUT.pattern + r")|(" + _OTHER.pattern + r"))[a-z]*\s(?:(?:in|of|the|at|within|on|for|to|a|an)\s){0,3}$", re.I)
+
+
+def _alteration_word(s: str, start: int, end: int) -> str | None:
+    """'mutation' or 'other' for the alteration word that belongs to a gene
+    mention: the first one after it, else one directly before it
+    ("mutations in the BRAF gene", "amplification of MET")."""
+    after = s[end: end + 38]
+    if re.match(r"(?:m|mut)\b", after):          # BRCAm, EGFRmut
+        return "mutation"
+    if re.match(r"[+-](?:[,;\s)/]|$)", after):   # "HER2-", "ER+": receptor status, not a mutation
+        return "other"
+    hits = [(m.start(), "mutation") for m in [_MUT.search(after)] if m] + [(m.start(), "other") for m in [_OTHER.search(after)] if m]
+    if hits:
+        return min(hits)[1]
+    m = _BEFORE.search(s[max(0, start - 60): start])
+    return None if not m else "mutation" if m[1] else "other"
+
+
+@dataclass
+class Mention:
+    level: str
+    negated: bool
+    sentence: str
+    detail: str = ""     # what was matched, e.g. "V600E", "exon 19 deletion"
+    status_word: bool = False   # negated by "wild-type", "negative", "not detected"
+
+    @property
+    def rank(self) -> int:
+        # "BRAF wild-type" names no mutation word, yet it is a statement about BRAF mutations
+        return max(LEVELS[self.level], 3) if self.status_word else LEVELS[self.level]
+
+
+def _residue_scan(text: str, t: Target) -> tuple[str | None, str]:
+    """For a single-residue change: is the same change, the bare residue, or a
+    different change at that residue named?"""
+    if t.kind not in ("sub", "nonsense") or not t.ref:
+        return None, ""
+    r1, r3 = re.escape(t.ref), AA3[t.ref]
+    tok = re.compile(rf"{_lb(t)}(?:p\.)?\(?(?:{r1}|{r3}){t.pos}(?:({_THREE}|Ter)|([{_ONE}*X]))?((?:\s?/\s?(?:{_THREE}|[{_ONE}*X]))*)"
+                     rf"(?:(?![A-Za-z0-9*])|(?=mut))")
+    best, detail = None, ""
+    for m in tok.finditer(text):
+        alts = []
+        if m[1]:
+            alts.append(AA1.get(m[1], "?"))
+        if m[2]:
+            alts.append(m[2])
+        alts += [AA1.get(x.strip(), x.strip()) for x in m[3].split("/") if x.strip()]
+        if not alts:
+            lvl = "residue"
+        elif t.alt in alts or (t.alt == "*" and "X" in alts):
+            lvl = "variant"
+        elif "X" in alts:
+            lvl = "residue"          # G12X: any change at the residue
+        else:
+            lvl = "other_alteration"
+        if best is None or LEVELS[lvl] > LEVELS[best]:
+            best, detail = lvl, m[0].strip("( ")
+    if re.search(rf"\bnon[- ]?(?:{r1}|{r3}){t.pos}(?![0-9])", text) and best != "variant":
+        return "other_alteration", f"non-{t.ref}{t.pos}"
+    if best != "variant":
+        for m in re.finditer(r"\bcodons?\s(\d{1,4})((?:\s?(?:/|,|or|and)\s?\d{1,4})*)", text, re.I):
+            nums = {int(m[1])} | {int(x) for x in re.findall(r"\d+", m[2])}
+            lvl = "residue" if t.pos in nums else "other_alteration"
+            if best is None or LEVELS[lvl] > LEVELS[best]:
+                best, detail = lvl, m[0]
+    return best, detail
+
+
+def _exon_scan(text: str, t: Target) -> tuple[str | None, str]:
+    best, detail = None, ""
+    for m in _EXON.finditer(text):
+        nums = {int(m[1])} | {int(x) for x in re.findall(r"\d+", m[2])}
+        word = (m[4] or "").lower()
+        if not word:
+            continue
+        if t.exon in nums:
+            kinds = {"del": ("inframe_del",), "ins": ("inframe_ins",), "dup": ("inframe_ins",), "ski": ("splice",),
+                     "mut": ("sub", "nonsense", "frameshift", "inframe_del", "inframe_ins", "inframe", "splice"),
+                     "alt": ("sub", "nonsense", "frameshift", "inframe_del", "inframe_ins", "inframe", "splice"),
+                     "var": ("sub", "nonsense", "frameshift", "inframe_del", "inframe_ins", "inframe", "splice")}[word[:3]]
+            lvl = "exon_class" if t.kind in kinds else "other_alteration"
+        else:
+            lvl = "other_alteration"
+        if best is None or LEVELS[lvl] > LEVELS[best]:
+            best, detail = lvl, m[0].strip()
+    return best, detail
+
+
+_EXPANSION_STOP = re.compile(r"\b(?:with|no|without|of|in|for|and|or|the|a|an|known|sensiti[sz]ing|activating|have|has|whose|tumou?rs?|"
+                             r"patients?|cancer|harbou?r(?:ing)?|positive|negative|mutated|mutant|documented|confirmed)\b", re.I)
+
+
+def _unexpand(m: re.Match) -> str:
+    """Drop the words that spell a gene's name out before "(GENE)", keeping
+    any ordinary words in front of them."""
+    words = m[0][: m[0].rindex("(")].split()
+    keep = 0
+    for i, w in enumerate(words):
+        if _EXPANSION_STOP.fullmatch(w):
+            keep = i + 1
+    return " ".join(words[:keep] + [m[1]])
+
+
+_CONDITIONAL = re.compile(r"\bif\b[^,.;]{0,40}$", re.I)
+
+
+def read_sentence(sentence: str, t: Target) -> Mention | None:
+    """What one sentence says about the target, or None when it names neither
+    the gene nor the variant."""
+    s = clean(sentence)
+    # "epidermal growth factor receptor (EGFR)" -> "EGFR": the spelled-out name hides the words around the gene
+    names = "|".join(re.escape(n) for n in sorted(set(t.names), key=len, reverse=True))
+    s = re.sub(rf"(?:\b[A-Za-z][a-z0-9-]*\s){{1,8}}\(\s?({names})\s?\)", _unexpand, s)
+    genes = list(_gene_re(t).finditer(s))
+    ex = exact_re(t)
+    m_exact = ex.search(s) if ex else None
+    # a c. name or a full protein name counts only with the gene in the sentence,
+    # except long unambiguous names; short ones (R132H) occur in several genes
+    if not genes:
+        return None
+    level, detail = None, ""
+    if m_exact:
+        level, detail = "variant", m_exact[0].strip("( ")
+    # windows of text that belong to a mention of our gene
+    near = " ".join(s[max(0, g.start() - 12): g.end() + 40] for g in genes)
+    if level is None:
+        lvl, d = _residue_scan(near, t)
+        if lvl:
+            level, detail = lvl, d
+    if level in (None, "other_alteration"):
+        lvl, d = _exon_scan(near, t)
+        if lvl and (level is None or LEVELS[lvl] > LEVELS[level]):
+            level, detail = lvl, d
+    if level is None:
+        specific = [m[0] for m in _GENERIC_CHANGE.finditer(near)]
+        if specific:
+            level, detail = "other_alteration", specific[0]
+    if level == "other_alteration" and not (t.protein or t.coding or t.exon):
+        level = "gene_mutation"      # a target that is the gene itself: any named change of it is a mutation of the gene
+    # mentions that are about a drug ("BRAF inhibitor") say nothing about the patient's tumour
+    own = [g for g in genes if not (_DRUG_AFTER.search(s[g.end(): g.end() + 60]) or _DRUG_BEFORE.search(s[max(0, g.start() - 30): g.start()]))]
+    if not own:
+        return Mention("gene_named", False, s if len(s) <= 400 else _excerpt(s, genes[0].start()), "named as a drug target")
+    # "..., and if RAS wild-type, an anti-EGFR therapy": a condition on something else, not a statement about eligibility
+    cond = [g for g in own if _CONDITIONAL.search(s[max(0, g.start() - 45): g.start()])]
+    if cond and len(cond) == len(own):
+        return Mention("gene_named", False, s if len(s) <= 400 else _excerpt(s, genes[0].start()), "named in a condition")
+    words = [_alteration_word(s, g.start(), g.end()) for g in own]
+    generic = "mutation" in words
+    if level == "other_alteration" and generic and _EG.search(s):
+        level, detail = "gene_mutation", "mutation (examples named)"
+    if level is None:
+        if generic:
+            level, detail = "gene_mutation", "mutation"
+        elif "other" in words:
+            level, detail = "other_alteration", "fusion, amplification or expression"
+        else:
+            level = "gene_named"
+    negated, status_word = False, False
+    if not _NEUTRAL.search(s):
+        for g in own:
+            if _NEG_AFTER.search(s[g.end(): g.end() + 90]):
+                negated = status_word = True
+            elif (_NEG_BEFORE.search(s[max(0, g.start() - 70): g.start()]) or _list_negated(s, g.start())
+                  or _NEG_TAIL.search(s[g.end():])):
+                negated = True
+            if negated:
+                break
+    return Mention(level, negated, s if len(s) <= 400 else _excerpt(s, genes[0].start()), detail, status_word)
+
+
+def _excerpt(s: str, at: int, width: int = 380) -> str:
+    a = max(0, at - width // 2)
+    b = min(len(s), a + width)
+    return ("\u2026" if a else "") + s[a:b].strip() + ("\u2026" if b < len(s) else "")
+
+
+def read_text(text: str | None, t: Target) -> list[Mention]:
+    """Every sentence of a text that names the gene, read one by one."""
+    out = []
+    for s in sentences(text or ""):
+        m = read_sentence(s, t)
+        if m:
+            out.append(m)
+    return out
+
+
+def best(mentions: list[Mention], negated: bool = False) -> Mention | None:
+    pick = [m for m in mentions if m.negated == negated and m.rank > 0]
+    return max(pick, key=lambda m: m.rank) if pick else None
