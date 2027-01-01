@@ -14,13 +14,16 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice", "phenotype", "phenotype-cases"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
     i.add_argument("--part", help="gnomad only: name of this chunk, e.g. chr21")
     i.add_argument("--cds", help="genemodels only: the Ensembl CDS FASTA matching the GFF3")
     i.add_argument("--genome", help="genemodels only: GRCh38 FASTA, to resolve indels in repeats at exon edges")
+    i.add_argument("--hpo-obo", help="phenotype only: hp.obo (FILE is phenotype.hpoa)")
+    i.add_argument("--gencc", help="phenotype only: the GenCC submissions export")
+    i.add_argument("--mondo", help="phenotype only: mondo.obo, for disease cross-references")
 
     c = sub.add_parser("classify", help="germline classification of an annotated Parquet file")
     c.add_argument("annotated")
@@ -39,6 +42,9 @@ def main(argv=None) -> int:
     r.add_argument("--ancestry", help="patient's population: afr amr asj eas fin mid nfe sas")
     r.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
     r.add_argument("--profile", choices=PROFILES, default="commercial")
+    r.add_argument("--case", help="germline run: case file (YAML, JSON or a phenopacket) with phenotype and family, see varanno/case.py")
+    r.add_argument("--hpo", help="germline run: the patient's HPO terms, comma separated; adds to the case file")
+    r.add_argument("--ped", help="germline run: pedigree (PED) file whose ids are the VCF sample names, instead of a case file")
 
     so = sub.add_parser("somatic", help="oncogenicity and AMP tier for an annotated Parquet file")
     so.add_argument("annotated")
@@ -75,6 +81,16 @@ def main(argv=None) -> int:
             if not args.cds:
                 ap.error("genemodels needs --cds")
             print(json.dumps(genemodels.ingest(args.file, args.bundles, args.cds, args.version, genome_fasta=args.genome), indent=2))
+            return 0
+        if args.source == "phenotype":
+            from .ingest import phenotype
+            if not (args.hpo_obo and args.gencc):
+                ap.error("phenotype needs --hpo-obo and --gencc (and --mondo for cross-references)")
+            print(json.dumps(phenotype.ingest(args.file, args.hpo_obo, args.gencc, args.mondo, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "phenotype-cases":
+            from .ingest import phenotype
+            print(json.dumps(phenotype.ingest_cases(args.file, args.bundles, args.version), indent=2))
             return 0
         if args.source == "civic":
             from .ingest import civic
@@ -121,8 +137,15 @@ def main(argv=None) -> int:
         print(json.dumps(write(args.result, args.out, args.panel, args.panel_name, args.patient_id), indent=2))
     elif args.cmd == "run":
         from .pipeline import run
+        case = None
+        if args.case or args.ped or args.hpo:
+            from .case import Case
+            if args.case and args.ped:
+                ap.error("give --case or --ped, not both")
+            case = Case.from_file(args.case) if args.case else Case.from_ped(args.ped, args.sample) if args.ped else Case()
+            case.hpo += [t.strip() for t in (args.hpo or "").split(",") if t.strip()]
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile), indent=2))
+                             args.tumour_type, args.profile, case=case), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile), indent=2))

@@ -296,6 +296,12 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known
     ev = (lof_evidence(row, rules) + known_missense_evidence(row, rules, known) + hotspot_evidence(row, rules, known)
           + frequency_evidence(max_af, gene, rules, have_frequency_data)
           + splice_evidence(row, rules, predictor_evidence(row, rules)))
+    return conclude(ev, rules)
+
+
+def conclude(ev: list[Evidence], rules: dict) -> Result:
+    """Class from a list of evidence items. Also used after patient-level
+    evidence has been added to a variant's own evidence."""
     version = str(rules.get("version", ""))
     for e in ev:
         if e.standalone:

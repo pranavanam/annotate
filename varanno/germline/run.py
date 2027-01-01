@@ -9,7 +9,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from ..bundle import find_bundles
-from .engine import KnownMissense, classify, load_rules
+from .engine import KnownMissense, classify, conclude, load_rules
 
 
 POPULATIONS = {"afr": "African / African American", "amr": "Admixed American", "asj": "Ashkenazi Jewish", "eas": "East Asian",
@@ -17,10 +17,15 @@ POPULATIONS = {"afr": "African / African American", "amr": "Admixed American", "
 
 
 def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path | None = None, bundle_root=None,
-                  ancestry: str | None = None) -> dict:
+                  ancestry: str | None = None, case=None, vcf: str | Path | None = None, profile: str = "commercial") -> dict:
     """ancestry is one of POPULATIONS (gnomAD's groups), from the request form.
     It adds the frequency in the patient's population to the output and to
-    the frequency evidence; see frequency.patient_population in the rules."""
+    the frequency evidence; see frequency.patient_population in the rules.
+
+    case (varanno.case.Case) adds evidence from the patient's phenotype and
+    family; vcf is then the VCF the table came from, read again for the
+    relatives' genotypes. The class without that evidence is kept beside the
+    final one."""
     if ancestry is not None and ancestry not in POPULATIONS:
         raise ValueError(f"ancestry must be one of {sorted(POPULATIONS)}, got {ancestry!r}")
     rules = load_rules(rules_path)
@@ -31,17 +36,39 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
     t = pq.read_table(annotated)
     have_freq = any(c.startswith("gnomad_") for c in t.column_names)
     cls, pts, codes, why, own = [], [], [], [], []
-    for row in t.to_pylist():
+    rows = t.to_pylist()
+    results = []
+    for row in rows:
         if ancestry:
             row["patient_population_af"] = row.get(f"gnomad_af_{ancestry}")
             own.append(row["patient_population_af"])
-        r = classify(row, rules, have_frequency_data=have_freq, known=known)
+        results.append(classify(row, rules, have_frequency_data=have_freq, known=known))
+    patient = None
+    if case is not None:
+        from ..phenotype import PhenotypeModel
+        from .patient import patient_evidence, read_family
+        model = PhenotypeModel.load(bundle_root, profile) if bundle_root and case.hpo else None
+        family = None
+        if vcf is not None and case.proband and case.samples:
+            family = read_family(vcf, case, case.proband, {(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows}, rules)
+        patient = patient_evidence(rows, results, case, family, rules, model, proband=case.proband or "")
+        base_cls = [r.classification for r in results]
+        results = [conclude(r.evidence + e, rules) if e else r for r, e in zip(results, patient.evidence)]
+    for r in results:
         cls.append(r.classification)
         pts.append(r.points)
         codes.append(",".join(f"{e.code}({e.points:+d})" for e in r.evidence))
         why.append(json.dumps([{"code": e.code, "points": e.points, "source": e.source, "detail": e.detail} for e in r.evidence]))
     t = (t.append_column("germline_class", pa.array(cls)).append_column("germline_points", pa.array(pts, pa.int16()))
           .append_column("germline_codes", pa.array(codes)).append_column("germline_evidence", pa.array(why)))
+    if patient is not None:
+        extra = {"germline_class_without_patient": pa.array(base_cls),
+                 "patient_notes": pa.array([json.dumps(n) if n else None for n in patient.notes], pa.string()),
+                 "phenotype_match": pa.array([json.dumps(p) if p else None for p in patient.phenotype], pa.string())}
+        for name, col in extra.items():
+            if name in t.column_names:
+                t = t.drop_columns([name])
+            t = t.append_column(name, col)
     if ancestry:
         for name in ("patient_population", "patient_population_af"):
             if name in t.column_names:
@@ -50,4 +77,6 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
               .append_column("patient_population_af", pa.array(own, pa.float32())))
     pq.write_table(t, out, compression="zstd")
     return {"variants": t.num_rows, "patient_population": POPULATIONS.get(ancestry), "rules_version": str(rules.get("version")), "frequency_data": have_freq, "known_missense_loaded": known is not None,
-            "classes": dict(Counter(cls))}
+            "classes": dict(Counter(cls)),
+            **({"patient": patient.summary | {"class_changed_by_patient_evidence": sum(a != b for a, b in zip(base_cls, cls))}}
+               if patient is not None else {})}
