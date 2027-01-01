@@ -282,6 +282,36 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Tumour purity, re-analysis and the service, 1 January 2027
+
+**Purity.** `varanno run ... --cnv FILE --purity 0.3 [--ploidy 2]` works out
+the tumour's own copies from the measured log2 ratio where the caller gave
+none. Seven copies in a 30% pure sample measure as log2 0.81 and were missed
+by the plain threshold; with the purity given they are called.
+
+**Re-analysis.** Sources move, so a sample should be run again when they do.
+`varanno diff old.parquet new.parquet` lists every result that changed between
+two runs of the same sample, ranked by what it does to a report (newly
+reportable, no longer reportable, details changed), with the source versions
+that differ. On the demo sample, December 2025 against December 2026 ClinVar
+moved 8 of 61 results, 3 of them among the reported findings.
+
+**Service.** `varanno/api.py` serves the same steps over HTTP (FastAPI):
+`POST /runs` with the VCF as the body, then `/runs/{id}`, `/runs/{id}/report`,
+`/runs/{id}/report.json`, `/runs/{id}/result`. Every route but `/health`
+needs the `X-API-Key` header, and the service refuses to start without
+`VARANNO_API_KEY`, since what it stores is patient data. Put TLS in front.
+
+```
+docker build -t varanno .
+docker run -p 8000:8000 -e VARANNO_API_KEY=<secret> -v /path/to/bundles:/bundles:ro -v /path/to/runs:/data varanno
+```
+
+The image holds code only (574 MB, runs as an unprivileged user); source
+bundles are mounted. Built and exercised locally with the tumour demo; not
+deployed anywhere. Copy number and fusion files are not yet accepted over the
+API.
+
 ### Copy number changes and gene fusions, 1 January 2027
 
 A tumour run takes the callers' own files:

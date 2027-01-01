@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 from .registry import PROFILES, load_registry
 
@@ -42,6 +43,8 @@ def main(argv=None) -> int:
     r.add_argument("--profile", choices=PROFILES, default="commercial")
     r.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
     r.add_argument("--cnv", help="tumour run: copy number segments from CNVkit (.cns) or GATK (.called.seg, .modelFinal.seg)")
+    r.add_argument("--purity", type=float, help="tumour run: fraction of tumour cells in the sample (0.1 to 1), for copy number")
+    r.add_argument("--ploidy", type=float, default=2.0, help="tumour run: average tumour ploidy, used with --purity (default 2)")
     r.add_argument("--fusions", help="tumour run: fusion calls from Arriba (fusions.tsv) or STAR-Fusion")
     r.add_argument("--regions", help="tumour run: BED file of the assay's target regions, for mutation burden on a panel")
 
@@ -76,6 +79,10 @@ def main(argv=None) -> int:
     aw.add_argument("--bundles", default="bundles", help="for the genes and therapies already in the knowledge base")
     aw.add_argument("--out", help=".json; default prints a summary only")
     aw.add_argument("--cache", default=".evidence-cache")
+    df = sub.add_parser("diff", help="what changed between two runs of the same sample, e.g. after new ClinVar or CIViC bundles")
+    df.add_argument("old")
+    df.add_argument("new")
+    df.add_argument("--out", help="write the full list of changes here as JSON")
 
     k = sub.add_parser("build-knowledge", help="derive gene roles and known oncogenic changes from the bundles")
     k.add_argument("--bundles", default="bundles")
@@ -162,10 +169,17 @@ def main(argv=None) -> int:
     elif args.cmd == "approvals":
         from .evidence.watch import run_watch
         print(json.dumps(run_watch(args.since, args.until, args.bundles, args.out, args.cache), indent=2))
+    elif args.cmd == "diff":
+        from .compare import diff
+        d = diff(args.old, args.new)
+        if args.out:
+            Path(args.out).write_text(json.dumps(d, indent=2) + "\n")
+            d = d | {"changes": f"{d['changed']} written to {args.out}"}
+        print(json.dumps(d, indent=2))
     elif args.cmd == "run":
         from .pipeline import run
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions), indent=2))
+                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome), indent=2))
