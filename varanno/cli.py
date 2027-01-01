@@ -73,7 +73,8 @@ def main(argv=None) -> int:
     ev.add_argument("--max-variants", type=int, default=60)
     ev.add_argument("--biomarker", help="comma-separated tumour-wide findings from other tests to search as well: msi-high, tmb-high "
                                         "(a high mutation burden found by the run itself is searched without asking)")
-    ev.add_argument("--bundles", help="bundles folder: with the Disease Ontology loaded, parent tumour types are searched too")
+    ev.add_argument("--bundles", default="bundles", help="bundles folder: the Disease Ontology adds parent tumour types to the trial search, and the "
+                                                         "curated evidence adds the papers it cites to the literature list")
 
     aw = sub.add_parser("approvals", help="FDA and EMA approvals and new indications in a date range whose indication names a gene")
     aw.add_argument("--regulator", default="fda,ema", help="comma-separated: fda,ema")

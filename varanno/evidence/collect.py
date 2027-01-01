@@ -56,6 +56,16 @@ def _therapies(r: dict) -> list[str]:
     return sorted(set(names))
 
 
+def _cited(records: list[dict], pmids: dict[str, str]) -> dict[str, list[dict]]:
+    """PubMed id -> the curated records that cite it, for one variant's evidence records."""
+    out: dict[str, list[dict]] = {}
+    for rec in records:
+        p = pmids.get(rec.get("record") or "")
+        if p:
+            out.setdefault(p, []).append({k: rec.get(k) for k in ("record", "type", "significance", "disease", "therapies", "link")})
+    return out
+
+
 def collect(result_parquet, out=None, country: str | None = None, cache_dir=None, offline: bool = False, kinds=KINDS,
             max_variants: int = 60, fetcher: Fetcher | None = None, tumour_terms: list[str] | None = None, bundle_root=None,
             biomarkers: list[str] | None = None) -> dict:
@@ -83,13 +93,20 @@ def collect(result_parquet, out=None, country: str | None = None, cache_dir=None
             low = {x.lower() for x in tumour_terms + [tumour_type]}
             tumour_terms += [x for x in trials.ontology_terms(Diseases.load(doid["path"]), tumour_type) if x.lower() not in low]
     tnames = ([tumour_type] + tumour_terms) if tumour_type else []
+    # PubMed ids of the curated evidence, when the CIViC bundle carries them
+    pmids: dict[str, str] = {}
+    civic = next((b for b in find_bundles(bundle_root) if b["source"] == "civic"), None) if bundle_root else None
+    if civic:
+        t_civic = pq.read_table(civic["path"])
+        if "pmid" in t_civic.column_names:
+            pmids = {r: p for r, p in zip(t_civic.column("record").to_pylist(), t_civic.column("pmid").to_pylist()) if p}
     chosen = reportable(rows, mode)
     left_out = max(0, len(chosen) - max_variants)
     variants, errors, memo = {}, [], {}
     # copy number changes and fusions of a tumour run are searched like variants, under their name
     events = [(from_event(e, aliases), e) for e in ((run.get("structural") or {}).get("events") or [])] if mode == "tumour" else []
-    todo_list = [(from_row(r, aliases), genomic(r), _therapies(r)) for r in chosen[:max_variants]]
-    todo_list += [(t, t.label, sorted({x for rec in e.get("records") or [] for x in (rec.get("therapies") or "").split("|") if x}))
+    todo_list = [(from_row(r, aliases), genomic(r), _therapies(r), _cited(json.loads(r.get("amp_tier_records") or "[]"), pmids)) for r in chosen[:max_variants]]
+    todo_list += [(t, t.label, sorted({x for rec in e.get("records") or [] for x in (rec.get("therapies") or "").split("|") if x}), _cited(e.get("records") or [], pmids))
                   for t, e in events[:max(0, max_variants - len(todo_list))] if t]
     left_out = len(chosen) + sum(1 for t, _ in events if t) - len(todo_list)
     # tumour-wide biomarkers: a high mutation burden found by the run, and any the laboratory states (MSI comes from another test)
@@ -99,19 +116,19 @@ def collect(result_parquet, out=None, country: str | None = None, cache_dir=None
     stated = [b for b in (biomarkers or [])]
     for b in marks if mode == "tumour" else []:
         bt = from_biomarker(b)
-        todo_list.append((bt, bt.label, None))
-    for t, key_name, known in todo_list:
+        todo_list.append((bt, bt.label, None, {}))
+    for t, key_name, known, cited in todo_list:
         entry = {"label": t.label, "gene": t.gene, "names_searched": t.search_terms, "gene_names_searched": list(t.names)}
         # trials and labelled indications are for tumours; a germline report gets the literature only
         todo = [k for k in kinds if k == "literature" or mode == "tumour"]
         for k in todo:
-            key = (k, t)
+            key = (k, t) if k != "literature" else (k, t, tuple(sorted(cited)))
             if key not in memo:
                 try:
                     if k == "literature":
                         old, lit_fx.max_age = lit_fx.max_age, WEEK
                         try:
-                            memo[key] = literature.search(t, lit_fx, tnames)
+                            memo[key] = literature.search(t, lit_fx, tnames, curated=cited)
                         finally:
                             lit_fx.max_age = old
                     elif k == "trials":

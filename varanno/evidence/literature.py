@@ -150,8 +150,38 @@ def _page(fx: Fetcher, query: str, size: int, sort: str | None) -> tuple[list[di
     return (data.get("resultList") or {}).get("result", []), int(data.get("hitCount") or 0), rec
 
 
+CURATED_MAX = 60      # curated citations looked up for one variant
+
+
+def curated_papers(curated: dict[str, list[dict]], seen_pmids: set[str], t: Target, fx: Fetcher, tumour_names: list[str]) -> tuple[list[dict], list[dict], int]:
+    """The papers the curated evidence cites that the search did not return:
+    their citations from Europe PMC, with where the variant is named if the
+    title or abstract does. Papers are listed in the order of the evidence."""
+    todo = [p for p in curated if p not in seen_pmids]
+    rows, recs = [], []
+    tn = [n.lower() for n in tumour_names]
+    for i in range(0, len(todo[:CURATED_MAX]), 15):
+        ids = todo[i:i + 15]
+        data, rec = fx.get_json(SEARCH, {"query": "(" + " OR ".join(f"EXT_ID:{p}" for p in ids) + ") AND SRC:MED", "format": "json", "resultType": "core",
+                                         "pageSize": 100}, source="europepmc")
+        recs.append(rec)
+        got = {str(r.get("pmid") or r.get("id")): r for r in ((data or {}).get("resultList") or {}).get("result", [])}
+        for p in ids:
+            r = got.get(p)
+            if not r:
+                continue
+            c = _citation(r)
+            where, _ = check(r, t)
+            text = (clean(r.get("title")) + " " + clean(r.get("abstractText"))).lower()
+            c["found_in"] = where if where != "index" else "not in title or abstract"
+            c["quote"], c["names_tumour_type"], c["curated"] = None, (any(n in text for n in tn) if tn else None), curated[p]
+            if not c["retracted"]:
+                rows.append(c)
+    return rows, recs, max(0, len(todo) - CURATED_MAX)
+
+
 def search(t: Target, fx: Fetcher, tumour_names: list[str] | None = None, limit: int = 12, full_text_checks: int = 6,
-           min_before_full_text: int = 5) -> dict:
+           min_before_full_text: int = 5, curated: dict[str, list[dict]] | None = None) -> dict:
     """Papers naming one variant.
 
     tumour_names          papers that also name one of these are listed first
@@ -246,6 +276,19 @@ def search(t: Target, fx: Fetcher, tumour_names: list[str] | None = None, limit:
     papers = (picked + [c for c in rest if c["europepmc_id"] not in used] + recent)
     papers.sort(key=order)
     index_only = [c for c in everything if c["found_in"] == "index" and not c["retracted"]]
+    # papers cited by the curated evidence for this variant: marked where the search found them, added where it did not
+    cur = None
+    if curated:
+        by_pmid = {c["pmid"]: c for c in everything + res_rows if c.get("pmid")}
+        for p, records in curated.items():
+            if p in by_pmid:
+                by_pmid[p]["curated"] = records
+        extra, crecs, skipped = curated_papers(curated, set(by_pmid), t, fx, tumour_names or [])
+        recs += crecs
+        found = [c for c in named if c.get("curated")]
+        papers = [c for c in found if c not in papers[:limit]][:max(0, 4)] + papers      # a curated paper the search also found is always shown
+        cur = {"cited": len(curated), "found_by_search": sum(p in by_pmid for p in curated), "not_looked_up": skipped,
+               "papers": sorted(extra, key=lambda c: (0 if c["names_tumour_type"] else 1, -(c["year"] or 0)))}
     years = [c["year"] for c in named if c["year"]]
     return {
         "target": t.label,
@@ -259,6 +302,7 @@ def search(t: Target, fx: Fetcher, tumour_names: list[str] | None = None, limit:
         "papers": papers[:limit], "papers_not_shown": max(0, len(named) - limit),
         "found_by_index_only": sorted(index_only, key=lambda c: (-c["cited_by"], -(c["year"] or 0)))[:8],
         "found_by_index_only_not_shown": max(0, len(index_only) - 8),
+        "curated": cur,
         # the same residue with any change ("KRAS codon 12 mutations"): related, not a statement about this variant
         "residue": {"names": residue_names(t), "index_hits": res_total, "papers": res_rows[:8]} if res_total is not None else None,
     }

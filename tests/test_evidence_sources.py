@@ -305,3 +305,19 @@ def test_eu_watch_lists_new_authorisations_and_opinions_naming_a_gene(tmp_path):
         ("2026-11-15", "newrafenib", "new authorisation")]
     assert [e["biomarkers"][0]["new_to_knowledge_base"] for e in r["events"]] == [True, False, True]
     assert r["events"][1]["link"].endswith("/variation/tafinlar")
+
+
+def test_papers_cited_by_curated_evidence_are_marked_and_added(tmp_path):
+    hits = [paper(99100001, "BRAF V600E in melanoma", "Text."), paper(99100002, "Another BRAF V600E study", "Text.")]
+    cited_only = [paper(99100009, "Dabrafenib in BRAF-mutant melanoma", "A randomised trial."), paper(99100010, "Old retracted work", "x", types=("Retracted Publication",))]
+    fx, web = fetcher([(["europepmc", "EXT_ID:"], 200, {"hitCount": 2, "resultList": {"result": cited_only}}),
+                       (["europepmc", "/search"], 200, {"hitCount": 2, "resultList": {"result": hits}})], tmp_path)
+    rec = lambda n: {"record": f"EID{n}", "type": "PREDICTIVE", "significance": "SENSITIVITYRESPONSE", "disease": "Melanoma", "therapies": "Dabrafenib", "link": f"https://civicdb.org/evidence/{n}"}
+    r = literature.search(V600E, fx, ["melanoma"], curated={"99100001": [rec(1)], "99100009": [rec(2), rec(3)], "99100010": [rec(4)], "99100099": [rec(5)]})
+    got = {p["pmid"]: p for p in r["papers"]}
+    assert got["99100001"]["curated"][0]["record"] == "EID1" and "curated" not in got["99100002"]      # found by the search: marked
+    c = r["curated"]
+    assert c["cited"] == 4 and c["found_by_search"] == 1
+    assert [(p["pmid"], p["found_in"], [x["record"] for x in p["curated"]]) for p in c["papers"]] == [("99100009", "not in title or abstract", ["EID2", "EID3"])]
+    assert sum("EXT_ID:99100009" in u for u in web.calls) == 1 and not any("EXT_ID:99100001" in u for u in web.calls)   # only the missing ones are looked up
+    assert literature.search(V600E, fx, ["melanoma"])["curated"] is None
