@@ -19,6 +19,12 @@ DISCLAIMER = ("Draft for research use. The classification rules are not clinical
               "Every finding must be reviewed by a qualified clinical scientist before any clinical use.")
 P_LP = ("pathogenic", "likely_pathogenic")
 ONC = ("oncogenic", "likely_oncogenic")
+# The reported class follows an existing expert classification where there is
+# one. When the evidence computed here points to disease and that record does
+# not, the variant would otherwise vanish from the report.
+CLASH_TITLE = "Computed class is more severe than the existing classification"
+CLASH_NOTE = ("The reported class follows ClinVar or CIViC, which does not call these variants pathogenic or oncogenic, while the evidence "
+              "computed here does. Shown so the disagreement is reviewed, not as findings.")
 _ZYG = {"het": "heterozygous", "hom": "homozygous", "hemi": "hemizygous"}
 
 
@@ -130,6 +136,10 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             "Pathogenic or likely pathogenic variants carried by the normal sample. These are inherited findings: confirm in an "
             "accredited germline test and offer genetic counselling before reporting.",
             [_variant(r, mode) for r in sorted((r for r in germ if r.get("reported_class") in P_LP), key=by)])
+        clash = [r for r in som if r.get("oncogenicity_class") in ONC and r.get("reported_class") not in ONC] + \
+                [r for r in germ if r.get("germline_class") in P_LP and r.get("reported_class") not in P_LP]
+        if clash:
+            add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode) for r in sorted(clash, key=by)])
         counts = {"somatic_or_undetermined": len(som), "germline": len(germ), "origin_undetermined_among_reported": len(und),
                   "somatic_uncertain_or_benign_not_listed": len(som) - len(t12) - len(onc3)}
     else:
@@ -141,6 +151,9 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         add("Variants of uncertain significance closest to likely pathogenic",
             "Uncertain variants with three or more points of pathogenic evidence (likely pathogenic starts at six). Listed for review, not as findings.",
             [_variant(r, mode) for r in vus])
+        clash = sorted((r for r in rows if r.get("germline_class") in P_LP and r.get("reported_class") not in P_LP), key=by)
+        if clash:
+            add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode) for r in clash])
         benign = sum(r.get("reported_class") in ("benign", "likely_benign") for r in rows)
         counts = {"pathogenic_or_likely": len(plp), "uncertain_listed": len(vus),
                   "uncertain_not_listed": sum(r.get("reported_class") == "uncertain" for r in rows) - len(vus), "benign_or_likely_not_listed": benign}
