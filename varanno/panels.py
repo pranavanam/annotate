@@ -1,4 +1,4 @@
-"""Built-in gene lists of widely sold tumour profiling tests.
+"""Built-in gene lists of widely sold tumour profiling and inherited cancer tests.
 
 The lists are data (panels.yaml), each with the public regulatory document it
 was read from. They restrict a report to the genes a given test covers; they

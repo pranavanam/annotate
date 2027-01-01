@@ -142,12 +142,14 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         ref_fetch, aligned_with = Genome(genome).base, f"genome file {Path(genome).name}"
     moved: list[str] = []
     variants, not_carried = _input_table(vcf_path, roles, ref_fetch, moved)
-    select = ["v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id"]
+    select = ["v._n", "v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id"]
     select += [f'v."{c}"' for c in variants.column_names if c.split("_")[0] in (roles or {})]
     # Transcript consequences come first: gene-level sources join on the gene they assign.
     if models is not None:
         variants = add_consequences(variants, gm)
         select += [f'v."{c}"' for c in variants.column_names if c.startswith("csq_")]
+    # the joins run on several threads and do not keep the input order by themselves
+    variants = variants.append_column("_n", pa.array(range(variants.num_rows), pa.int64()))
     con.register("variants", variants)
     joins = []
     for n, b in enumerate(used):
@@ -180,7 +182,15 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
     limit = os.environ.get("VARANNO_MEMORY")      # e.g. 4GB; beyond it the joins spill to disk beside the output
     if limit:
         con.execute(f"SET memory_limit = '{limit}'")
-    con.execute(f"COPY ({sql}) TO '{target}' {fmt}")
+    # Two steps: the joins stream to a scratch file in whatever order the engine
+    # produces, then that file is put back in the input order. Sorting inside the
+    # join query held every joined row in memory at once.
+    scratch = str(out_path.parent / (out_path.name + ".unordered.parquet")).replace("'", "''")
+    try:
+        con.execute(f"COPY ({sql}) TO '{scratch}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+        con.execute(f"COPY (SELECT * EXCLUDE (_n) FROM read_parquet('{scratch}') ORDER BY _n) TO '{target}' {fmt}")
+    finally:
+        Path(scratch).unlink(missing_ok=True)
     # A source with two rows for one variant would silently multiply the output.
     reader = f"read_parquet('{target}')" if out_path.suffix == ".parquet" else f"read_csv('{target}', delim='\t', header=true)"
     n_out = con.execute(f"SELECT count(*) FROM {reader}").fetchone()[0]

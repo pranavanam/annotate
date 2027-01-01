@@ -70,7 +70,7 @@ def main(argv=None) -> int:
     rp.add_argument("--secondary-findings", action="store_true",
                     help="add the ACMG secondary findings section (exome or genome, and only when the patient agreed to receive them)")
 
-    pn = sub.add_parser("panels", help="built-in gene lists of widely sold tumour tests, with the public document each came from")
+    pn = sub.add_parser("panels", help="built-in gene lists of widely sold tumour and inherited cancer tests, with the public document each came from")
     pn.add_argument("id", nargs="?", help="print the genes of this list, one per line")
     ev = sub.add_parser("evidence", help="search literature, open trials and FDA labels for the variants a report lists")
     ev.add_argument("result", help="table written by `run`; the searches are saved beside it as .evidence.json")

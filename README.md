@@ -343,7 +343,7 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
-### Built-in gene lists of widely sold tumour tests, 1 January 2027
+### Built-in gene lists of widely sold tumour and inherited cancer tests, 1 January 2027
 
 `varanno panels` lists them; `varanno report RESULT --panel f1cdx` restricts
 a report to one (a file of gene symbols still works). Every list was read
@@ -361,6 +361,7 @@ documents were moved to current ones (41 renames, kept in the data file).
 | `tempus_xt_cdx` | Tempus xT CDx | 648 | P210011 technical information, Table 1 |
 | `mi_cancer_seek` | MI Cancer Seek | 228 | P240010 summary, Table 2 |
 | `oncomine_dx_target` | Oncomine Dx Target Test | 24 | P160045 summary and labelling |
+| `invitae_common_hereditary_cancers` | Invitae Common Hereditary Cancers Panel (inherited) | 47 | DEN210011 decision summary, Table 1 |
 
 These are gene lists only. They say which genes a test covers, not how it
 captures, calls or reports them, and a report restricted to one is this
@@ -369,8 +370,8 @@ The test names are trade marks of their makers. "Widely sold" here means
 FDA approved or authorised tests with a public gene list: no sales figures
 were used. Not included, because no public regulatory gene list was found:
 the 505 gene MSK-IMPACT, the research-use TruSight Oncology 500, and the
-inherited cancer panels of commercial laboratories (ACMG secondary findings
-v3.3 is built in separately). Six genes across the lists are not in the MANE
+inherited cancer panels of other commercial laboratories (ACMG secondary
+findings v3.3 is built in separately). Six genes across the lists are not in the MANE
 gene models (TERC, H19, RYBP, STK19 and two HLA pseudogenes), so variants in
 them are not annotated; each list names its own under `not_in_gene_models`.
 
@@ -384,24 +385,28 @@ repeats them at shifted positions to reach the size of a whole genome.
 | Variants | Before | Now | Peak memory before | Peak memory now |
 |---|---|---|---|---|
 | 100,000 (an exome is 30,000 to 100,000) | 46 s | 19 s | 0.9 GB | 0.9 GB |
-| 1,000,000 | 114 s | 70 s | 4.9 GB | 2.7 GB |
-| 4,900,000 (a whole genome) | not measured | 4 min 14 s | not measured | 7.4 GB |
+| 1,000,000 | 114 s | 56 s | 4.9 GB | 3.4 GB |
+| 4,900,000 (a whole genome) | not measured | 3 min 35 s | not measured | 7.8 GB |
 
-The output of the 100,000 and 1,000,000 variant runs is identical, row for
-row, before and after. What changed: the protein is no longer re-translated
-from its start for every variant; consequences for inputs of 200,000 variants
+The results of the 100,000 and 1,000,000 variant runs are the same rows
+before and after, and one process and four give the same file. What changed:
+the protein is no longer re-translated from its start for every variant;
+consequences and the germline classification for inputs of 200,000 variants
 or more are shared between processor cores (`VARANNO_WORKERS` sets how many,
-each worker loads its own gene models); rows are read a batch at a time in the
-classification steps instead of all at once; the source join runs once
-instead of twice. `VARANNO_MEMORY` (for example `4GB`) caps the join's memory,
-beyond which it spills to disk beside the output; 1GB was too little for
-1,000,000 variants, 2GB worked.
+each worker loads its own gene models and rules); rows are read a batch at a
+time instead of all at once; the source join runs once instead of twice.
+`VARANNO_MEMORY` (for example `4GB`) caps the join's memory; 1GB was too
+little for 1,000,000 variants and 2GB worked, and 5GB was too little for the
+genome-sized file.
 
-Not yet done: the classification steps still run on one core (88 s of the
-genome run), and memory still grows with the number of variants, so a genome
-needs a machine with 8 GB free. A script that calls `varanno.pipeline.run` on
-a large file must sit under `if __name__ == "__main__":`, as the worker
-processes import it.
+The work also showed that the order of the output rows was not fixed: the
+join could return them in the order of the frequency source. The output is
+now always in the order of the input file.
+
+Not yet done: memory still grows with the number of variants, so a genome
+needs a machine with about 8 GB free; the somatic steps still run on one
+core. A script that calls `varanno.pipeline.run` on a large file must sit
+under `if __name__ == "__main__":`, as the worker processes import it.
 
 ### Tumour purity, re-analysis and the service, 1 January 2027
 
