@@ -37,6 +37,7 @@ _CLINVAR = {"Pathogenic": "pathogenic", "Likely_pathogenic": "likely_pathogenic"
 _LEVELS = ["supporting", "moderate", "strong", "very_strong"]
 _SUFFIX = {"very_strong": "_VeryStrong", "strong": "_Strong", "moderate": "_Moderate", "supporting": "_Supporting"}
 AUTOSOMES = {str(i) for i in range(1, 23)}
+SIBLINGS = ("sibling", "brother", "sister")
 
 
 # ---------------------------------------------------------------- family genotypes
@@ -56,9 +57,9 @@ def _phase(fmt: list[str], value: str, allele: int) -> Optional[tuple[str, int]]
     gt, ps = d.get("GT"), d.get("PS")
     if gt and "|" in gt:
         sides = gt.split("|")
-        if len(sides) == 2 and sides.count(str(allele)) == 1:
-            # phased with no set named: one set for the whole chromosome
-            return ("whole-chromosome" if ps in (None, ".", "") else str(ps)), sides.index(str(allele))
+        # a "|" with no phase set named says nothing about how far the phasing reaches: not used
+        if len(sides) == 2 and sides.count(str(allele)) == 1 and ps not in (None, ".", ""):
+            return str(ps), sides.index(str(allele))
     # GATK: PGT says on which haplotype the alternate allele of this call sits ("1"), whatever its number
     pgt, pid = d.get("PGT"), d.get("PID")
     if pgt in ("0|1", "1|0") and pid not in (None, ".", "") and gt and str(allele) in gt.replace("|", "/").split("/"):
@@ -110,6 +111,8 @@ def read_family(vcf_path, case: Case, proband: str, keys: set[tuple], rules: dic
                                 and child["gt"] in ("ref", "het", "hom") and par["gt"] in ("ref", "het", "hom"):
                             count[rel][0] += 1
                             count[rel][1] += {child["gt"], par["gt"]} == {"hom", "ref"}
+    if not cols:
+        raise ValueError(f"{vcf_path}: no #CHROM header line with sample names")
     for rel, s in parents.items():
         n, bad = count[rel]
         rate = bad / n if n else None
@@ -122,7 +125,7 @@ def read_family(vcf_path, case: Case, proband: str, keys: set[tuple], rules: dic
         elif rate >= cfg["excluded_min_rate"]:
             verdict = "excluded"
         else:
-            verdict = "assumed"
+            verdict = "doubtful"        # between the two rates: neither a parent's pattern nor a stranger's
         fam.parentage[rel] = {"sample": s, "verdict": verdict, "sites": n, "opposite_homozygous": bad,
                               "rate": None if rate is None else round(rate, 4)}
     return fam
@@ -254,10 +257,15 @@ class _Ctx:
         c = self.call(i, member.sample) if member.sample else None
         if not c or c.get("gt") is None:
             return None
+        strict = self.q.get("require_read_counts", True)
         if c["gt"] in CARRIES:
-            return True
-        if c["gt"] == "ref" and (c.get("dp") is None or c["dp"] >= self.q[depth_key]):
-            return False
+            if c.get("alt_reads") is None:
+                return None if strict else True
+            return True if c["alt_reads"] >= self.q["relative_min_alt_reads"] else None
+        if c["gt"] == "ref":
+            if c.get("dp") is None:
+                return None if strict else False
+            return False if c["dp"] >= self.q[depth_key] and (c.get("alt_reads") or 0) <= self.q["parent_max_alt_reads"] else None
         return None
 
     def phase(self, i, j) -> tuple[str, str]:
@@ -270,7 +278,7 @@ class _Ctx:
         both and the other neither. Otherwise from phasing in the VCF."""
         parents = [(rel, m) for rel in ("mother", "father") if (m := self.case.parent(rel)) and m.sample
                    and m.sample not in self.fam.missing_samples]
-        got = {rel: (self.carries(i, m), self.carries(j, m)) for rel, m in parents}
+        got = {rel: (self.carries(i, m, "parent_min_depth"), self.carries(j, m, "parent_min_depth")) for rel, m in parents}
         for rel, c in got.items():
             others = [o for r, o in got.items() if r != rel]
             for a, b in ((0, 1), (1, 0)):
@@ -322,13 +330,15 @@ def _de_novo(x: _Ctx, i, notes) -> Optional[Evidence]:
     calls = {rel: x.call(i, m.sample) for rel, m in need}
     if any(c is None or c.get("gt") != "ref" for c in calls.values()):
         return None                     # inherited, or a parent has no call here
+    strict = q.get("require_read_counts", True)
     weak = [rel for rel, c in calls.items()
-            if (c.get("dp") is not None and c["dp"] < q["parent_min_depth"]) or (c.get("alt_reads") or 0) > q["parent_max_alt_reads"]]
+            if (c.get("dp") is None and strict) or (c.get("dp") is not None and c["dp"] < q["parent_min_depth"])
+            or (c.get("alt_reads") is None and strict) or (c.get("alt_reads") or 0) > q["parent_max_alt_reads"]]
     if weak:
         notes.append(f"possibly de novo, not counted: the {' and '.join(weak)} has too few reads here or shows reads with the variant")
         return None
-    if not x.good_call(i):
-        notes.append("possibly de novo, not counted: the proband's own call is weak (depth, supporting reads or allele fraction)")
+    if not x.good_call(i) or (strict and (row.get("sample_dp") is None or row.get("sample_alt_reads") is None)):
+        notes.append("possibly de novo, not counted: the proband's own call is weak or has no read counts (depth, supporting reads or allele fraction)")
         return None
     if not x.rare(i):
         notes.append("absent from both parents but too common in the population to count as de novo evidence")
@@ -336,18 +346,25 @@ def _de_novo(x: _Ctx, i, notes) -> Optional[Evidence]:
     if not x.case.affected or any(m.affected for _, m in need):
         notes.append("absent from both parents, not counted: de novo evidence needs an affected proband and unaffected parents")
         return None
+    if any(m.affected is None for _, m in need):
+        notes.append("absent from both parents, not counted: the case does not say whether the parents are unaffected")
+        return None
     moi = inheritance(row)
     if not moi or not x.validity(i, "gene_validity"):
         notes.append("absent from both parents; the gene has no established disease link, so no de novo evidence")
         return None
     verdicts = [x.fam.parentage.get(rel, {}).get("verdict") for rel, _ in need]
-    if "excluded" in verdicts:
-        notes.append("absent from both parents, not counted: the genotypes say a stated parent is not the biological parent")
+    if "excluded" in verdicts or "doubtful" in verdicts:
+        notes.append("absent from both parents, not counted: the genotypes do not fit a stated parent being the biological parent")
         return None
     confirmed = x.case.parentage == "confirmed" or (x.case.parentage == "auto" and all(v == "confirmed" for v in verdicts))
     tier, why = x.tier(row["csq_gene"])
     if tier == "unknown":
         tier, why = cfg["without_phenotype"], "phenotype fit to the gene could not be judged"
+        if tier not in cfg["points"]:
+            notes.append("absent from both parents, not counted: de novo evidence needs a phenotype that fits the gene, and "
+                         + ("no phenotype terms were given" if not x.observed else "the gene has no phenotype profile to compare with"))
+            return None
     pts = cfg["points"][tier][0 if confirmed else 1]
     level = strength_for(pts, cfg["strength"])
     detail = f"absent from {'the mother' if x_male else 'both parents'}, parentage {'confirmed' if confirmed else 'assumed'}; {why}"
@@ -370,13 +387,20 @@ def _pairing(x: _Ctx, i, notes) -> list[Evidence]:
     out: list[Evidence] = []
     recessive = "AR" in inheritance(row) and x.validity(i, "gene_validity")
     tier, _ = x.tier(gene)
-    usable = recessive and x.case.affected and x.rare(i) and tier != "inconsistent" and x.good_call(i)
-    if recessive and tier == "inconsistent" and (others or x.gt(i) == "hom") and x.rare(i):
-        notes.append("recessive gene, but the phenotype given does not fit it: no in trans or homozygous evidence")
+    fits = tier in ("specific", "consistent", "heterogeneous") or (tier == "unknown" and cfg["in_trans"]["without_phenotype"])
+    usable = recessive and x.case.affected and x.rare(i) and fits and x.good_call(i)
+    if recessive and not fits and (others or x.gt(i) == "hom") and x.rare(i) and x.case.affected:
+        notes.append("recessive gene, no in trans or homozygous evidence: "
+                     + ("the phenotype given does not fit the gene" if tier == "inconsistent" else
+                        "the evidence needs a phenotype that fits the gene, and "
+                        + ("no phenotype terms were given" if not x.observed else "the gene has no phenotype profile to compare with")))
     t = cfg["in_trans"]
     best, why = 0.0, ""
     if x.gt(i) == "hom" and usable:
-        best, why = t["homozygous"], "homozygous in an affected patient"
+        if row["chrom"] == "X" and x.case.sex is None:
+            notes.append("homozygous call on the X chromosome and the patient's sex was not given: not counted as homozygous")
+        else:
+            best, why = t["homozygous"], "homozygous in an affected patient"
     for j in others if x.gt(i) == "het" else []:
         cls = x.partner_class(j)
         name = x.rows[j].get("csq_hgvs_c") or f"{x.rows[j]['chrom']}:{x.rows[j]['pos']}"
@@ -386,10 +410,13 @@ def _pairing(x: _Ctx, i, notes) -> list[Evidence]:
             continue
         ph, how = x.phase(i, j)
         if ph == "cis":
-            if cls in P_LP:
+            if cls in P_LP and x.base[i].classification not in P_LP and x.good_call(j):
                 out.append(Evidence("BP2", cfg["in_cis"]["points"], "family", f"in cis with {cls.replace('_', ' ')} variant {name} ({how})"))
             continue
         if not usable or not x.rare(j) or cls in B_LB:
+            continue
+        if not x.good_call(j):
+            notes.append(f"second variant {name} has a weak call (depth, supporting reads or allele fraction): no pairing evidence from it")
             continue
         pts = t["confirmed" if ph == "trans" else "phase_unknown"].get(cls, 0.0)
         if pts > best:
@@ -424,7 +451,10 @@ def _mode(x: _Ctx, i) -> Optional[str]:
     if "AR" in moi and _biallelic(x, i):
         return "AR"
     if "XL" in moi and row["chrom"] == "X":
-        return "XL"
+        # a heterozygous female fits only a dominant X-linked disease
+        if x.gt(i) in ("hemi", "hom") or (x.male and x.gt(i) == "het") or "X-linked dominant" in (row.get("gencc_moi") or "").split("|"):
+            return "XL"
+        return None
     if "AD" in moi and x.gt(i) in ("het", "hom"):
         return "AD"
     return None
@@ -453,9 +483,14 @@ def _segregation(x: _Ctx, i, notes) -> tuple[float, Optional[Evidence]]:
                 return True if c["gt"] == "hom" else (False if c["gt"] in ("het", "ref") and _deep(c, x.q["relative_min_depth"]) else None)
             got = [x.carries(k, m) for k in geno]
             return True if all(g is True for g in got) else (False if any(g is False for g in got) else None)
+        # the guidance counts affected siblings; an affected parent or child with the
+        # same two alleles is a different situation and is left to the reviewer
         for m in affected:
             h = has(m)
-            seg += h is True
+            if m.relation in SIBLINGS:
+                seg += h is True
+            elif h is True:
+                notes.append(f"affected {m.relation} has the same two-allele genotype: not counted, only siblings are")
             nonseg += h is False
         pts = seg * cfg["recessive_affected"]
         unaffected = [m for m in relatives if m.affected is False and m.relation not in ("mother", "father")]
@@ -477,6 +512,10 @@ def _segregation(x: _Ctx, i, notes) -> tuple[float, Optional[Evidence]]:
         carriers = sum(x.carries(i, m) is True for m in relatives if m.affected is False)
         if mode == "AD" and carriers:
             notes.append(f"{carriers} unaffected relative(s) carry the variant: not counted (reduced penetrance is common), for the reviewer to weigh")
+    if nonseg and {"AD", "AR"} <= inheritance(row):
+        notes.append(f"{nonseg} affected relative(s) lack the variant or the genotype; not counted against it because the gene "
+                     "causes disease in both dominant and recessive form")
+        return 0.0, None
     if nonseg:
         return 0.0, Evidence("BS4", cfg["bs4_points"], "family", f"{nonseg} affected relative(s) do not carry the variant or the genotype")
     return pts, None
@@ -507,6 +546,8 @@ def _phenotype_yield(x: _Ctx, i, notes) -> tuple[float, str]:
            f"matched: {', '.join(m.matched[:5]) or 'related findings only'})")
     if n > alleles:
         why += f"; shared between {n} candidate variants in the gene"
+    if mode == "AR" and x.gt(i) == "het" and x.phase(i, _biallelic(x, i)[1])[0] != "trans":
+        why += "; assumes the two variants are on different copies of the gene, which was not shown"
     return y, why
 
 
@@ -542,7 +583,7 @@ def patient_evidence(rows: list[dict], base: list[Result], case: Case, family: O
                     pp4 = 0.0
                 if pp4 < cfg["phenotype"]["min_points"]:
                     pp4 = 0.0
-                if y >= 0.9 and pp1:
+                if pp1 and m is not None and x._cal(m.share) >= cfg["segregation"]["skip_when_share_at_least"]:
                     notes.append("co-segregation not counted: with a phenotype this specific to one gene it adds nothing")
                     pp1 = 0.0
                 if bs4:

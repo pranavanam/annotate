@@ -199,9 +199,15 @@ patient:
     parent_min_depth: 15        # to call a parent free of a de novo variant
     parent_max_alt_reads: 0
     relative_min_depth: 8       # to say a relative does not carry a variant
+    relative_min_alt_reads: 3   # to say a relative carries it
+    # A relative's genotype with no read counts behind it (a VCF without AD
+    # and DP) is taken as unknown, and no de novo evidence is given without
+    # read counts for the proband and both parents.
+    require_read_counts: true
   # Are the stated parents the biological parents? Checked on autosomal sites
   # where parent or child is homozygous: a true parent and child are almost
-  # never homozygous for opposite alleles. Too few sites leaves it "assumed".
+  # never homozygous for opposite alleles. Too few sites leaves it "assumed";
+  # a rate between the two limits is "doubtful" and blocks de novo evidence.
   parentage: {min_sites: 200, confirmed_max_rate: 0.01, excluded_min_rate: 0.05}
   # How well the gene fits the patient's phenotype, from the phenotype model.
   # specific: the gene more likely than not explains the phenotype.
@@ -220,7 +226,10 @@ patient:
     strength: {supporting: 0.5, moderate: 1, strong: 2, very_strong: 4}
     # No HPO terms given, or the gene has no phenotype annotation: the fit
     # cannot be judged, so the lowest tier that still counts is used.
-    without_phenotype: heterogeneous
+    # Tier used when the fit cannot be judged (no HPO terms, or no profile for
+    # the gene). none: no de novo evidence, as the recommendation asks for a
+    # phenotype consistent with the gene.
+    without_phenotype: none
     # Recessive-only gene and no second pathogenic variant: one level less.
     recessive_drop: 1
     # The table already weighs the phenotype, so PP4 is not added on top.
@@ -232,6 +241,10 @@ patient:
     phase_unknown: {pathogenic: 0.5, likely_pathogenic: 0.25, uncertain: 0.0}
     homozygous: 0.5
     strength: {supporting: 0.5, moderate: 1.0, strong: 2.0, very_strong: 4.0}
+    # The recommendation counts a patient whose phenotype fits the gene's
+    # disease. false: no PM3 when the fit cannot be judged (no HPO terms, or
+    # no phenotype profile for the gene).
+    without_phenotype: false
   # BP2: in cis with a pathogenic variant.
   in_cis: {points: -1}
   # PP4 and PP1 / BS4: Biesecker et al. 2024 (Am J Hum Genet 111:24), the
@@ -257,6 +270,8 @@ patient:
     count_unaffected: false
     # BS4: an affected relative who does not carry the variant.
     bs4_points: -4
+    # Gene explains this share of the phenotype or more: co-segregation adds nothing.
+    skip_when_share_at_least: 0.9
   # Phenotype and segregation both point at the gene, not at the variant, so
   # together they give at most this many points (the guidance's cap).
   locus_cap: 5

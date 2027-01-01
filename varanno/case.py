@@ -91,7 +91,7 @@ class Case:
                 members.append(_member(fam[rel], rel))
         for r in fam.get("relatives") or []:
             members.append(_member(r, r.get("relation", "other") if isinstance(r, dict) else "other"))
-        return cls(proband=p.get("sample"), sex=_sex(p.get("sex")), affected=p.get("affected", True) is not False,
+        return cls(proband=p.get("sample"), sex=_sex(p.get("sex")), affected=_flag(p.get("affected")) is not False,
                    hpo=_terms(d.get("phenotypes")), excluded_hpo=_terms(d.get("excluded_phenotypes")),
                    members=members, parentage=d.get("parentage", "auto"))
 
@@ -171,4 +171,18 @@ def _member(d, relation: str) -> Member:
     if isinstance(d, str):
         d = {"sample": d}
     a = d.get("affected")
-    return Member(d.get("sample"), relation, None if a is None else bool(a), _sex(d.get("sex")))
+    return Member(d.get("sample"), relation, _flag(a), _sex(d.get("sex")))
+
+
+def _flag(v) -> Optional[bool]:
+    """yes/no as YAML, JSON or free text gives it; None when not stated."""
+    if v is None or isinstance(v, bool):
+        return v
+    t = str(v).strip().lower()
+    if t in ("yes", "y", "true", "1", "2", "affected"):
+        return True
+    if t in ("no", "n", "false", "0", "unaffected"):
+        return False
+    if t in ("", "unknown", "na", "-9", "."):
+        return None
+    raise ValueError(f"cannot read {v!r} as affected yes or no")

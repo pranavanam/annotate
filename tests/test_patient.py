@@ -13,6 +13,13 @@ from varanno.germline.run import classify_file
 from test_phenotype import bundles  # noqa: F401  (fixture)
 
 R = load_rules()
+# Most tests here exercise the point tables with no phenotype model at hand;
+# they run with the two "fit could not be judged" switches open. The shipped
+# defaults (closed) are tested in test_no_phenotype_no_patient_evidence_by_default.
+import copy
+RP = copy.deepcopy(R)
+RP["patient"]["de_novo"]["without_phenotype"] = "heterogeneous"
+RP["patient"]["in_trans"]["without_phenotype"] = True
 HEAD = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t"
 PM2 = Evidence("PM2_Supporting", 1, "frequency", "rare")
 
@@ -48,8 +55,8 @@ def codes(pr, i=0):
     return [(e.code, e.points) for e in pr.evidence[i]]
 
 
-def run_case(rows, base, case, family=None, model=None):
-    return patient_evidence(rows, base, case, family, R, model, proband="P")
+def run_case(rows, base, case, family=None, model=None, rules=RP):
+    return patient_evidence(rows, base, case, family, rules, model, proband="P")
 
 
 # ---------------------------------------------------------------- tables
@@ -97,7 +104,7 @@ def test_de_novo_needs_confirmed_parentage_for_ps2_and_good_parent_calls():
     # genotypes contradict the stated parents
     ex = {"mother": {"verdict": "confirmed"}, "father": {"verdict": "excluded"}}
     pr = run_case([row(100)], [res()], Case(proband="P", members=TRIO), fam({100: {"P": "het", "M": "ref", "F": "ref"}}, ex))
-    assert codes(pr) == [] and "not the biological parent" in pr.notes[0][0]
+    assert codes(pr) == [] and "biological parent" in pr.notes[0][0]
 
 
 def test_de_novo_conditions():
@@ -436,3 +443,86 @@ def test_report_shows_patient_evidence():
     assert c["parentage_check"] == ["mother: confirmed"]
     assert "confirmed by a second method" in _patient_limit(run) and "is not used" in _patient_limit({})
     assert _case_summary({}) is None
+
+
+# ---------------------------------------------------------------- shipped defaults and review findings
+
+def test_no_phenotype_no_patient_evidence_by_default():
+    c = Case(proband="P", members=TRIO)
+    f = fam({100: {"P": "het", "M": "ref", "F": "ref"}}, CONF)
+    pr = run_case([row(100)], [res()], c, f, rules=R)
+    assert codes(pr) == [] and "needs a phenotype that fits the gene" in pr.notes[0][0]
+    pr = run_case([row(100, gt="hom", moi=AR)], [res()], Case(proband="P"), rules=R)
+    assert codes(pr) == [] and "no phenotype terms were given" in pr.notes[0][0]
+
+
+def test_calls_without_read_counts_prove_nothing():
+    c = Case(proband="P", members=TRIO, parentage="confirmed")
+    bare = {"gt": "ref", "dp": None, "alt_reads": None, "vaf": None}
+    f = Family(parentage=CONF)
+    f.calls[("1", 100, "A", "G")] = {"P": {"gt": "het", "dp": 30, "alt_reads": 15, "vaf": 0.5, "phase": None}, "M": dict(bare), "F": dict(bare)}
+    pr = run_case([row(100)], [res()], c, f)
+    assert codes(pr) == [] and "possibly de novo" in pr.notes[0][0]
+    # a parent's bare "ref" does not set phase either: the pair stays phase unknown (0.5 points with a pathogenic partner)
+    f.calls[("1", 200, "A", "G")] = {"P": {"gt": "het", "dp": 30, "alt_reads": 15, "vaf": 0.5, "phase": None},
+                                     "M": {"gt": "het", "dp": None, "alt_reads": None, "vaf": None}, "F": dict(bare)}
+    rows = [row(100, moi=AR), row(200, moi=AR, csq="stop_gained")]
+    pr = run_case(rows, [res(), res("pathogenic", (PM2, LOF))], Case(proband="P", members=TRIO), f)
+    assert codes(pr) == [("PM3_Supporting", 1)] and "phase not determined" in pr.evidence[0][0].detail
+    # a relative "carrying" the variant on one read is not a carrier
+    f2 = fam({100: {"P": "het", "M": ("het", 9, 1), "F": "ref"}, 200: {"P": "het", "M": "ref", "F": ("het", 30, 15)}})
+    pr = run_case(rows, [res(), res("pathogenic", (PM2, LOF))], Case(proband="P", members=TRIO), f2)
+    assert codes(pr) == [("PM3_Supporting", 1)]
+
+
+def test_de_novo_needs_parents_stated_unaffected_and_parentage_not_in_doubt():
+    f = fam({100: {"P": "het", "M": "ref", "F": "ref"}}, CONF)
+    unstated = Case(proband="P", members=[Member("M", "mother", None), Member("F", "father", False)])
+    pr = run_case([row(100)], [res()], unstated, f)
+    assert codes(pr) == [] and "does not say whether the parents are unaffected" in pr.notes[0][0]
+    doubt = {"mother": {"verdict": "confirmed"}, "father": {"verdict": "doubtful"}}
+    pr = run_case([row(100)], [res()], Case(proband="P", members=TRIO), fam({100: {"P": "het", "M": "ref", "F": "ref"}}, doubt))
+    assert codes(pr) == []
+
+
+def test_affected_flags_are_read_as_written():
+    c = Case.from_dict({"proband": {"sample": "P", "affected": "no"}, "family": {"mother": {"sample": "M", "affected": "no"},
+                                                                               "father": {"sample": "F", "affected": "yes"}}})
+    assert c.affected is False and c.parent("mother").affected is False and c.parent("father").affected is True
+    with pytest.raises(ValueError):
+        Case.from_dict({"family": {"mother": {"sample": "M", "affected": "perhaps"}}})
+
+
+def test_phased_genotype_without_a_phase_set_is_not_phase():
+    from varanno.germline.patient import _phase
+    assert _phase(["GT"], "0|1", 1) is None
+    assert _phase(["GT", "PS"], "0|1:77", 1) == ("77", 1)
+    assert _phase(["GT", "PGT", "PID"], "0|1:0|1:100_A_G", 1) == ("100_A_G", 1)
+
+
+def test_x_linked_recessive_heterozygous_female_gets_no_phenotype_evidence(bundles):  # noqa: F811
+    from varanno.germline.patient import _Ctx, _mode
+    for moi, sex, gt, want in (("X-linked recessive", "female", "het", None), ("X-linked dominant", "female", "het", "XL"),
+                               ("X-linked recessive", "male", "hom", "XL"), ("X-linked", "female", "hom", "XL"), ("X-linked", "female", "het", None)):
+        r = row(100, chrom="X", gt=gt, moi=moi)
+        x = _Ctx([r], [res()], Case(proband="P", sex=sex), Family(), R, None)
+        assert _mode(x, 0) == want, (moi, sex, gt)
+
+
+def test_recessive_segregation_counts_siblings_only_and_bs4_spares_dual_mode_genes():
+    rows = [row(100, gt="hom", moi=AR)]
+    f = fam({100: {"P": ("hom", 30, 30), "M": ("hom", 30, 30), "S": ("hom", 30, 30)}})
+    c = Case(proband="P", members=[Member("M", "mother", True), Member("S", "sibling", True)])
+    pr = run_case(rows, [res()], c, f)
+    assert ("PP1_Moderate", 2) in codes(pr) and any("only siblings" in n for n in pr.notes[0])
+    dual = [row(100, moi="Autosomal dominant|Autosomal recessive")]
+    c2 = Case(proband="P", members=[Member("M", "mother", True), Member("F", "father", False)])
+    pr = run_case(dual, [res()], c2, fam({100: {"P": "het", "M": "ref", "F": "ref"}}))
+    assert not any(code == "BS4" for code, _ in codes(pr)) and any("both dominant and recessive" in n for n in pr.notes[0])
+
+
+def test_two_pathogenic_variants_in_cis_do_not_downgrade_each_other():
+    rows = [row(100, moi=AR, csq="stop_gained"), row(200, moi=AR, csq="stop_gained")]
+    f = fam({100: {"P": "het", "M": "het", "F": "ref"}, 200: {"P": "het", "M": "het", "F": "ref"}})
+    pr = run_case(rows, [res("pathogenic", (PM2, LOF)), res("pathogenic", (PM2, LOF))], Case(proband="P", members=TRIO), f)
+    assert codes(pr, 0) == [] and codes(pr, 1) == []
