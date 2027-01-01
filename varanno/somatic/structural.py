@@ -246,7 +246,8 @@ def load_structural_evidence(civic_parquet, rules: Optional[dict] = None) -> lis
     out = []
     named = named_rearrangements(rules) if rules else None
     for r in pq.read_table(civic_parquet).to_pylist():
-        if r.get("match_type") != "other":
+        # a named rearrangement can also be reached by small variants (MET exon 14 skipping), so CIViC files it elsewhere
+        if r.get("match_type") != "other" and not (named and (r["profile"] or "").strip().lower() in named):
             continue
         p = parse_structural_profile(r["profile"] or "", named)
         if p:

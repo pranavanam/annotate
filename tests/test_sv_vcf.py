@@ -203,3 +203,13 @@ def test_a_dna_fusion_also_seen_in_rna_is_listed_once(tmp_path):
     dna_only = st.annotate_events(Knowledge([], []), None, RULES, None, gm, roles=roles, sv_path=vcf, tumour="TUMOR")
     page = _event(dna_only["events"][0])
     assert page["name"] == "FIVE::THREE fusion" and "predicted in frame" in page["consequence"] and "confirm by RNA" in page["consequence"]
+
+
+def test_named_rearrangement_evidence_is_loaded_wherever_civic_files_it(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    p = tmp_path / "civic.parquet"
+    pq.write_table(pa.Table.from_pylist([{"profile": "MET Exon 14 Skipping Mutation", "match_type": "exon_skipping"},
+                                         {"profile": "EGFR VIII", "match_type": "other"}, {"profile": "KRAS Exon 2 Mutation", "match_type": "exon"}]), p)
+    assert [r["sv"]["name"] for r in st.load_structural_evidence(p, RULES)] == ["MET exon 14 skipping", "EGFR vIII"]
+    assert st.load_structural_evidence(p) == []
