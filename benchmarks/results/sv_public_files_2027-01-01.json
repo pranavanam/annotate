@@ -1,0 +1,128 @@
+{
+  "files": {
+    "manta-0.29.6.vcf": {
+      "caller_recognised": "Manta",
+      "build_in_header": "GRCh37",
+      "refused_as_not_grch38": true,
+      "records": 8,
+      "junctions": 3,
+      "not_read": {
+        "insertion": 1
+      },
+      "with_read_counts": 3,
+      "events": {},
+      "left_out": {
+        "filtered by the caller": 1,
+        "no gene at either end": 2
+      },
+      "fusions": [],
+      "PTEN": []
+    },
+    "gridss.vcf": {
+      "caller_recognised": "GRIDSS",
+      "build_in_header": "GRCh37",
+      "refused_as_not_grch38": true,
+      "records": 8,
+      "junctions": 6,
+      "not_read": {},
+      "with_read_counts": 1,
+      "events": {
+        "rearrangement": 1
+      },
+      "left_out": {
+        "filtered by the caller": 5
+      },
+      "fusions": [],
+      "PTEN": []
+    },
+    "delly-0.6.8.vcf": {
+      "caller_recognised": "Delly",
+      "build_in_header": null,
+      "refused_as_not_grch38": false,
+      "records": 4,
+      "junctions": 4,
+      "not_read": {},
+      "with_read_counts": 4,
+      "events": {},
+      "left_out": {
+        "filtered by the caller": 3,
+        "no gene at either end": 1
+      },
+      "fusions": [],
+      "PTEN": []
+    },
+    "COLO829T.purple.sv.ann.vcf.gz": {
+      "caller_recognised": "GRIDSS",
+      "build_in_header": "GRCh37",
+      "refused_as_not_grch38": true,
+      "records": 178,
+      "junctions": 83,
+      "not_read": {
+        "single breakend (partner not found by the caller)": 12
+      },
+      "with_read_counts": 83,
+      "events": {
+        "fusion": 3,
+        "rearrangement": 32
+      },
+      "left_out": {
+        "filtered by the caller": 13,
+        "no gene at either end": 20,
+        "inside one intron": 20
+      },
+      "fusions": [
+        "RARB::TRHDE",
+        "RARB::BICC1 (predicted in frame)",
+        "GOLGA6L2::ARHGAP40"
+      ],
+      "PTEN": [
+        "deletion of exon 6 of 9"
+      ]
+    },
+    "truthset_somaticSVs_COLO829.vcf": {
+      "caller_recognised": "structural variant caller (not recognised)",
+      "build_in_header": "GRCh37",
+      "refused_as_not_grch38": true,
+      "records": 134,
+      "junctions": 66,
+      "not_read": {
+        "insertion": 2
+      },
+      "with_read_counts": 0,
+      "events": {
+        "fusion": 3,
+        "rearrangement": 30
+      },
+      "left_out": {
+        "no gene at either end": 17,
+        "inside one intron": 20
+      },
+      "fusions": [
+        "RARB::TRHDE",
+        "RARB::BICC1 (predicted in frame)",
+        "GOLGA6L2::ARHGAP40"
+      ],
+      "PTEN": [
+        "deletion of exon 6 of 9"
+      ]
+    }
+  },
+  "colo829_truth_gene_placement": {
+    "events": 68,
+    "same_genes": 57,
+    "truth_gene_not_found": [
+      "ARHGEF34P",
+      "NSHL1"
+    ],
+    "found_but_not_named_by_truth": [
+      "ARHGAP40",
+      "ARHGEF35",
+      "CNIH3",
+      "GOLGA6L2",
+      "MKRN3",
+      "NHSL1",
+      "RARB",
+      "SEP15"
+    ]
+  }
+}
