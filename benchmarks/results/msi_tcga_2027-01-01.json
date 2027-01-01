@@ -1,0 +1,720 @@
+{
+  "labels": "TCGA's PCR marker panel result (MSI-H = unstable; MSI-L and MSS = stable)",
+  "territory_megabases": 33.44,
+  "train": {
+    "projects": [
+      "TCGA-COAD",
+      "TCGA-READ"
+    ],
+    "stable_rate_quantiles": {
+      "0.5": 0.03,
+      "0.95": 0.12,
+      "0.99": 0.449,
+      "0.995": 0.568,
+      "1.0": 1.166
+    },
+    "unstable_rate_quantiles": {
+      "0.0": 0.0,
+      "0.005": 0.0,
+      "0.01": 0.0,
+      "0.05": 1.824,
+      "0.5": 5.592
+    },
+    "with_cutoffs_in_rules": {
+      "MSI": {
+        "MSI-high": 74,
+        "indeterminate": 0,
+        "stable": 2,
+        "not assessed": 1
+      },
+      "MSS": {
+        "MSI-high": 1,
+        "indeterminate": 6,
+        "stable": 496,
+        "not assessed": 0
+      },
+      "unstable_tumours": 77,
+      "stable_tumours": 503,
+      "unstable_called_unstable": 0.961,
+      "stable_called_stable": 0.9861,
+      "opposite_calls": 3,
+      "no_call": 7
+    }
+  },
+  "cutoffs_in_rules": {
+    "high_at": 0.6,
+    "stable_below": 0.3
+  },
+  "test": {
+    "projects": [
+      "TCGA-UCEC",
+      "TCGA-STAD"
+    ],
+    "with_cutoffs_in_rules": {
+      "MSI": {
+        "MSI-high": 233,
+        "indeterminate": 8,
+        "stable": 3,
+        "not assessed": 1
+      },
+      "MSS": {
+        "MSI-high": 2,
+        "indeterminate": 23,
+        "stable": 663,
+        "not assessed": 3
+      },
+      "unstable_tumours": 245,
+      "stable_tumours": 691,
+      "unstable_called_unstable": 0.951,
+      "stable_called_stable": 0.9595,
+      "opposite_calls": 5,
+      "no_call": 35
+    },
+    "by_project": {
+      "TCGA-UCEC": {
+        "MSI": {
+          "MSI-high": 149,
+          "indeterminate": 8,
+          "stable": 2,
+          "not assessed": 1
+        },
+        "MSS": {
+          "MSI-high": 2,
+          "indeterminate": 22,
+          "stable": 318,
+          "not assessed": 0
+        },
+        "unstable_tumours": 160,
+        "stable_tumours": 342,
+        "unstable_called_unstable": 0.9313,
+        "stable_called_stable": 0.9298,
+        "opposite_calls": 4,
+        "no_call": 31
+      },
+      "TCGA-STAD": {
+        "MSI": {
+          "MSI-high": 84,
+          "indeterminate": 0,
+          "stable": 1,
+          "not assessed": 0
+        },
+        "MSS": {
+          "MSI-high": 0,
+          "indeterminate": 1,
+          "stable": 345,
+          "not assessed": 3
+        },
+        "unstable_tumours": 85,
+        "stable_tumours": 349,
+        "unstable_called_unstable": 0.9882,
+        "stable_called_stable": 0.9885,
+        "opposite_calls": 1,
+        "no_call": 4
+      }
+    }
+  },
+  "opposite_calls_listed": [
+    {
+      "sample": "TCGA-CK-6747-01",
+      "project": "TCGA-COAD",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.299,
+      "status": "stable",
+      "share": 0.0641,
+      "snvs": 104,
+      "n": 10,
+      "indels": 52
+    },
+    {
+      "sample": "TCGA-DC-6154-01",
+      "project": "TCGA-READ",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.0,
+      "status": "stable",
+      "share": 0.0,
+      "snvs": 70,
+      "n": 0,
+      "indels": 1
+    },
+    {
+      "sample": "TCGA-A6-A565-01",
+      "project": "TCGA-COAD",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 1.166,
+      "status": "MSI-high",
+      "share": 0.108,
+      "snvs": 316,
+      "n": 39,
+      "indels": 45
+    },
+    {
+      "sample": "TCGA-D1-A15X-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 0.867,
+      "status": "MSI-high",
+      "share": 0.0165,
+      "snvs": 1718,
+      "n": 29,
+      "indels": 35
+    },
+    {
+      "sample": "TCGA-B5-A3FA-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 3.32,
+      "status": "MSI-high",
+      "share": 0.0118,
+      "snvs": 9224,
+      "n": 111,
+      "indels": 144
+    },
+    {
+      "sample": "TCGA-D1-A17F-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.299,
+      "status": "stable",
+      "share": 0.0418,
+      "snvs": 224,
+      "n": 10,
+      "indels": 15
+    },
+    {
+      "sample": "TCGA-D1-A2G6-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.09,
+      "status": "stable",
+      "share": 0.0385,
+      "snvs": 75,
+      "n": 3,
+      "indels": 3
+    },
+    {
+      "sample": "TCGA-B7-A5TJ-01",
+      "project": "TCGA-STAD",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.179,
+      "status": "stable",
+      "share": 0.0278,
+      "snvs": 200,
+      "n": 6,
+      "indels": 16
+    }
+  ],
+  "no_call_listed": [
+    {
+      "sample": "TCGA-AA-A010-01",
+      "project": "TCGA-COAD",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 0.688,
+      "status": "indeterminate",
+      "share": 0.0033,
+      "snvs": 6898,
+      "n": 23,
+      "indels": 39
+    },
+    {
+      "sample": "TCGA-AG-3892-01",
+      "project": "TCGA-READ",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.449,
+      "status": "indeterminate",
+      "share": 0.0057,
+      "snvs": 2609,
+      "n": 15,
+      "indels": 19
+    },
+    {
+      "sample": "TCGA-AG-A002-01",
+      "project": "TCGA-READ",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 1.047,
+      "status": "indeterminate",
+      "share": 0.003,
+      "snvs": 11781,
+      "n": 35,
+      "indels": 49
+    },
+    {
+      "sample": "TCGA-A6-2672-01",
+      "project": "TCGA-COAD",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.0,
+      "status": "not assessed",
+      "share": null,
+      "snvs": 0,
+      "n": 0,
+      "indels": 0
+    },
+    {
+      "sample": "TCGA-AA-3984-01",
+      "project": "TCGA-COAD",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.329,
+      "status": "indeterminate",
+      "share": 0.0025,
+      "snvs": 4399,
+      "n": 11,
+      "indels": 17
+    },
+    {
+      "sample": "TCGA-CA-6717-01",
+      "project": "TCGA-COAD",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.538,
+      "status": "indeterminate",
+      "share": 0.0021,
+      "snvs": 8584,
+      "n": 18,
+      "indels": 32
+    },
+    {
+      "sample": "TCGA-AZ-4315-01",
+      "project": "TCGA-COAD",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.568,
+      "status": "indeterminate",
+      "share": 0.0028,
+      "snvs": 6711,
+      "n": 19,
+      "indels": 34
+    },
+    {
+      "sample": "TCGA-A5-A2K5-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.419,
+      "status": "indeterminate",
+      "share": 0.0018,
+      "snvs": 7778,
+      "n": 14,
+      "indels": 21
+    },
+    {
+      "sample": "TCGA-A5-A0G2-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 2.632,
+      "status": "indeterminate",
+      "share": 0.0031,
+      "snvs": 28077,
+      "n": 88,
+      "indels": 134
+    },
+    {
+      "sample": "TCGA-B5-A0JY-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.897,
+      "status": "indeterminate",
+      "share": 0.0029,
+      "snvs": 10365,
+      "n": 30,
+      "indels": 45
+    },
+    {
+      "sample": "TCGA-B5-A11Y-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 0.449,
+      "status": "indeterminate",
+      "share": 0.0134,
+      "snvs": 1094,
+      "n": 15,
+      "indels": 25
+    },
+    {
+      "sample": "TCGA-A5-A1OF-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 1.435,
+      "status": "indeterminate",
+      "share": 0.0043,
+      "snvs": 10984,
+      "n": 48,
+      "indels": 64
+    },
+    {
+      "sample": "TCGA-AX-A2HC-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 2.004,
+      "status": "indeterminate",
+      "share": 0.0053,
+      "snvs": 12646,
+      "n": 67,
+      "indels": 100
+    },
+    {
+      "sample": "TCGA-BS-A0UF-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.778,
+      "status": "indeterminate",
+      "share": 0.003,
+      "snvs": 8660,
+      "n": 26,
+      "indels": 54
+    },
+    {
+      "sample": "TCGA-D1-A103-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 1.465,
+      "status": "indeterminate",
+      "share": 0.0066,
+      "snvs": 7307,
+      "n": 49,
+      "indels": 73
+    },
+    {
+      "sample": "TCGA-A5-A0G1-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.987,
+      "status": "indeterminate",
+      "share": 0.0032,
+      "snvs": 10233,
+      "n": 33,
+      "indels": 41
+    },
+    {
+      "sample": "TCGA-AX-A0J0-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 1.166,
+      "status": "indeterminate",
+      "share": 0.0052,
+      "snvs": 7504,
+      "n": 39,
+      "indels": 49
+    },
+    {
+      "sample": "TCGA-D1-A16N-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.389,
+      "status": "indeterminate",
+      "share": 0.1008,
+      "snvs": 111,
+      "n": 13,
+      "indels": 18
+    },
+    {
+      "sample": "TCGA-AX-A05Z-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.329,
+      "status": "indeterminate",
+      "share": 0.0015,
+      "snvs": 7427,
+      "n": 11,
+      "indels": 23
+    },
+    {
+      "sample": "TCGA-AP-A1DV-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 0.389,
+      "status": "indeterminate",
+      "share": 0.0011,
+      "snvs": 11981,
+      "n": 13,
+      "indels": 19
+    },
+    {
+      "sample": "TCGA-FI-A2D5-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.688,
+      "status": "indeterminate",
+      "share": 0.0016,
+      "snvs": 14382,
+      "n": 23,
+      "indels": 40
+    },
+    {
+      "sample": "TCGA-EO-A22R-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 1.316,
+      "status": "indeterminate",
+      "share": 0.0033,
+      "snvs": 13471,
+      "n": 44,
+      "indels": 67
+    },
+    {
+      "sample": "TCGA-AP-A0LM-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.957,
+      "status": "indeterminate",
+      "share": 0.0023,
+      "snvs": 13927,
+      "n": 32,
+      "indels": 52
+    },
+    {
+      "sample": "TCGA-AX-A1C9-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.568,
+      "status": "indeterminate",
+      "share": 0.0214,
+      "snvs": 865,
+      "n": 19,
+      "indels": 24
+    },
+    {
+      "sample": "TCGA-EO-A22U-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 3.559,
+      "status": "indeterminate",
+      "share": 0.0076,
+      "snvs": 15486,
+      "n": 119,
+      "indels": 180
+    },
+    {
+      "sample": "TCGA-A5-A0GD-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.0,
+      "status": "not assessed",
+      "share": null,
+      "snvs": 0,
+      "n": 0,
+      "indels": 0
+    },
+    {
+      "sample": "TCGA-B5-A11E-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 0.807,
+      "status": "indeterminate",
+      "share": 0.003,
+      "snvs": 9058,
+      "n": 27,
+      "indels": 39
+    },
+    {
+      "sample": "TCGA-BS-A0U7-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 0.419,
+      "status": "indeterminate",
+      "share": 0.0714,
+      "snvs": 175,
+      "n": 14,
+      "indels": 21
+    },
+    {
+      "sample": "TCGA-AP-A059-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 1.136,
+      "status": "indeterminate",
+      "share": 0.0031,
+      "snvs": 12036,
+      "n": 38,
+      "indels": 51
+    },
+    {
+      "sample": "TCGA-DF-A2KU-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 1.077,
+      "status": "indeterminate",
+      "share": 0.0032,
+      "snvs": 11131,
+      "n": 36,
+      "indels": 48
+    },
+    {
+      "sample": "TCGA-BG-A0M0-01",
+      "project": "TCGA-UCEC",
+      "label": "MSI",
+      "pcr": "MSI-H",
+      "rate": 0.598,
+      "status": "indeterminate",
+      "share": 0.1342,
+      "snvs": 120,
+      "n": 20,
+      "indels": 29
+    },
+    {
+      "sample": "TCGA-FP-8209-01",
+      "project": "TCGA-STAD",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.0,
+      "status": "not assessed",
+      "share": null,
+      "snvs": 0,
+      "n": 0,
+      "indels": 0
+    },
+    {
+      "sample": "TCGA-BR-6710-01",
+      "project": "TCGA-STAD",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.0,
+      "status": "not assessed",
+      "share": null,
+      "snvs": 0,
+      "n": 0,
+      "indels": 0
+    },
+    {
+      "sample": "TCGA-D1-A17Q-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 0.359,
+      "status": "indeterminate",
+      "share": 0.0019,
+      "snvs": 6287,
+      "n": 12,
+      "indels": 21
+    },
+    {
+      "sample": "TCGA-AX-A06F-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 0.598,
+      "status": "indeterminate",
+      "share": 0.0025,
+      "snvs": 8010,
+      "n": 20,
+      "indels": 29
+    },
+    {
+      "sample": "TCGA-E6-A1LX-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 1.256,
+      "status": "indeterminate",
+      "share": 0.0033,
+      "snvs": 12763,
+      "n": 42,
+      "indels": 62
+    },
+    {
+      "sample": "TCGA-AP-A056-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 1.077,
+      "status": "indeterminate",
+      "share": 0.004,
+      "snvs": 8968,
+      "n": 36,
+      "indels": 52
+    },
+    {
+      "sample": "TCGA-EO-A22X-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.389,
+      "status": "indeterminate",
+      "share": 0.0015,
+      "snvs": 8804,
+      "n": 13,
+      "indels": 27
+    },
+    {
+      "sample": "TCGA-EO-A3B0-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.419,
+      "status": "indeterminate",
+      "share": 0.0014,
+      "snvs": 10082,
+      "n": 14,
+      "indels": 36
+    },
+    {
+      "sample": "TCGA-BS-A0UV-01",
+      "project": "TCGA-UCEC",
+      "label": "MSS",
+      "pcr": "MSI-L",
+      "rate": 0.508,
+      "status": "indeterminate",
+      "share": 0.0018,
+      "snvs": 9664,
+      "n": 17,
+      "indels": 28
+    },
+    {
+      "sample": "TCGA-BR-8680-01",
+      "project": "TCGA-STAD",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.419,
+      "status": "indeterminate",
+      "share": 0.0023,
+      "snvs": 6064,
+      "n": 14,
+      "indels": 21
+    },
+    {
+      "sample": "TCGA-RD-A8N2-01",
+      "project": "TCGA-STAD",
+      "label": "MSS",
+      "pcr": "MSS",
+      "rate": 0.0,
+      "status": "not assessed",
+      "share": null,
+      "snvs": 0,
+      "n": 0,
+      "indels": 0
+    }
+  ]
+}

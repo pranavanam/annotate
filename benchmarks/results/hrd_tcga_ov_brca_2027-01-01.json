@@ -1,0 +1,119 @@
+{
+  "definition": "varanno scar scores on GDC ASCAT3 segments (GRCh38) against Knijnenburg 2018 (ABSOLUTE on SNP arrays)",
+  "projects": {
+    "TCGA-BRCA": {
+      "tumours": 935,
+      "loh": {
+        "spearman": 0.939,
+        "pearson": 0.942,
+        "median_ours": 6,
+        "median_published": 6.0,
+        "median_absolute_difference": 1.0
+      },
+      "tai": {
+        "spearman": 0.948,
+        "pearson": 0.952,
+        "median_ours": 8,
+        "median_published": 8.0,
+        "median_absolute_difference": 1.0
+      },
+      "lst": {
+        "spearman": 0.935,
+        "pearson": 0.939,
+        "median_ours": 6,
+        "median_published": 6.0,
+        "median_absolute_difference": 1.0
+      },
+      "sum": {
+        "spearman": 0.964,
+        "pearson": 0.968,
+        "median_ours": 22,
+        "median_published": 21.0,
+        "median_absolute_difference": 2.0
+      },
+      "at_42": {
+        "high_in_both": 163,
+        "high_only_ours": 27,
+        "high_only_published": 11,
+        "high_in_neither": 734,
+        "agreement": 0.959
+      }
+    },
+    "TCGA-OV": {
+      "tumours": 168,
+      "loh": {
+        "spearman": 0.979,
+        "pearson": 0.982,
+        "median_ours": 9,
+        "median_published": 9.0,
+        "median_absolute_difference": 0.0
+      },
+      "tai": {
+        "spearman": 0.89,
+        "pearson": 0.907,
+        "median_ours": 21,
+        "median_published": 19.0,
+        "median_absolute_difference": 2.0
+      },
+      "lst": {
+        "spearman": 0.947,
+        "pearson": 0.941,
+        "median_ours": 17,
+        "median_published": 17.0,
+        "median_absolute_difference": 1.0
+      },
+      "sum": {
+        "spearman": 0.965,
+        "pearson": 0.968,
+        "median_ours": 46,
+        "median_published": 45.0,
+        "median_absolute_difference": 3.0
+      },
+      "at_42": {
+        "high_in_both": 87,
+        "high_only_ours": 7,
+        "high_only_published": 4,
+        "high_in_neither": 70,
+        "agreement": 0.935
+      }
+    },
+    "all": {
+      "tumours": 1103,
+      "loh": {
+        "spearman": 0.947,
+        "pearson": 0.951,
+        "median_ours": 7,
+        "median_published": 6.0,
+        "median_absolute_difference": 1.0
+      },
+      "tai": {
+        "spearman": 0.955,
+        "pearson": 0.955,
+        "median_ours": 10,
+        "median_published": 10.0,
+        "median_absolute_difference": 1.0
+      },
+      "lst": {
+        "spearman": 0.946,
+        "pearson": 0.949,
+        "median_ours": 8,
+        "median_published": 7.0,
+        "median_absolute_difference": 1.0
+      },
+      "sum": {
+        "spearman": 0.969,
+        "pearson": 0.972,
+        "median_ours": 25,
+        "median_published": 24.0,
+        "median_absolute_difference": 2.0
+      },
+      "at_42": {
+        "high_in_both": 250,
+        "high_only_ours": 34,
+        "high_only_published": 15,
+        "high_in_neither": 804,
+        "agreement": 0.956
+      }
+    }
+  }
+}

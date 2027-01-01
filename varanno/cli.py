@@ -53,6 +53,8 @@ def main(argv=None) -> int:
     r.add_argument("--ploidy", type=float, default=2.0, help="tumour run: average tumour ploidy, used with --purity (default 2)")
     r.add_argument("--fusions", help="tumour run: fusion calls from Arriba (fusions.tsv) or STAR-Fusion")
     r.add_argument("--sv", help="tumour run: structural variant VCF from Manta, GRIDSS, Delly, Lumpy or SvABA (GRCh38)")
+    r.add_argument("--hrd-segments", help="tumour run: allele-specific copy number segments (ASCAT, PURPLE, Sequenza, FACETS, CNVkit with cn1/cn2) for genomic scar scores")
+    r.add_argument("--msi-result", help="tumour run: result file of an MSI caller (MSIsensor, MSIsensor2, MSIsensor-pro summary, or MANTIS .status)")
     r.add_argument("--regions", help="tumour run: BED file of the assay's target regions, for mutation burden on a panel")
     r.add_argument("--case", help="germline run: case file (YAML, JSON or a phenopacket) with phenotype and family, see varanno/case.py")
     r.add_argument("--hpo", help="germline run: the patient's HPO terms, comma separated; adds to the case file")
@@ -272,7 +274,8 @@ def main(argv=None) -> int:
             case = Case.from_file(args.case) if args.case else Case.from_ped(args.ped, args.sample) if args.ped else Case()
             case.hpo += [t.strip() for t in (args.hpo or "").split(",") if t.strip()]
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy, case=case, germline_cnv=args.germline_cnv, sv=args.sv), indent=2))
+                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy, case=case, germline_cnv=args.germline_cnv, sv=args.sv,
+                             hrd_segments=args.hrd_segments, msi_result=args.msi_result), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome), indent=2))
