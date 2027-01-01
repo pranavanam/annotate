@@ -162,6 +162,9 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
     build = {"checked": False} if not check_build else header_verdict(vcf_path)
     refcheck = RefCheck(ref_fetch) if check_build else None
     variants, not_carried = _input_table(vcf_path, roles, ref_fetch, moved, include_filtered, failed, refcheck)
+    # a caller's raw output (Mutect2 before FilterMutectCalls, GATK before its
+    # filtering step) carries no verdicts at all: every record then counts as kept
+    unjudged = sum(1 for f in variants.column("input_filter").to_pylist() if f in (None, "", "."))
     if refcheck is not None:
         build |= refcheck.verdict()
     select = ["v._n", "v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id", "v.input_filter"]
@@ -235,6 +238,7 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         "variants": variants.num_rows,
         "samples": roles or None,
         "variants_not_carried_by_the_samples": not_carried,
+        "records_without_a_filter_verdict": unjudged,
         "records_failing_the_callers_own_filters": sum(failed.values()),
         "records_failing_the_callers_own_filters_by_filter": dict(sorted(failed.items(), key=lambda kv: -kv[1])[:20]),
         "records_failing_filters_were": "kept (include_filtered)" if include_filtered else "left out",

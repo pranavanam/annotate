@@ -90,7 +90,13 @@ Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work var
 
 **Patient-aware runs.** `run` reads each sample's genotype, depth and allele
 fraction (GT, AD, DP, AF as GATK, DeepVariant and Mutect2 write them) and
-drops variants the named samples do not carry.
+drops variants the named samples do not carry. Also read: Strelka's and
+SomaticSniper's own somatic read counts, VarScan's RD, AD and FREQ (its AD
+is one number, the variant reads), and RO and AO from FreeBayes and Ion
+Torrent's caller. A file with no sample columns still runs; the report then
+says zygosity and read support are unknown. A file on which the caller
+wrote no filter verdicts at all (raw Mutect2 or GATK output) is analysed as
+given and the report says the filtering step may not have been run.
 
 **Sex from the X chromosome.** Every run works out the sample's sex from
 its own calls (share of heterozygous single-base variants on the X outside

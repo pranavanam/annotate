@@ -349,6 +349,14 @@ def _input_limits(meta: dict, covered: set | None) -> list[str]:
     if i["frequency_chromosomes_missing"]:
         out.append("Population frequencies are not loaded for chromosome(s) " + ", ".join(i["frequency_chromosomes_missing"])
                    + ": variants there were classified without frequency evidence, neither as rare nor as common.")
+    unjudged, total = meta.get("records_without_a_filter_verdict"), meta.get("variants")
+    if unjudged and total and unjudged >= 0.99 * total:
+        out.append(f"The variant caller wrote no filter verdict on {unjudged:,} of the {total:,} records analysed: its filtering step "
+                   "(for example FilterMutectCalls after Mutect2, or GATK's variant filtering) may not have been run on this file, "
+                   "so unfiltered calls, which hold many more artefacts, were analysed as given.")
+    if not meta.get("samples"):
+        out.append("The input named no sample (a list of sites, or a file without genotype columns): zygosity, read depth and allele fraction "
+                   "are unknown, so weak calls are not flagged and nothing rests on how the patient carries a variant.")
     if i["genome_build"] == "not checked":
         out.append("The genome build of the input was not checked (the check was switched off).")
     return out
