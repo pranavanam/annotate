@@ -1,0 +1,99 @@
+{
+  "truth_set": {
+    "truth_rows": 9991,
+    "by_move": {
+      "ABSENT->B": 4269,
+      "ABSENT->P": 1900,
+      "CONFLICT->B": 2020,
+      "CONFLICT->P": 1266,
+      "VUS->B": 285,
+      "VUS->P": 251
+    },
+    "serious_flips_p_b": 34,
+    "min_stars": 2
+  },
+  "scored": 9986,
+  "splice_scores": true,
+  "chromosomes": "all",
+  "pathogenic": 3412,
+  "benign": 6574,
+  "pathogenic_called_pathogenic": 1645,
+  "pathogenic_left_uncertain": 1752,
+  "pathogenic_called_benign": 15,
+  "benign_called_benign": 4069,
+  "benign_left_uncertain": 2498,
+  "benign_called_pathogenic": 7,
+  "sensitivity": 0.4821,
+  "specificity": 0.619,
+  "serious_discordance": 0.0022,
+  "precision_of_pathogenic_calls": 0.9958,
+  "precision_of_benign_calls": 0.9963
+}
+by consequence (kind, truth, call):
+   ('intron', 'B', 'B') 654
+   ('intron', 'B', 'VUS') 702
+   ('intron', 'P', 'B') 12
+   ('intron', 'P', 'VUS') 28
+   ('loss of function', 'B', 'B') 1
+   ('loss of function', 'B', 'P') 5
+   ('loss of function', 'B', 'VUS') 8
+   ('loss of function', 'P', 'P') 1356
+   ('loss of function', 'P', 'VUS') 383
+   ('missense', 'B', 'B') 23
+   ('missense', 'B', 'P') 2
+   ('missense', 'B', 'VUS') 927
+   ('missense', 'P', 'B') 1
+   ('missense', 'P', 'P') 289
+   ('missense', 'P', 'VUS') 1161
+   ('other', 'B', 'B') 9
+   ('other', 'B', 'VUS') 118
+   ('other', 'P', 'VUS') 86
+   ('splice_region', 'B', 'B') 110
+   ('splice_region', 'B', 'VUS') 436
+   ('splice_region', 'P', 'B') 1
+   ('splice_region', 'P', 'VUS') 86
+   ('synonymous', 'B', 'B') 3252
+   ('synonymous', 'B', 'VUS') 143
+   ('synonymous', 'P', 'B') 1
+   ('synonymous', 'P', 'VUS') 4
+   ('utr', 'B', 'B') 20
+   ('utr', 'B', 'VUS') 164
+   ('utr', 'P', 'VUS') 4
+pathogenic called benign, by consequence and evidence:
+   ('intron', 'BA1') 1
+   ('intron', 'BP4+BP7') 8
+   ('intron', 'BP4+BP7+PM2_Supporting') 3
+   ('missense', 'BA1') 1
+   ('splice_region', 'BP4+BP7+PM2_Supporting') 1
+   ('synonymous', 'BP4+BP7') 1
+evidence codes by truth class:
+   ('B', 'BA1') 213
+   ('B', 'BP4') 5427
+   ('B', 'BP7') 3856
+   ('B', 'PM1') 9
+   ('B', 'PM1_Supporting') 23
+   ('B', 'PM2_Supporting') 3016
+   ('B', 'PM5') 6
+   ('B', 'PM5_Supporting') 10
+   ('B', 'PP3') 147
+   ('B', 'PVS1') 5
+   ('B', 'PVS1_Moderate') 5
+   ('B', 'PVS1_Strong') 1
+   ('B', 'PVS1_Supporting') 1
+   ('P', 'BA1') 2
+   ('P', 'BA1_not_applied') 1
+   ('P', 'BP4') 71
+   ('P', 'BP7') 13
+   ('P', 'PM1') 168
+   ('P', 'PM1_Supporting') 252
+   ('P', 'PM1_not_counted') 216
+   ('P', 'PM2_Supporting') 3159
+   ('P', 'PM5') 230
+   ('P', 'PM5_Supporting') 313
+   ('P', 'PP3') 1164
+   ('P', 'PS1') 17
+   ('P', 'PS1_Moderate') 24
+   ('P', 'PVS1') 1356
+   ('P', 'PVS1_Moderate') 167
+   ('P', 'PVS1_Strong') 166
+   ('P', 'PVS1_Supporting') 19

@@ -179,9 +179,15 @@ def splice_evidence(row: Mapping, rules: dict, missense_ev: list[Evidence]) -> l
     if csq not in cfg["applies_to"]:
         return missense_ev
     if high:
-        return missense_ev + [Evidence("PP3", 1, name, f"{name} splice change {score:.2f} >= {cfg['pathogenic_min']}")]
+        if any(e.code == "PP3" for e in missense_ev):
+            return missense_ev                       # already given by the other predictor: PP3 counts once
+        return [e for e in missense_ev if e.code != "BP4"] + [Evidence("PP3", 1, name, f"{name} splice change {score:.2f} >= {cfg['pathogenic_min']}")]
     if not low:
         return missense_ev
+    if any(e.code == "PP3" for e in missense_ev):
+        return missense_ev                           # the two predictors disagree: no benign evidence from this one
+    # a missense predictor's BP4 on a variant that is not missense here is replaced, not added to
+    missense_ev = [e for e in missense_ev if e.code != "BP4"]
     if row.get("csq_other_coding"):
         # silent or intronic on the reported transcript, coding on another:
         # no benign evidence from the absence of a splice effect
