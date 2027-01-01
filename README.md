@@ -148,7 +148,10 @@ are listed apart. Of the 102 cited papers whose full text Europe PMC holds, 98
 are found. The rest name the variant only in a table, a figure or full text that
 is not open access, which no openly licensed search can read. Those papers still
 reach the report through the curated evidence rows, so the two lists complement
-each other; the literature section is not a complete bibliography.
+each other; the literature section is not a complete bibliography. With the
+bundles folder given, `varanno evidence` joins the two: a searched paper that
+the curated evidence cites is marked with its record, and cited papers the
+search did not reach are listed below with the record and what it is cited for.
 
 Limits: approvals cover the United States and centrally authorised EU
 medicines; Indian (CDSCO) approvals are not covered yet. Matching

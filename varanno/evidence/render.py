@@ -86,6 +86,8 @@ def attach(rep: dict, result_parquet, papers: int = 6, trials: int = 8, labels: 
                 lit["papers_not_shown"] = lit.get("papers_not_shown", 0) + max(0, len(lit["papers"]) - papers)
                 lit["papers"] = lit["papers"][:papers]
                 lit["found_by_index_only"] = lit.get("found_by_index_only", [])[:3]
+                if (lit.get("curated") or {}).get("papers"):
+                    lit["curated"] = dict(lit["curated"], papers=lit["curated"]["papers"][:papers], papers_not_shown=max(0, len(lit["curated"]["papers"]) - papers))
             if tr and "trials" in tr:
                 tr["trials_not_shown"] = tr.get("trials_not_shown", 0) + max(0, len(tr["trials"]) - trials)
                 tr["trials"] = tr["trials"][:trials]
@@ -171,6 +173,8 @@ def _papers(lit: dict, what: str = "variant") -> str:
             ids = " ".join(x for x in (f'PMID {p["pmid"]}' if p.get("pmid") else "", p.get("pmcid") or "", f'doi:{p["doi"]}' if p.get("doi") and not p.get("pmid") else "") if x)
             quote = f'<br><q>{_e(p["quote"])}</q>' if p.get("quote") else ""
             tum = " · names the tumour type" if p.get("names_tumour_type") else ""
+            if p.get("curated"):
+                tum += " · cited by curated evidence " + ", ".join(sorted({x["record"] for x in p["curated"]}))
             out.append(f'<tr><td>{ref} <span class="sub">{_e(ids)}</span>{quote}</td><td>{_e(", ".join(p.get("types") or []) or "article")}</td>'
                        f'<td>{_e(p.get("found_in"))}{_e(tum)}</td><td>{_e(p.get("cited_by"))}</td></tr>')
         out.append("</table>")
@@ -182,6 +186,24 @@ def _papers(lit: dict, what: str = "variant") -> str:
         out.append(f'<div class="sub">{more} more papers were returned by the index but the name could not be confirmed here (text not open for reuse, '
                    f'or named only in a table or supplement), for example: '
                    + "; ".join(f'{_link(p.get("link"), (p.get("authors") or "").split(",")[0] + " " + str(p.get("year") or ""))}' for p in idx) + ".</div>")
+    cu = lit.get("curated") or {}
+    if cu.get("cited"):
+        out.append(f'<div class="sub">The curated evidence for this {what} cites {cu["cited"]} papers; {cu.get("found_by_search", 0)} of them are among the papers the search read above.'
+                   + (" The others follow. Most name it only in full text, a table or a figure that is not open to search; where the title or abstract does name it, "
+                      "that is said:" if cu.get("papers") else "") + "</div>")
+        if cu.get("papers"):
+            out.append('<table class="ev"><tr><th>Paper cited by curated evidence</th><th>Record</th><th>Cited for</th></tr>')
+            for p in cu["papers"]:
+                ref = f'{_e(p.get("authors"))} {_link(p.get("link"), p.get("title") or "")}. <i>{_e(p.get("journal"))}</i> {_e(p.get("year"))}. <span class="sub">PMID {_e(p.get("pmid"))}'
+                ref += (f' · named in the {_e(p["found_in"])}' if p.get("found_in") in ("title", "abstract") else "") + "</span>"
+                recs = ", ".join(_link(x.get("link"), x.get("record") or "") for x in p["curated"])
+                why = "; ".join(dict.fromkeys(" ".join(y for y in ((x.get("type") or "").lower(), (x.get("significance") or "").lower().replace("sensitivityresponse", "sensitivity or response"),
+                                                                    ("to " + x["therapies"].replace("|", " + ")) if x.get("therapies") else "",
+                                                                    ("in " + x["disease"]) if x.get("disease") else "") if y) for x in p["curated"]))
+                out.append(f"<tr><td>{ref}</td><td>{recs}</td><td>{_e(why)}</td></tr>")
+            out.append("</table>")
+            if cu.get("papers_not_shown") or cu.get("not_looked_up"):
+                out.append(f'<div class="sub">and {(cu.get("papers_not_shown") or 0) + (cu.get("not_looked_up") or 0)} more in the curated records</div>')
     rs = lit.get("residue") or {}
     if rs.get("papers"):
         out.append(f'<div class="sub">Europe PMC lists {_e(rs.get("index_hits"))} further papers that name the residue ({_e(", ".join(rs.get("names") or []))}) '
