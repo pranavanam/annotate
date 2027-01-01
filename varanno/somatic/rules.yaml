@@ -86,20 +86,22 @@ tiers:
   # stated criteria, ClinVar germline record at two stars or more). Evidence
   # naming the exact variant always counts. A variant left at Tier III this
   # way says in its basis which tier the held-back evidence would give.
-  # Why: the ClinGen/CGC/VICC standard (Horak 2022) "endorse[s] a stepwise,
-  # structured approach ... in which oncogenicity classification by this
-  # guideline precedes assessment of clinical actionability"; Tier III of
-  # AMP/ASCO/CAP is the variant of unknown significance; and knowledge bases
-  # define gene-level biomarkers that way (OncoKB: "oncogenic mutations"
-  # covers oncogenic and likely oncogenic variants only). In healthy exomes
-  # run as tumours, 9 of 10 Tier II calls made the old way were not real
-  # mutations.
-  # The cost is real and measured in the README ("Consensus defaults"):
-  # against one laboratory's Tier I calls in ClinVar far fewer are matched,
-  # because the engine still leaves too many real drivers at uncertain
-  # oncogenicity. false restores the rule before 0.6 (applied to any
-  # protein-changing variant, with a caution printed).
-  category_needs_oncogenic: true
+  # The guidance leans that way without saying it outright: the
+  # ClinGen/CGC/VICC standard (Horak 2022) "endorse[s] a stepwise, structured
+  # approach ... in which oncogenicity classification by this guideline
+  # precedes assessment of clinical actionability", and OncoKB defines its
+  # gene-level "oncogenic mutations" biomarker as oncogenic and likely
+  # oncogenic variants only.
+  # Measured on 2 January 2027 against the Tier I calls in ClinVar (mostly
+  # one laboratory), see README "Consensus defaults": true removes 24 of 32
+  # Tier III variants given Tier I, and also 339 of 464 correct Tier I calls
+  # (233 of 464 when ClinVar's germline classification is allowed to vouch),
+  # because the engine still leaves about half of real drivers at uncertain
+  # oncogenicity. With no explicit rule in the guidance and that cost, the
+  # default stays false: the evidence is applied and the report prints a
+  # caution. A decision for the molecular pathologist; it becomes cheap once
+  # oncogenicity calling improves.
+  category_needs_oncogenic: false
   protein_altering: [missense, stop_gained, frameshift, inframe_insertion, inframe_deletion,
                      splice_donor, splice_acceptor, start_lost, stop_lost]
 

@@ -39,7 +39,7 @@ with_vus = len(sys.argv) > 6 and sys.argv[6] == "vus"
 summary = temporal.build(old, p["clinvar"], truth, min_stars=min_stars, new_classes=("P", "B", "VUS") if with_vus else ("P", "B"))
 con = duckdb.connect()
 where = "" if not chroms else " WHERE t.chrom IN (" + ",".join(f"'{c}'" for c in chroms) + ")"
-gn = ", g.af_grpmax, g.af, g.chrom IS NOT NULL AS in_gnomad" if "gnomad" in p else ""
+gn = ", g.af_grpmax, g.af, g.faf95_max, g.grpmax, g.filter AS gnomad_filter, g.chrom IS NOT NULL AS in_gnomad" if "gnomad" in p else ""
 gj = f" LEFT JOIN read_parquet('{p['gnomad']}') g USING (chrom,pos,ref,alt)" if "gnomad" in p else ""
 sp = "openspliceai" in p   # splice scores, if that bundle is present
 gn += ", s.ds_max" if sp else ""
@@ -65,6 +65,12 @@ if not os.path.exists(f"{kdir}/pathogenic_aa/old/data.parquet"):
         os.symlink(os.path.dirname(p["ensembl"]), f"{kdir}/genemodels/v")
     build_pathogenic_aa(kdir, "old", gm=gm, clinvar_parquet=old)
 known = KnownMissense.load(f"{kdir}/pathogenic_aa/old/data.parquet")
+# the test of whether loss of function is a disease mechanism (PVS1) may likewise only count what ClinVar held then
+if not os.path.exists(f"{kdir}/lofcounts/old/data.parquet"):
+    from varanno.somatic.knowledge import build_lof_counts
+    build_lof_counts(kdir, "old", gm=gm, clinvar_parquet=old)
+lofc = {r[0]: r[1:] for r in con.execute(
+    f"SELECT gene,pathogenic_lof,reported_lof,pathogenic_all,lof_locations,single_exon FROM read_parquet('{kdir}/lofcounts/old/data.parquet')").fetchall()}
 tab, by_csq, codes, wrong_benign, vus_called, points = Counter(), Counter(), Counter(), Counter(), Counter(), Counter()
 vus_keep, vus_all = None, 0
 if os.environ.get("VUS_SAMPLE"):
@@ -82,6 +88,11 @@ for r in rows:
     row |= {"alphamissense_am_pathogenicity": d["am_pathogenicity"], "gnomad_af_grpmax": d.get("af_grpmax"), "gnomad_af": d.get("af"),
             "openspliceai_ds_max": d.get("ds_max"), "clingen_hi_score": hi.get(c.gene), "gencc_best_classification": gc.get(c.gene),
             "gnomad_constraint_mis_z": d.get("mis_z") if c.gene == d.get("gene") else None}
+    if "gnomad" in p:
+        # the filtering frequency BA1 reads, and gnomAD's own verdict on the site
+        row |= {"gnomad_faf95_max": d.get("faf95_max"), "gnomad_grpmax": d.get("grpmax"), "gnomad_filter": d.get("gnomad_filter")}
+    n = lofc.get(c.gene, (0, 0, 0, 0, False))
+    row |= dict(zip(("lofcounts_pathogenic_lof", "lofcounts_reported_lof", "lofcounts_pathogenic_all", "lofcounts_lof_locations", "lofcounts_single_exon"), n))
     res = classify(row, R, have_frequency_data="gnomad" in p, known=known)
     call = {"pathogenic": "P", "likely_pathogenic": "P", "benign": "B", "likely_benign": "B"}.get(res.classification, "VUS")
     tab[(d["new_class"], call)] += 1

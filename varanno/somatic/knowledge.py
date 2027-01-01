@@ -159,6 +159,8 @@ def build_lof_counts(bundle_root, version: str, gm: GeneModels | None = None, cl
     pathogenic_all   all the gene's Pathogenic or Likely pathogenic variants.
     lof_locations    distinct exons (and splice sites) the loss-of-function
                      variants lie in: the paper wants more than one.
+    single_exon      the whole coding sequence lies in one exon (the paper's
+                     exception to that).
     clinvar_parquet lets a benchmark count from an older release."""
     from ..benchmark.temporal import CLASS_SQL
     p = _paths(bundle_root)
@@ -178,7 +180,8 @@ def build_lof_counts(bundle_root, version: str, gm: GeneModels | None = None, cl
             g["pathogenic_lof"] += sig.startswith("Pathogenic")      # Pathogenic, or Pathogenic/Likely_pathogenic across submitters
             g["where"].add(c.exon if c.exon and c.intron_offset is None else f"splice site near {pos // 20}")
     rows = []
-    one_exon = {t.gene: len(t.exons) == 1 for ts in gm.by_chrom.values() for t in ts}
+    # one exon holding all of the coding sequence (GJB2 has two exons and codes in one): the paper's single-exon exception
+    one_exon = {t.gene: len(getattr(t, "cds", None) or t.exons) == 1 for ts in gm.by_chrom.values() for t in ts}
     for g in sorted(genes.values(), key=lambda g: g["gene"]):
         t = one_exon.get(g["gene"])
         rows.append({"gene": g["gene"], "pathogenic_lof": int(g["pathogenic_lof"]), "reported_lof": g["reported_lof"],

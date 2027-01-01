@@ -46,10 +46,19 @@ if "alphamissense" in p:
     extra += ", am.am_pathogenicity"; joins += f" LEFT JOIN read_parquet('{p['alphamissense']}') am USING (chrom,pos,ref,alt)"
 if have_freq:
     extra += ", g.af_grpmax, g.af"; joins += f" LEFT JOIN read_parquet('{p['gnomad']}') g USING (chrom,pos,ref,alt)"
-rows = con.execute(f"SELECT c.chrom,c.pos,c.ref,c.alt,c.oncogenicity,c.somatic_impact{extra} FROM read_parquet('{p['clinvar']}') c{joins} "
+rows = con.execute(f"SELECT c.chrom,c.pos,c.ref,c.alt,c.oncogenicity,c.somatic_impact,c.clnsig,c.stars,c.variation_id{extra} FROM read_parquet('{p['clinvar']}') c{joins} "
                    "WHERE c.oncogenicity IS NOT NULL OR c.somatic_impact IS NOT NULL").fetchall()
 cols = [d[0] for d in con.description]
-onc, tr = Counter(), Counter()
+onc, tr, tr_germ, tr_any = Counter(), Counter(), Counter(), Counter()
+# Three readings of evidence about "mutations of the gene" (tiers.category_needs_oncogenic):
+#   tr       the default: it counts only when the engine itself computes the variant (likely) oncogenic
+#   tr_germ  ... or when ClinVar holds a germline pathogenic classification of it at two stars or more.
+#            A different ClinVar field from the tier being tested, but not independent of it.
+#   tr_any   the rule before somatic rules 0.6: it counts for any protein-changing variant
+import copy
+from varanno.pipeline import known_germline
+R_any = copy.deepcopy(R)
+R_any["tiers"]["category_needs_oncogenic"] = False
 for r in rows:
     d = dict(zip(cols, r))
     c = gm.annotate(d["chrom"], d["pos"], d["ref"], d["alt"])
@@ -67,10 +76,20 @@ for r in rows:
         onc[(truth, ours)] += 1
     if d["somatic_impact"] and d["somatic_impact"].startswith("Tier_"):
         tr[(d["somatic_impact"].split("_")[1], t.tier.split("-")[0])] += 1
+        g_cls, g_basis = known_germline({"clinvar_clnsig": d["clnsig"], "clinvar_stars": d["stars"], "clinvar_variation_id": d["variation_id"]})
+        est = f"classified {g_cls} (germline) by {g_basis}" if g_cls in ("pathogenic", "likely_pathogenic") else None
+        tr_germ[(d["somatic_impact"].split("_")[1], tier(row, kb, R, o, established=est).tier.split("-")[0])] += 1
+        tr_any[(d["somatic_impact"].split("_")[1], tier(row, kb, R_any, o).tier.split("-")[0])] += 1
 print("profile:", profile, "| hotspot data:", bool(kb.recurrence), "| frequency data:", have_freq, "| predictor:", "alphamissense" in p)
 print("oncogenicity (ClinVar, ours):")
 for k, v in sorted(onc.items()):
     print("  ", k, v)
 print("tier (ClinVar, ours):")
 for k, v in sorted(tr.items()):
+    print("  ", k, v)
+print("tier (ClinVar, ours), gene-wide evidence also where ClinVar holds a germline pathogenic classification (2 stars or more):")
+for k, v in sorted(tr_germ.items()):
+    print("  ", k, v)
+print("tier (ClinVar, ours), gene-wide evidence for any protein-changing variant (rule before 0.6):")
+for k, v in sorted(tr_any.items()):
     print("  ", k, v)

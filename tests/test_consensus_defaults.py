@@ -103,7 +103,10 @@ from varanno.germline.engine import load_rules as _grules
 from varanno.ingest.civic import parse_profile
 from varanno.somatic.engine import Knowledge, load_rules as somatic_rules, oncogenicity, tier
 
-S, G = somatic_rules(), _grules()
+S0, G = somatic_rules(), _grules()
+# the strict reading of gene-wide evidence is a switch; the tests below turn it on
+S = copy.deepcopy(S0)
+S["tiers"]["category_needs_oncogenic"] = True
 
 
 def _ev(profile, level="B", disease="Colorectal Cancer", record="EID3", **kw):
@@ -133,10 +136,10 @@ def test_gene_wide_evidence_applies_once_an_expert_classification_exists():
     assert t.tier == "I-B" and "applied because the variant is classified oncogenic" in t.basis
 
 
-def test_switch_restores_gene_wide_evidence_for_any_protein_change():
-    old = copy.deepcopy(S)
-    old["tiers"]["category_needs_oncogenic"] = False
-    assert tier(NOVEL, KB, old, oncogenicity(NOVEL, KB, S, G), "colorectal cancer").tier == "I-B"
+def test_default_still_applies_gene_wide_evidence_to_any_protein_change():
+    # left for the molecular pathologist: the guidance does not say it outright and the measured cost is large
+    assert S0["tiers"]["category_needs_oncogenic"] is False
+    assert tier(NOVEL, KB, S0, oncogenicity(NOVEL, KB, S0, G), "colorectal cancer").tier == "I-B"
 
 
 def test_case_report_evidence_is_amp_level_d():
@@ -183,3 +186,31 @@ def test_confirmation_reasons_are_a_setting(tmp_path, monkeypatch):
     monkeypatch.setattr(report, "_confirm_reasons", lambda: [])
     rep = report.build(_table(tmp_path))
     assert rep["counts"]["pathogenic_or_likely"] == 3 and all(s["title"] != report.CONFIRM_TITLE for s in rep["sections"])
+
+
+# --- counting known loss-of-function variants per gene ------------------------
+from types import SimpleNamespace
+
+
+def test_lof_counts_per_gene_from_clinvar(tmp_path):
+    from varanno.somatic.knowledge import build_lof_counts
+    rows = [  # pos, clnsig, stars
+        (10, "Pathogenic", 2), (20, "Pathogenic/Likely_pathogenic", 1), (30, "Likely_pathogenic", 1), (40, "Pathogenic", 1),
+        (50, "Pathogenic", 0), (60, "Benign", 2), (70, "Uncertain_significance", 1)]
+    src = tmp_path / "clinvar.parquet"
+    pq.write_table(pa.table({"chrom": ["1"] * 7, "pos": [r[0] for r in rows], "ref": ["A"] * 7, "alt": ["T"] * 7,
+                             "clnsig": [r[1] for r in rows], "stars": pa.array([r[2] for r in rows], pa.int8())}), src)
+    # positions 10, 20, 30 are stops in exons 1, 2, 2; 40 is a missense change
+    what = {10: ("stop_gained", "1/3"), 20: ("stop_gained", "2/3"), 30: ("stop_gained", "2/3"), 40: (None, "3/3"), 50: ("stop_gained", "3/3")}
+
+    class GM:
+        by_chrom = {"1": [SimpleNamespace(gene="G", exons=[(1, 5), (8, 25), (28, 60)])]}
+
+        def annotate(self, c, p, r, a):
+            return SimpleNamespace(gene="G", lof_type=what[p][0], exon=what[p][1], intron_offset=None)
+
+    m = build_lof_counts(tmp_path / "b", "t", gm=GM(), clinvar_parquet=src)
+    got = pq.read_table(tmp_path / "b" / "lofcounts" / "t" / "data.parquet").to_pylist()
+    # the zero-star record, the benign and the uncertain one are not counted; likely pathogenic counts as reported, not as pathogenic
+    assert got == [{"gene": "G", "pathogenic_lof": 2, "reported_lof": 3, "pathogenic_all": 4, "lof_locations": 2, "single_exon": False}]
+    assert m["key"] == "gene" and m["commercial_use"] == "yes"
