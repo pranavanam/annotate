@@ -98,6 +98,15 @@ says zygosity and read support are unknown. A file on which the caller
 wrote no filter verdicts at all (raw Mutect2 or GATK output) is analysed as
 given and the report says the filtering step may not have been run.
 
+**Two frameshifts side by side.** A one-base and a two-base deletion a
+few bases apart are, on the same copy, one in-frame change, yet each alone
+reads as a frameshift with an early stop (seen in the Genome in a Bottle
+exomes: CIROP c.17del with c.14_15del is p.Leu5_Leu6delinsPro). When two
+frameshifts within 30 bases together keep the reading frame, they are read
+as one change if certainly on the same copy; if the caller gave no phase,
+both keep their names but loss of function is no longer assumed for either,
+and the note says why. Phased onto opposite copies they stay as they are.
+
 **Sex from the X chromosome.** Every run works out the sample's sex from
 its own calls (share of heterozygous single-base variants on the X outside
 the regions shared with the Y; cut-offs in `germline/rules.yaml`
