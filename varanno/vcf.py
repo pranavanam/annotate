@@ -109,7 +109,20 @@ def _own_counts(d: dict, ref: str, alt: str) -> tuple[int, int] | None:
     return None
 
 
-def _call(fmt: list[str], value: str, allele: int, ref: str = "", alt: str = "") -> dict:
+def _phase(d: dict, allele: int) -> str | None:
+    """Which copy of the chromosome a heterozygous allele is on, as
+    "<phase set>|<0 or 1>", when the caller says: PS with a phased GT
+    (Strelka2, Octopus, WhatsHap), or PGT with PID (GATK, Mutect2). Two
+    calls with the same phase set and the same copy are on one molecule."""
+    for gt, ps in ((d.get("GT"), d.get("PS")), (d.get("PGT"), d.get("PID"))):
+        if gt and "|" in gt and ps not in (None, "", "."):
+            sides = gt.split("|")
+            if len(sides) == 2 and sides.count(str(allele)) == 1:
+                return f"{ps}|{sides.index(str(allele))}"
+    return None
+
+
+def _call(fmt: list[str], value: str, allele: int, ref: str = "", alt: str = "", phase: bool = False) -> dict:
     """Genotype, depth, alternate reads and allele fraction of one sample for
     one alternate allele (1-based index). Missing values stay None. ref and
     alt are the record's alleles, needed for callers that count reads per
@@ -118,6 +131,8 @@ def _call(fmt: list[str], value: str, allele: int, ref: str = "", alt: str = "")
     num = lambda v: None if v in (None, "", ".") else float(v)
     out = {"gt": None, "dp": None, "alt_reads": None, "vaf": None}
     gt = d.get("GT")
+    if phase:
+        out["phase"] = _phase(d, allele)
     if gt and gt not in (".", "./.", ".|."):
         idx = [a for a in gt.replace("|", "/").split("/")]
         n_alt = sum(a == str(allele) for a in idx)
@@ -171,4 +186,4 @@ def read_vcf_calls(path: str | Path, samples: list[str]) -> Iterator[tuple[Recor
             for n, alt in enumerate(f[4].split(","), 1):
                 if alt in (".", "", "*"):
                     continue
-                yield Record(f[0], int(f[1]), f[2], f[3], alt, info, f[6]), {x: _call(fmt, f[i], n, f[3], alt) for x, i in cols.items()}
+                yield Record(f[0], int(f[1]), f[2], f[3], alt, info, f[6]), {x: _call(fmt, f[i], n, f[3], alt, phase=True) for x, i in cols.items()}

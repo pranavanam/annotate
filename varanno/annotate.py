@@ -16,7 +16,7 @@ from .vcf import read_vcf
 KEY = ("chrom", "pos", "ref", "alt")
 
 
-CALL_FIELDS = (("gt", pa.string()), ("dp", pa.int32()), ("alt_reads", pa.int32()), ("vaf", pa.float32()))
+CALL_FIELDS = (("gt", pa.string()), ("dp", pa.int32()), ("alt_reads", pa.int32()), ("vaf", pa.float32()), ("phase", pa.string()))
 
 
 def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None, ref_fetch=None, moved: list | None = None,
@@ -155,6 +155,7 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         from .reference import Genome
         ref_fetch, aligned_with = Genome(genome).base, f"genome file {Path(genome).name}"
     moved: list[str] = []
+    codons: dict = {}
     failed: dict[str, int] = {}
     # a file on another genome build is refused before anything is looked up (see buildcheck.py)
     from .buildcheck import RefCheck, header_verdict
@@ -168,6 +169,10 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
     # Transcript consequences come first: gene-level sources join on the gene they assign.
     if models is not None:
         variants = add_consequences(variants, gm)
+        # several variants in one codon are one protein change (see codon.py)
+        from .codon import read_together
+        who = "tumour" if "tumour" in (roles or {}) else "sample" if "sample" in (roles or {}) else None
+        variants, codons = read_together(variants, gm, who, ref_fetch, germline=who == "sample")
         select += [f'v."{c}"' for c in variants.column_names if c.startswith("csq_")]
     # the joins run on several threads and do not keep the input order by themselves
     variants = variants.append_column("_n", pa.array(range(variants.num_rows), pa.int64()))
@@ -234,6 +239,7 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         "records_failing_the_callers_own_filters_by_filter": dict(sorted(failed.items(), key=lambda kv: -kv[1])[:20]),
         "records_failing_filters_were": "kept (include_filtered)" if include_filtered else "left out",
         "genome_build_check": build,
+        "variants_sharing_a_codon": codons,
         "indels_left_aligned_with": aligned_with,
         "indels_moved_to_their_left_most_position": len(moved),
         "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

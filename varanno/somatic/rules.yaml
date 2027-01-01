@@ -85,6 +85,14 @@ origin:
   somatic_max_normal_vaf: 0.02
   somatic_max_normal_alt_reads: 1
 
+# Read support below which the report adds a caution to a listed tumour
+# variant. Draft values for review: the right floor depends on the assay's
+# depth and validated limit of detection. Nothing is removed by these.
+call_caution:
+  min_tumour_alt_reads: 5
+  min_tumour_vaf: 0.05
+  min_tumour_depth: 25
+
 # Tumour mutation burden. Draft settings for review: assays differ in what
 # they count (some count synonymous changes, some leave out known drivers),
 # and a cut-off carries over from one assay to another only after calibration.

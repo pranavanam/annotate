@@ -92,6 +92,20 @@ Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work var
 fraction (GT, AD, DP, AF as GATK, DeepVariant and Mutect2 write them) and
 drops variants the named samples do not carry.
 
+**Several variants in one codon.** Callers write neighbouring single-base
+changes as separate records; read one at a time, neither gets the amino acid
+change the patient has. When two are certainly on the same copy they are read
+together and both records take the joint consequence and name: in a germline
+sample when the other variant is homozygous or the caller phased them
+together (PS with a phased GT, or PGT and PID); in a tumour only on the
+caller's phasing. Phased apart or not phased, they are left as they are with
+a note that gives the joint reading. A joined record keeps its own position,
+frequency and database records, and its prediction score is not used. A
+Genome in a Bottle exome holds about 190 such codons; the best known is
+FCGR2A c.187C>T with c.188A>G, a stop codon when read alone and p.Gln63Trp
+in fact. Not handled: a single-base change beside an insertion or deletion
+in the same codon, and joint readings across a splice site.
+
 **What is refused or left out before annotation.** A record the variant
 caller marked as failing its own filters (FILTER other than PASS or `.`) is
 left out and counted by filter value in the run record; `--include-filtered`

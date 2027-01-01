@@ -47,8 +47,8 @@ def test_strelka_somatic_read_counts(tmp_path):
     f.write_text(STRELKA)
     got = {rec.pos: calls for rec, calls in read_vcf_calls(f, ["NORMAL", "TUMOR"])}
     # single base: tier 1 counts of the reference and the alternate base
-    assert got[1049980]["TUMOR"] == {"gt": None, "dp": 78, "alt_reads": 78, "vaf": 1.0}
-    assert got[1049980]["NORMAL"] == {"gt": None, "dp": 195, "alt_reads": 0, "vaf": 0.0}
+    assert got[1049980]["TUMOR"] == {"gt": None, "dp": 78, "alt_reads": 78, "vaf": 1.0, "phase": None}
+    assert got[1049980]["NORMAL"] == {"gt": None, "dp": 195, "alt_reads": 0, "vaf": 0.0, "phase": None}
     assert got[17538]["TUMOR"]["alt_reads"] == 7 and got[17538]["NORMAL"]["alt_reads"] == 4
     # deletion: TAR and TIR
     assert got[59893839]["TUMOR"]["alt_reads"] == 41 and round(got[59893839]["TUMOR"]["vaf"], 3) == round(41 / 69, 3)
@@ -148,3 +148,39 @@ def test_reanalysis_repeats_every_saved_setting(tmp_path, monkeypatch):
     (tmp_path / "old.parquet.run.json").write_text(json.dumps({"run": {"samples": {"sample": "S"}, "settings": {"profile": "commercial"}}}))
     compare.reanalyse(old, "s.vcf", tmp_path, tmp_path / "new.parquet")
     assert got["include_filtered"] is True
+
+
+# --- report -------------------------------------------------------------------
+
+def test_weak_calls_are_flagged_not_removed():
+    from varanno.report import call_caution
+    # HG002 exome, CARMIL2 c.2999del: called homozygous from 2 reads and listed as likely pathogenic with no remark
+    c = call_caution({"chrom": "16", "sample_gt": "hom", "sample_dp": 2, "sample_alt_reads": 2, "sample_vaf": 1.0, "input_filter": "PASS"}, "sample", False)
+    assert c and "2 reads at the position" in c and "2 supporting reads" in c
+    assert call_caution({"chrom": "4", "sample_gt": "het", "sample_dp": 146, "sample_alt_reads": 70, "sample_vaf": 0.48}, "sample", False) is None
+    assert "possible mosaic" in call_caution({"chrom": "X", "sample_gt": "het", "sample_dp": 60, "sample_alt_reads": 9, "sample_vaf": 0.15}, "sample", False)
+    # SEQC2 Mutect2, RUNX1 p.Gly367Asp: Tier II from 4 reads at 2.35%
+    c = call_caution({"chrom": "21", "tumour_gt": "het", "tumour_dp": 170, "tumour_alt_reads": 4, "tumour_vaf": 0.0235}, "tumour", True)
+    assert "4 supporting reads in the tumour" in c and "below 5%" in c
+    assert call_caution({"chrom": "17", "tumour_gt": "het", "tumour_dp": 165, "tumour_alt_reads": 165, "tumour_vaf": 1.0}, "tumour", True) is None
+    # Octopus writes a genotype and a depth but no allele counts
+    assert "no read counts" in call_caution({"chrom": "1", "sample_gt": "het", "sample_dp": None}, "sample", False)
+    # a record kept with --include-filtered says what the caller thought of it
+    assert "t_lod_fstar" in call_caution({"chrom": "1", "tumour_dp": 150, "tumour_alt_reads": 40, "tumour_vaf": 0.27, "input_filter": "t_lod_fstar"}, "tumour", True)
+
+
+def test_report_says_what_was_left_out_and_where_frequencies_are_missing():
+    from varanno.report import _input_limits, _input_summary, _variant
+    meta = {"records_failing_the_callers_own_filters": 16724, "records_failing_the_callers_own_filters_by_filter": {"t_lod_fstar": 6918},
+            "records_failing_filters_were": "left out", "genome_build_check": {"header": "contig lengths are GRCh38", "reference_alleles": "100.00% agree with GRCh38"}}
+    covered = {str(i) for i in range(1, 23)} | {"X", "MT"}               # chromosome Y was never loaded
+    s = _input_summary(meta, covered)
+    assert s["records_failing_caller_filters"] == 16724 and s["frequency_chromosomes_missing"] == ["Y"] and "100.00%" in s["genome_build"]
+    lim = _input_limits(meta, covered)
+    assert any("16,724 records" in x and "left out" in x for x in lim) and any("chromosome(s) Y" in x for x in lim)
+    row = {"chrom": "Y", "pos": 1, "ref": "A", "alt": "T", "report_as": "somatic", "reported_class": "uncertain",
+           "oncogenicity_evidence": '[{"code": "OP4", "points": 1, "source": "frequency", "detail": "absent from population data"}]'}
+    v = _variant(row, "tumour", covered)
+    assert v["frequency_data_covers"] is False
+    assert v["evidence"] == ["OP4 (+1): absent from population data"]      # the reason, not the bare code
+    assert _variant(row | {"chrom": "1"}, "tumour", covered)["frequency_data_covers"] is True
