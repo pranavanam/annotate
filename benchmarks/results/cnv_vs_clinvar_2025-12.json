@@ -1,0 +1,183 @@
+{
+ "records": 7236,
+ "loss": {
+  "clinvar_pathogenic": 3922,
+  "called_pathogenic": 1628,
+  "called_uncertain": 2294,
+  "called_benign": 0,
+  "clinvar_benign": 168,
+  "benign_called_benign": 11,
+  "benign_called_uncertain": 152,
+  "benign_called_pathogenic": 5,
+  "clinvar_uncertain": 642,
+  "uncertain_called_pathogenic": 37,
+  "uncertain_called_benign": 1
+ },
+ "gain": {
+  "clinvar_pathogenic": 905,
+  "called_pathogenic": 349,
+  "called_uncertain": 556,
+  "called_benign": 0,
+  "clinvar_benign": 107,
+  "benign_called_benign": 13,
+  "benign_called_uncertain": 94,
+  "benign_called_pathogenic": 0,
+  "clinvar_uncertain": 1492,
+  "uncertain_called_pathogenic": 6,
+  "uncertain_called_benign": 2
+ },
+ "opposite_examples": [
+  {
+   "vcv": "VCV000032948",
+   "chrom": "17",
+   "start": 46111075,
+   "end": 46661960,
+   "type": "loss",
+   "clinvar": "Benign",
+   "stars": 1,
+   "ours": "Likely pathogenic",
+   "points": 0.9,
+   "genes": 6,
+   "codes": [
+    "2C-1"
+   ]
+  },
+  {
+   "vcv": "VCV000057245",
+   "chrom": "11",
+   "start": 55445689,
+   "end": 57114783,
+   "type": "loss",
+   "clinvar": "Benign",
+   "stars": 1,
+   "ours": "Likely pathogenic",
+   "points": 0.9,
+   "genes": 45,
+   "codes": [
+    "3"
+   ]
+  },
+  {
+   "vcv": "VCV000057467",
+   "chrom": "17",
+   "start": 46061147,
+   "end": 46661960,
+   "type": "loss",
+   "clinvar": "Benign",
+   "stars": 1,
+   "ours": "Likely pathogenic",
+   "points": 0.9,
+   "genes": 6,
+   "codes": [
+    "2C-1"
+   ]
+  },
+  {
+   "vcv": "VCV000057054",
+   "chrom": "8",
+   "start": 7022782,
+   "end": 8273167,
+   "type": "loss",
+   "clinvar": "Benign",
+   "stars": 1,
+   "ours": "Likely pathogenic",
+   "points": 0.9,
+   "genes": 43,
+   "codes": [
+    "3"
+   ]
+  },
+  {
+   "vcv": "VCV000549655",
+   "chrom": "X",
+   "start": 23190929,
+   "end": 23445219,
+   "type": "loss",
+   "clinvar": "Likely benign",
+   "stars": 1,
+   "ours": "Pathogenic",
+   "points": 1.0,
+   "genes": 1,
+   "codes": [
+    "2A"
+   ]
+  }
+ ],
+ "benign_called_pathogenic_examples": [
+  {
+   "vcv": "VCV000032948",
+   "chrom": "17",
+   "start": 46111075,
+   "end": 46661960,
+   "type": "loss",
+   "clinvar": "Benign",
+   "stars": 1,
+   "ours": "Likely pathogenic",
+   "points": 0.9,
+   "genes": 6,
+   "codes": [
+    "2C-1"
+   ]
+  },
+  {
+   "vcv": "VCV000057245",
+   "chrom": "11",
+   "start": 55445689,
+   "end": 57114783,
+   "type": "loss",
+   "clinvar": "Benign",
+   "stars": 1,
+   "ours": "Likely pathogenic",
+   "points": 0.9,
+   "genes": 45,
+   "codes": [
+    "3"
+   ]
+  },
+  {
+   "vcv": "VCV000057467",
+   "chrom": "17",
+   "start": 46061147,
+   "end": 46661960,
+   "type": "loss",
+   "clinvar": "Benign",
+   "stars": 1,
+   "ours": "Likely pathogenic",
+   "points": 0.9,
+   "genes": 6,
+   "codes": [
+    "2C-1"
+   ]
+  },
+  {
+   "vcv": "VCV000057054",
+   "chrom": "8",
+   "start": 7022782,
+   "end": 8273167,
+   "type": "loss",
+   "clinvar": "Benign",
+   "stars": 1,
+   "ours": "Likely pathogenic",
+   "points": 0.9,
+   "genes": 43,
+   "codes": [
+    "3"
+   ]
+  },
+  {
+   "vcv": "VCV000549655",
+   "chrom": "X",
+   "start": 23190929,
+   "end": 23445219,
+   "type": "loss",
+   "clinvar": "Likely benign",
+   "stars": 1,
+   "ours": "Pathogenic",
+   "points": 1.0,
+   "genes": 1,
+   "codes": [
+    "2A"
+   ]
+  }
+ ]
+}

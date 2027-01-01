@@ -94,6 +94,22 @@ def _variant(r: dict, mode: str) -> dict:
     }
 
 
+def _cnv(c: dict) -> dict:
+    """An inherited deletion or duplication, shaped like a variant for the page."""
+    size = f"{c['size'] / 1e6:.2f} Mb" if c["size"] >= 1e6 else f"{c['size'] / 1e3:.1f} kb"
+    word = "deletion" if c["type"] == "loss" else "duplication"
+    genes = ", ".join(c["dosage_genes"][:6]) or ", ".join(c["gene_names"][:4])
+    scored = "; ".join(f"{e['code']} {e['points']:+.2f}: {e['detail']}" for e in c["evidence"] if e["points"] or e["code"] in ("2B", "2G"))
+    return {"event": True, "name": f"chr{c['chrom']}:{c['start']:,}-{c['end']:,} {word} ({size})", "gene": genes or None,
+            "genomic": f"GRCh38 · {c['genes']} protein-coding genes" + (f" · genotype {c['genotype']}" if c.get("genotype") else "")
+                       + (f" · {c['copies']} copies" if c.get("copies") is not None else ""),
+            "consequence": (f"dosage-sensitive: {', '.join((c.get('dosage_regions') or [])[:3] + c['dosage_genes'][:8])}"
+                            if c["dosage_genes"] or c.get("dosage_regions") else None),
+            "class": c["class"].lower().replace(" ", "_").replace("uncertain_significance", "uncertain"), "tier": None,
+            "basis_label": f"{c['points']:+.2f} points from", "tier_basis": scored or "no scored evidence", "notes": c.get("notes") or [],
+            "therapy_evidence": [], "therapy_evidence_more": 0}
+
+
 def _event(e: dict) -> dict:
     """A copy number change or fusion, shaped like a variant for the page."""
     if e["type"] == "fusion":
@@ -183,6 +199,16 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         benign = sum(r.get("reported_class") in ("benign", "likely_benign") for r in rows)
         counts = {"pathogenic_or_likely": len(plp), "uncertain_listed": len(vus),
                   "uncertain_not_listed": sum(r.get("reported_class") == "uncertain" for r in rows) - len(vus), "benign_or_likely_not_listed": benign}
+    gc = run.get("germline_cnv") or {}
+    if gc:
+        shown = [c for c in gc.get("cnvs", []) if c["class"] in ("Pathogenic", "Likely pathogenic")
+                 or (c["class"] == "Uncertain significance" and (c["points"] > 0 or c["dosage_genes"] or c.get("dosage_regions")))]
+        if panel_genes is not None:
+            shown = [c for c in shown if set(c["gene_names"]) & set(panel_genes)]
+        add("Inherited deletions and duplications (copy number variants)",
+            f"Read from {gc.get('file')}: {gc.get('variants')} deletions and duplications, classified by the ACMG/ClinGen copy number standard. "
+            + gc.get("note", "") + " Listed: pathogenic, likely pathogenic, and uncertain ones with any pathogenic evidence or a dosage-sensitive gene.",
+            [_cnv(c) for c in shown])
     sf_summary = None
     if secondary_findings:
         # Secondary findings are looked for in the whole exome or genome, not
@@ -294,7 +320,9 @@ def _variant_html(v: dict) -> str:
     out = [f'<div class="v"><h3>{_e(v["name"])}{tags}</h3>', f'<div class="sub">{_e(" · ".join(x for x in facts if x))}</div>']
     if v.get("event"):
         out[0] = out[0].replace('<span class="tag "></span>', "")
-        out.append(f'<div class="sub">Tier from: {_e(v.get("tier_basis") or "")}</div>')
+        out.append(f'<div class="sub">{_e(v.get("basis_label") or "Tier from")}: {_e(v.get("tier_basis") or "")}</div>')
+        for n in v.get("notes") or []:
+            out.append(f'<div class="sub">{_e(n)}</div>')
         return "".join(out) + _evidence_table(v) + _evidence.variant_html(v) + "</div>"
     if reads:
         out.append(f'<div class="sub">{_e(" · ".join(reads))}</div>')

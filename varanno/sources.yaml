@@ -42,6 +42,12 @@ sources:
     commercial_use: "yes"
     url: https://clinicalgenome.org
     reviewed: 2026-12-31
+  clingen_regions:
+    layer: classifications
+    licence: CC0
+    commercial_use: "yes"
+    url: https://ftp.clinicalgenome.org/ClinGen_region_curation_list_GRCh38.tsv
+    reviewed: 2027-01-01
   gencc:
     layer: gene-disease
     licence: CC0
