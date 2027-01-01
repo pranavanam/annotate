@@ -56,3 +56,16 @@ def test_copy_with_noncommercial_header_is_kept_out_of_commercial_builds(tmp_pat
     assert m["commercial_use"] == "no" and "NC" in m["licence_in_file"]
     run = annotate(DATA / "sample.vcf", b, tmp_path / "o.parquet", "commercial")
     assert run["sources_excluded_by_licence"] == ["alphamissense"]
+
+
+def test_zenodo_record_licence_needs_the_published_file(tmp_path, monkeypatch):
+    src = (DATA / "alphamissense_mini.tsv").read_text().replace("CC BY 4.0", "CC BY-NC-SA 4.0")
+    f = tmp_path / "AlphaMissense_hg38.tsv"; f.write_text(src)
+    with pytest.raises(ValueError, match="checksum differs"):
+        alphamissense.ingest(f, tmp_path / "b", licence_record="zenodo")
+    monkeypatch.setitem(alphamissense.ZENODO_MD5, "AlphaMissense_hg38.tsv.gz", alphamissense._md5(f))
+    m = alphamissense.ingest(f, tmp_path / "b", licence_record="zenodo")
+    assert m["commercial_use"] == "yes" and m["licence"].startswith("CC BY 4.0") and "NC" in m["licence"]
+    assert m["licence_basis"] == alphamissense.ZENODO_RECORD and "NC" in m["licence_in_file"]
+    # without the explicit choice the line inside the file still decides
+    assert alphamissense.ingest(f, tmp_path / "c")["commercial_use"] == "no"

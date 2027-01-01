@@ -359,8 +359,8 @@ The research profile adds recurrence counts from the MSK-MET cohort (25,775
 tumours, through cBioPortal) to the TCGA counts. Its licence is ODbL with
 study terms still to be read, so it is marked `confirm` and the commercial
 profile leaves it out automatically. The commercial profile also lacks
-AlphaMissense here, only because the copy that could be downloaded is the
-non-commercial one. The hotspot thresholds of the standard were written for
+AlphaMissense here, because the published file still carries a non-commercial
+line (see Known limits). The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
 ### Mitochondrial variants, 1 January 2027
@@ -960,9 +960,17 @@ Limits of this part:
   (also GPL-3.0) has not been measured. No genome-wide score table exists yet.
 - Only MANE Select is annotated. Other transcripts are used only to withhold
   benign splice evidence where they are coding.
-- The commercially licensed AlphaMissense copy (Zenodo, CC BY 4.0) has not
-  been loaded, so the commercial profile currently runs without a missense
-  predictor.
+- AlphaMissense licence, checked 1 January 2027: the file Zenodo publishes
+  under CC BY 4.0 (record 10813168, version 3) is byte for byte the file
+  already in the build (same md5, 9fd167735f16a1b87da6eb3e4c25fcb5), and it
+  still carries the first release's line "Licensed under CC BY-NC-SA 4.0".
+  There is no separate "commercial copy". By default the ingest trusts the
+  line in the file and keeps the scores out of the commercial profile.
+  `varanno ingest alphamissense FILE --licence-record zenodo` takes the
+  licence from the record instead, only for a file with that checksum, and
+  writes both statements into the manifest. Which statement governs is the
+  laboratory's decision (ideally with counsel); until then the commercial
+  profile runs without a missense predictor.
 - AlphaMissense thresholds were transcribed from an extracted copy of
   Bergquist 2025 Table 1 and must be checked against the printed table.
 - Gene roles (tumour suppressor or oncogene) in the commercial profile come
