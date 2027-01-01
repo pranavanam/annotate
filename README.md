@@ -236,6 +236,47 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Copy number changes and gene fusions, 1 January 2027
+
+A tumour run takes the callers' own files:
+
+```
+varanno run tumour.vcf --tumour T --normal N --tumour-type "lung adenocarcinoma" \
+    --cnv sample.call.cns --fusions fusions.tsv --out result.parquet
+```
+
+Copy number is read from CNVkit (`.cns`, `.call.cns`) or GATK ModelSegments
+(`.called.seg`, `.modelFinal.seg`); fusions from Arriba (`fusions.tsv`) or
+STAR-Fusion. Each reader turns its file into the same plain events, so another
+caller is one more small reader (`varanno/somatic/structural.py`). Segments
+become gene-level amplifications and deep deletions by the settings in
+`somatic/rules.yaml` (`copy_number`, `fusions`); events are matched to CIViC
+(1,120 usable records: 844 fusion, 182 amplification, 94 deletion, including
+partner-agnostic profiles such as `v::ALK Fusion`) and tiered with the tumour
+type like small variants. The report lists every fusion that passes the
+support settings, and copy number changes of genes with curated evidence or a
+matching cancer role.
+
+Limits: the readers follow the callers' documented formats and have not yet
+been run on real output from a production pipeline; tumour purity and ploidy
+are not modelled; structural-variant VCFs (Manta and others) are not read yet;
+profiles that combine a fusion with a point mutation (`BCR::ABL1 Fusion AND
+ABL1 T315I`) are not matched; CIViC's "loss" can mean lost expression, and the
+basis says so when such a record sets the tier.
+
+### ACMG secondary findings, 1 January 2027
+
+`varanno report ... --secondary-findings` adds a section for the ACMG SF v3.3
+list (84 genes; Lee et al., Genet Med 2025, doi:10.1016/j.gim.2025.101454).
+The list and its per-gene rules are data in `varanno/germline/acmg_sf.yaml`:
+any pathogenic or likely pathogenic variant in the dominant genes; two
+variants or a homozygote in the recessive genes; only truncating variants in
+TTN; only p.Cys282Tyr homozygotes in HFE; heterozygotes included for GLA and
+OTC but not for ABCD1. LMNA and RYR1 findings carry the note the list attaches
+to them, for the reviewer. Uncertain variants are never secondary findings.
+The section is off by default because returning these findings needs the
+patient's agreement; in a tumour run it reads the matched normal.
+
 ### Left-alignment of insertions and deletions, 1 January 2027
 
 The sources store an insertion or deletion in a repeat at its left-most
@@ -322,8 +363,8 @@ MANE Select. ClinVar writes 1,599 repeat changes in repeat-count form
 - Gene roles (tumour suppressor or oncogene) in the commercial profile come
   from provisional rules over ClinGen, GenCC and CIViC and cover about 130
   genes. A curated open list is needed.
-- Fusions, copy number, structural variants and microsatellite status are
-  not handled; 2,565 CIViC records of those kinds are stored but not matched.
+- Microsatellite status, expression-based evidence and structural-variant
+  VCFs are not handled.
   Tumour mutation burden is reported but not calibrated against a reference
   assay.
 - Cohort protein numbering follows the cohort's transcripts, which for a few
