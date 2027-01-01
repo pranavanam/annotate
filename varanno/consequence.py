@@ -400,6 +400,15 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
         if (left_coding and not right_exonic) or (right_coding and not left_exonic):
             a, b = t.cds_index(pos - 1), t.cds_index(pos)
             at0 = (b if b is not None else a + 1) if t.strand == "+" else (a if a is not None else b + 1)
+            kind = "right" if t.exon_number(pos - 1) is not None else "left"      # which side of the exon the intron is on
+            canon = _CANON_SITE[(kind, t.strand)]
+            if (alt[:2] if kind == "right" else alt[-2:]) == canon:
+                # the inserted bases themselves begin (or end) with the splice
+                # dinucleotide, so a site sits where it always did and the
+                # old one a few bases further: which is used needs RNA data
+                c.consequence = "splice_region"
+                c.note = "insertion at the exon edge that itself carries the splice-site bases: effect on splicing uncertain"
+                return c
             if 0 < at0 < len(t.seq):
                 touches_cds, edge_note = True, "insertion at the exon edge, read as lengthening the exon"
             else:
@@ -455,6 +464,15 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
         c.frac_lost = round(nxt / c.protein_len, 4) if nxt > 0 and c.protein_len else None
         c.note = f"next in-frame methionine at codon {nxt + 1}" if nxt > 0 else "no downstream in-frame methionine"
         return c
+
+    if len(new) != del_len:
+        # An insertion or deletion in or beside the stop codon can leave the
+        # protein exactly as it was (p.Ter=). That is not a truncation.
+        new_prot = translate(mut)
+        k = new_prot.find("*")
+        if k >= 0 and new_prot[:k + 1] == translate(seq):
+            c.consequence, c.note = "synonymous", "the protein is unchanged: the stop codon is kept"
+            return c
 
     if (len(new) - del_len) % 3 != 0:
         c.consequence, c.lof_type = "frameshift", "frameshift"
