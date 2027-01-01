@@ -1,0 +1,261 @@
+"""Report draft from a classified table written by `varanno run`.
+
+build() returns the report as plain data (also written as JSON, for a LIMS);
+to_html() renders it as one self-contained page that prints cleanly. The
+report only arranges what the table already holds: it adds no evidence and
+makes no call of its own.
+"""
+from __future__ import annotations
+
+import html
+import json
+from pathlib import Path
+
+import pyarrow.parquet as pq
+
+from .germline.run import POPULATIONS
+
+DISCLAIMER = ("Draft for research use. The classification rules are not clinically validated. "
+              "Every finding must be reviewed by a qualified clinical scientist before any clinical use.")
+P_LP = ("pathogenic", "likely_pathogenic")
+ONC = ("oncogenic", "likely_oncogenic")
+_ZYG = {"het": "heterozygous", "hom": "homozygous", "hemi": "hemizygous"}
+
+
+def read_panel(path) -> list[str]:
+    """Gene symbols, one per line; blank lines and # comments are skipped."""
+    genes = []
+    for line in Path(path).read_text().splitlines():
+        g = line.split("#")[0].strip().split()[0:1]
+        if g:
+            genes.append(g[0].upper())
+    if not genes:
+        raise ValueError(f"no gene symbols in {path}")
+    return sorted(set(genes))
+
+
+def _pct(x):
+    return None if x is None else f"{100 * x:.3g}%"
+
+
+def _name(r: dict) -> str:
+    gene = r.get("csq_gene") or "no gene"
+    aa = r.get("csq_aa_change")
+    csq = (r.get("csq_consequence") or "").replace("_", " ")
+    what = aa if aa else csq
+    return f"{gene} {what}".strip()
+
+
+def _variant(r: dict, mode: str) -> dict:
+    role = "tumour" if mode == "tumour" else "sample"
+    own = r.get("patient_population")
+    somatic = r.get("report_as") == "somatic"
+    ev = [f"{e['code']} ({e['points']:+d}): {e['detail']}" for e in json.loads(r.get("germline_evidence") or "[]")] if not somatic \
+        else [c for c in (r.get("oncogenicity_codes") or "").split(",") if c]
+    records = json.loads(r.get("amp_tier_records") or "[]") if somatic else []
+    return {
+        "name": _name(r),
+        "gene": r.get("csq_gene"),
+        "genomic": f"chr{r['chrom']}:{r['pos']} {r['ref']}>{r['alt']} (GRCh38)",
+        "transcript": r.get("csq_transcript"), "exon": r.get("csq_exon"),
+        "consequence": (r.get("csq_consequence") or "").replace("_", " "), "note": r.get("csq_note"),
+        "class": r.get("reported_class"), "class_basis": r.get("reported_basis"),
+        "computed_class": r.get("oncogenicity_class") if somatic else r.get("germline_class"),
+        "evidence": ev,
+        "zygosity": _ZYG.get(r.get(f"{role}_gt") or ""),
+        "allele_fraction": _pct(r.get(f"{role}_vaf")), "depth": r.get(f"{role}_dp"),
+        "normal_allele_fraction": _pct(r.get("normal_vaf")) if "normal_vaf" in r else None,
+        "origin": r.get("origin"), "origin_basis": r.get("origin_basis"),
+        "frequency_patient_population": _pct(r.get("patient_population_af")) if own else None,
+        "frequency_highest": _pct(r.get("gnomad_af_grpmax") if r.get("gnomad_af_grpmax") is not None else r.get("gnomad_af")),
+        "frequency_highest_population": POPULATIONS.get(r.get("gnomad_grpmax") or ""),
+        "gene_disease": r.get("gencc_diseases"),
+        "tier": r.get("amp_tier") if somatic else None,
+        "tier_basis": r.get("amp_tier_basis") if somatic else None,
+        "therapy_evidence": [{k: x.get(k) for k in ("record", "tier", "type", "significance", "disease", "therapies", "same_tumour", "link", "match", "profile")}
+                             for x in records[:6]],
+        "therapy_evidence_more": max(0, len(records) - 6),
+        # gene-wide evidence ("PALB2 mutation") applied to a variant whose own effect is not established
+        "tier_caution": ("The tier rests on evidence for mutations of this gene in general, and this variant's own oncogenicity is "
+                         f"{(r.get('reported_class') or 'uncertain').replace('_', ' ')}. Confirm that the evidence applies to it.")
+        if somatic and records and records[0].get("match") != "exact" and r.get("reported_class") not in ONC else None,
+        "conditions": None if somatic else (r.get("clinvar_condition") or "").replace("_", " ").replace("|", "; ") or None,
+    }
+
+
+def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str | None = None, patient_id: str | None = None) -> dict:
+    rows = pq.read_table(result_parquet).to_pylist()
+    meta_path = Path(str(result_parquet) + ".run.json")
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    run = meta.get("run") or {}
+    if rows and "reported_class" not in rows[0]:
+        raise ValueError("this table was not written by `varanno run`; it has no reported_class")
+    mode = run.get("mode") or ("tumour" if rows and "report_as" in rows[0] else "germline")
+    total = len(rows)
+    if panel_genes is not None:
+        keep = set(panel_genes)
+        rows = [r for r in rows if any(g in keep for g in (r.get("csq_gene") or "").upper().split("|"))]
+    sections: list[dict] = []
+    add = lambda title, note, items: sections.append({"title": title, "note": note, "variants": items})
+    by = lambda r: (r.get("csq_gene") or "", r["pos"])
+    if mode == "tumour":
+        som = [r for r in rows if r["report_as"] == "somatic"]
+        germ = [r for r in rows if r["report_as"] == "germline"]
+        t12 = [r for r in som if (r.get("amp_tier") or "").startswith(("I-", "II-"))]
+        t12.sort(key=lambda r: (r["amp_tier"], by(r)))
+        onc3 = sorted((r for r in som if r not in t12 and r.get("reported_class") in ONC), key=by)
+        add("Somatic variants with clinical significance (Tier I and II)",
+            "Tier from curated CIViC evidence for this variant; the evidence rows show the tumour type each applies to.", [_variant(r, mode) for r in t12])
+        add("Other oncogenic or likely oncogenic somatic variants (Tier III)",
+            "Oncogenic by the ClinGen/CGC/VICC standard, with no curated therapy, diagnostic or prognostic evidence found.", [_variant(r, mode) for r in onc3])
+        und = [r for r in t12 + onc3 if r.get("origin") == "undetermined"]
+        add("Germline findings in the matched normal",
+            "Pathogenic or likely pathogenic variants carried by the normal sample. These are inherited findings: confirm in an "
+            "accredited germline test and offer genetic counselling before reporting.",
+            [_variant(r, mode) for r in sorted((r for r in germ if r.get("reported_class") in P_LP), key=by)])
+        counts = {"somatic_or_undetermined": len(som), "germline": len(germ), "origin_undetermined_among_reported": len(und),
+                  "somatic_uncertain_or_benign_not_listed": len(som) - len(t12) - len(onc3)}
+    else:
+        plp = sorted((r for r in rows if r.get("reported_class") in P_LP), key=by)
+        vus = sorted((r for r in rows if r.get("reported_class") == "uncertain"
+                      and json.loads(r.get("germline_evidence") or "[]") and (r.get("germline_points") or 0) >= 3), key=by)
+        add("Pathogenic and likely pathogenic variants", "ACMG/AMP classification. Zygosity and the gene's inheritance pattern decide "
+            "whether a finding explains the patient's condition; that judgement is the reviewer's.", [_variant(r, mode) for r in plp])
+        add("Variants of uncertain significance closest to likely pathogenic",
+            "Uncertain variants with three or more points of pathogenic evidence (likely pathogenic starts at six). Listed for review, not as findings.",
+            [_variant(r, mode) for r in vus])
+        benign = sum(r.get("reported_class") in ("benign", "likely_benign") for r in rows)
+        counts = {"pathogenic_or_likely": len(plp), "uncertain_listed": len(vus),
+                  "uncertain_not_listed": sum(r.get("reported_class") == "uncertain" for r in rows) - len(vus), "benign_or_likely_not_listed": benign}
+    return {
+        "title": "Tumour variant report" if mode == "tumour" else "Germline variant report",
+        "status": DISCLAIMER,
+        "patient_id": patient_id, "mode": mode, "samples": run.get("samples"),
+        "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"),
+        "panel": {"name": panel_name, "genes": len(panel_genes), "variants_outside_panel": total - len(rows)} if panel_genes is not None else None,
+        "variants_analysed": len(rows), "counts": counts, "sections": sections,
+        "methods": {
+            "profile": meta.get("profile"), "varanno_version": meta.get("varanno_version"), "run_at": meta.get("run_at"),
+            "germline_rules": run.get("germline_rules"), "somatic_rules": run.get("somatic_rules"),
+            "sources": [{k: s.get(k) for k in ("source", "version", "licence")} for s in meta.get("sources_used", [])],
+            "sources_excluded_by_licence": meta.get("sources_excluded_by_licence", []),
+        },
+        "limits": [
+            "Small variants only: no copy number changes, fusions or other structural variants, and no tumour mutational burden or microsatellite status.",
+            "Consequences are given on the MANE Select transcript; variant names are gene and protein change, not full HGVS.",
+            "Regions the sequencing did not cover are not known to this report: absence of a finding is not a negative result for those regions.",
+            "Evidence from the patient and family (phenotype, segregation, de novo status) is not used and can change a classification.",
+        ],
+    }
+
+
+# --- HTML ------------------------------------------------------------------
+_CSS = """
+body{font:14px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c2024;max-width:960px;margin:24px auto;padding:0 20px}
+h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:28px 0 4px;border-bottom:1px solid #d5d9de;padding-bottom:4px}
+.status{background:#fff4e5;border:1px solid #f0c987;padding:8px 12px;border-radius:6px;margin:12px 0}
+.meta td{padding:2px 16px 2px 0;vertical-align:top} .meta td:first-child{color:#5b6470}
+.note{color:#5b6470;margin:2px 0 10px} .none{color:#5b6470;font-style:italic}
+.v{border:1px solid #d5d9de;border-radius:6px;padding:10px 14px;margin:10px 0;page-break-inside:avoid}
+.v h3{font-size:15px;margin:0 0 2px} .tag{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;margin-left:6px;background:#e8ecf1}
+.tag.bad{background:#fde3e1;color:#8c1d18} .tag.tier{background:#e1ecfd;color:#173f8a}
+.sub{color:#5b6470;font-size:13px} ul{margin:4px 0 4px 18px;padding:0} table{border-collapse:collapse}
+.ev td,.ev th{border-top:1px solid #e3e6ea;padding:3px 10px 3px 0;font-size:13px;text-align:left;vertical-align:top}
+.src td,.src th{padding:2px 14px 2px 0;font-size:13px;text-align:left} @media print{body{margin:0}}
+"""
+
+
+def _e(x) -> str:
+    return html.escape("" if x is None else str(x))
+
+
+def _variant_html(v: dict) -> str:
+    kind = "bad" if v["class"] in P_LP + ONC else ""
+    tags = f'<span class="tag {kind}">{_e((v["class"] or "").replace("_", " "))}</span>'
+    if v.get("tier"):
+        tags += f'<span class="tag tier">Tier {_e(v["tier"])}</span>'
+    facts = [v["genomic"], v["consequence"]]
+    if v.get("transcript"):
+        facts.append(f'{v["transcript"]}' + (f', exon {v["exon"]}' if v.get("exon") else ""))
+    reads = []
+    if v.get("zygosity") and not v.get("tier") and v.get("origin") is None:
+        reads.append(v["zygosity"])
+    if v.get("allele_fraction"):
+        reads.append(f'allele fraction {v["allele_fraction"]}' + (f' of {v["depth"]} reads' if v.get("depth") else ""))
+    if v.get("normal_allele_fraction") is not None:
+        reads.append(f'normal {v["normal_allele_fraction"]}')
+    if v.get("origin"):
+        reads.append(f'origin {v["origin"]} ({v["origin_basis"]})')
+    freq = []
+    if v.get("frequency_patient_population") is not None:
+        freq.append(f'patient population {v["frequency_patient_population"]}')
+    elif "frequency_patient_population" in v and v.get("frequency_highest") is None:
+        pass
+    if v.get("frequency_highest") is not None:
+        freq.append(f'highest {v["frequency_highest"]}' + (f' ({v["frequency_highest_population"]})' if v.get("frequency_highest_population") else ""))
+    out = [f'<div class="v"><h3>{_e(v["name"])}{tags}</h3>', f'<div class="sub">{_e(" · ".join(x for x in facts if x))}</div>']
+    if reads:
+        out.append(f'<div class="sub">{_e(" · ".join(reads))}</div>')
+    out.append(f'<div class="sub">Population frequency: {_e(", ".join(freq) if freq else "not found in gnomAD")}</div>')
+    basis = v.get("class_basis") or ""
+    line = f'Classification from: {_e(basis)}'
+    if basis != "computed by varanno":
+        line += f' · computed independently: {_e((v.get("computed_class") or "").replace("_", " "))}'
+    out.append(f'<div class="sub">{line}</div>')
+    if v.get("conditions"):
+        out.append(f'<div class="sub">Conditions in ClinVar: {_e(v["conditions"][:300])}</div>')
+    if v.get("evidence"):
+        out.append("<ul>" + "".join(f"<li>{_e(x)}</li>" for x in v["evidence"]) + "</ul>")
+    if v.get("tier_caution"):
+        out.append(f'<div class="status">{_e(v["tier_caution"])}</div>')
+    if v.get("therapy_evidence"):
+        out.append('<table class="ev"><tr><th>Tier</th><th>Evidence</th><th>Therapy</th><th>Tumour type</th><th>Record</th></tr>')
+        for x in v["therapy_evidence"]:
+            sig = {"SENSITIVITYRESPONSE": "sensitivity or response"}.get(x.get("significance"), (x.get("significance") or "").replace("_", " ").lower())
+            what = f'{(x.get("type") or "").capitalize()}: {sig}' + ("" if x.get("match") == "exact" else f' (evidence for "{x.get("profile")}")')
+            rec = f'<a href="{_e(x.get("link"))}">{_e(x.get("record"))}</a>' if (x.get("link") or "").startswith("https://") else _e(x.get("record"))
+            out.append(f'<tr><td>{_e(x.get("tier"))}</td><td>{_e(what)}</td><td>{_e((x.get("therapies") or "").replace("|", " + "))}</td>'
+                       f'<td>{_e(x.get("disease"))}{"" if x.get("same_tumour") else " (other tumour type)"}</td><td>{rec}</td></tr>')
+        out.append("</table>")
+        if v.get("therapy_evidence_more"):
+            out.append(f'<div class="sub">and {v["therapy_evidence_more"]} more records in the data file</div>')
+    out.append("</div>")
+    return "".join(out)
+
+
+def to_html(rep: dict) -> str:
+    rows = [("Patient", rep.get("patient_id")), ("Samples", ", ".join(f"{k}: {v}" for k, v in (rep.get("samples") or {}).items()) or None),
+            ("Ancestry given", rep.get("ancestry")), ("Tumour type", rep.get("tumour_type")),
+            ("Panel", f'{rep["panel"]["name"] or "gene list"} ({rep["panel"]["genes"]} genes; {rep["panel"]["variants_outside_panel"]} variants outside it not analysed)'
+             if rep.get("panel") else None),
+            ("Variants analysed", rep.get("variants_analysed")),
+            ("Not listed below", ", ".join(f'{v} {k.replace("_", " ")}' for k, v in rep["counts"].items() if "not_listed" in k) or None)]
+    out = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">', f"<title>{_e(rep['title'])}</title><style>{_CSS}</style></head><body>",
+           f"<h1>{_e(rep['title'])}</h1>", f'<div class="status">{_e(rep["status"])}</div>', '<table class="meta">']
+    out += [f"<tr><td>{_e(k)}</td><td>{_e(v)}</td></tr>" for k, v in rows if v not in (None, "")]
+    out.append("</table>")
+    for s in rep["sections"]:
+        out.append(f"<h2>{_e(s['title'])} ({len(s['variants'])})</h2><div class=\"note\">{_e(s['note'])}</div>")
+        out += [_variant_html(v) for v in s["variants"]] or ['<div class="none">None found.</div>']
+    m = rep["methods"]
+    out.append("<h2>Limits of this analysis</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in rep["limits"]) + "</ul>")
+    out.append("<h2>Methods and data versions</h2>")
+    out.append(f'<div class="note">varanno {_e(m.get("varanno_version"))}, {_e(m.get("profile"))} licence profile, run {_e(m.get("run_at"))}. '
+               f'Germline rules {_e(m.get("germline_rules"))}' + (f', somatic rules {_e(m.get("somatic_rules"))}' if m.get("somatic_rules") else "") + ".</div>")
+    out.append('<table class="src"><tr><th>Source</th><th>Version</th><th>Licence</th></tr>')
+    out += [f"<tr><td>{_e(s['source'])}</td><td>{_e(s['version'])}</td><td>{_e(s['licence'])}</td></tr>" for s in m.get("sources", [])]
+    out.append("</table>")
+    if m.get("sources_excluded_by_licence"):
+        out.append(f'<div class="note">Loaded but not used under this licence profile: {_e(", ".join(m["sources_excluded_by_licence"]))}.</div>')
+    out.append("</body></html>")
+    return "\n".join(out)
+
+
+def write(result_parquet, out_html, panel: str | None = None, panel_name: str | None = None, patient_id: str | None = None) -> dict:
+    genes = read_panel(panel) if panel else None
+    rep = build(result_parquet, genes, panel_name or (Path(panel).stem if panel else None), patient_id)
+    out_html = Path(out_html)
+    out_html.write_text(to_html(rep), encoding="utf-8")
+    out_html.with_suffix(".json").write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")
+    return {"report": str(out_html), "data": str(out_html.with_suffix(".json")), "mode": rep["mode"], "variants_analysed": rep["variants_analysed"],
+            "listed": {s["title"]: len(s["variants"]) for s in rep["sections"]}, "counts": rep["counts"]}
