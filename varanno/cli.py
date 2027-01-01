@@ -47,6 +47,13 @@ def main(argv=None) -> int:
     so.add_argument("--profile", choices=PROFILES, default="commercial")
     so.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
 
+    rp = sub.add_parser("report", help="report draft (HTML and JSON) from a table written by `run`")
+    rp.add_argument("result")
+    rp.add_argument("--out", required=True, help=".html; the same content is written beside it as .json")
+    rp.add_argument("--panel", help="file of gene symbols, one per line: only these genes are analysed")
+    rp.add_argument("--panel-name")
+    rp.add_argument("--patient-id")
+
     k = sub.add_parser("build-knowledge", help="derive gene roles and known oncogenic changes from the bundles")
     k.add_argument("--bundles", default="bundles")
     k.add_argument("--version", required=True)
@@ -109,6 +116,9 @@ def main(argv=None) -> int:
     elif args.cmd == "classify":
         from .germline.run import classify_file
         print(json.dumps(classify_file(args.annotated, args.out, args.rules, args.bundles, ancestry=args.ancestry), indent=2))
+    elif args.cmd == "report":
+        from .report import write
+        print(json.dumps(write(args.result, args.out, args.panel, args.panel_name, args.patient_id), indent=2))
     elif args.cmd == "run":
         from .pipeline import run
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,

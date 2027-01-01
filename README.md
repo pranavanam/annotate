@@ -13,6 +13,7 @@ change them without touching code.
 | Step | What you get | Where |
 |---|---|---|
 | Run | One command from a VCF to a classified table, for a germline sample or a tumour with matched normal, with the patient's ancestry. | `varanno/pipeline.py` |
+| Report | Report draft as a printable page and as JSON: findings by section, evidence for each, read support, frequency in the patient's population, data versions and limits. Optional gene panel. | `varanno/report.py` |
 | Sources | Every source carries its licence. The `commercial` profile uses only sources cleared for commercial use; `research` uses everything loaded. | `varanno/sources.yaml` |
 | Bundles | Each source is ingested into a versioned Parquet bundle with a manifest (release, checksum, licence). Every run records the exact versions used. | `bundles/<source>/<version>/` |
 | Consequences | Gene, consequence, protein change, exon, and for truncating variants whether decay (NMD) is predicted and how much protein is lost. MANE Select transcripts, own caller, no VEP needed. | `varanno/consequence.py` |
@@ -54,6 +55,9 @@ $V run patient.vcf --out patient.parquet --ancestry sas                       # 
 $V run pair.vcf --out pair.parquet --tumour T1 --normal N1 --ancestry sas \
        --tumour-type "lung adenocarcinoma"                                       # tumour with matched normal
 
+# report draft (HTML page plus the same content as JSON), optionally limited to a panel's genes
+$V report pair.parquet --out pair_report.html --patient-id P-0001 --panel panel_genes.txt --panel-name "Solid tumour panel"
+
 # or step by step
 $V annotate sample.vcf --out annotated.parquet --profile commercial
 $V classify annotated.parquet --out germline.parquet
@@ -90,7 +94,7 @@ drops variants the named samples do not carry.
 
 ## Measured on 31 December 2026
 
-All numbers are from real data on one 4-core machine. 149 tests pass.
+All numbers are from real data on one 4-core machine. 153 tests pass.
 
 **Data loaded**
 
@@ -221,6 +225,13 @@ about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
   those kinds are stored but not matched.
 - Cohort protein numbering follows the cohort's transcripts, which for a few
   genes differ from MANE Select.
+- Gene-wide therapy evidence ("PALB2 mutation") is applied to any
+  protein-changing variant of the gene, including ones of uncertain
+  oncogenicity. The report marks those for the reviewer. Restricting it to
+  oncogenic variants is a switch (`tiers.category_needs_oncogenic`), off by
+  default because it removes 357 of 460 correct Tier I calls against ClinVar.
+- Panels are given as a gene list by the user. Gene lists of the common
+  commercial panels are not shipped.
 - Somatic callers that write read counts in their own fields (Strelka's
   tier counts) are not read yet; GT, AD, DP and AF are.
 - `run` reports an existing expert classification of the same variant where

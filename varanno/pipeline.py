@@ -7,6 +7,7 @@ one applies: germline for variants the normal carries, somatic otherwise.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pyarrow as pa
@@ -83,4 +84,11 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
     t = t.append_column("reported_class", pa.array(cls)).append_column("reported_basis", pa.array(basis))
     pq.write_table(t, out, compression="zstd")
     summary["reported_from_existing_expert_classification"] = known
+    # keep the run's settings beside the table, for the report and for audit
+    meta = Path(str(out) + ".run.json")
+    rec = json.loads(meta.read_text())
+    rec["run"] = {"mode": summary["mode"], "samples": roles, "ancestry": ancestry, "tumour_type": tumour_type,
+                  "germline_rules": summary["germline"]["rules_version"],
+                  "somatic_rules": summary["somatic"]["rules_version"] if tumour else None}
+    meta.write_text(json.dumps(rec, indent=2) + "\n")
     return summary

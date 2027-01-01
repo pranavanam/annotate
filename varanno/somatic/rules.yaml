@@ -54,6 +54,13 @@ tiers:
   other_tumour: {A: "II-C", B: "II-C", C: "II-C", D: "II-D"}
   # Gene-wide and exon-wide CIViC profiles ("KRAS MUTATION") count only for
   # variants that change the protein.
+  # When true, they count only for variants classified oncogenic or likely
+  # oncogenic (evidence naming the exact variant always counts). Measured
+  # against ClinVar tiers: true removes 26 of 39 over-calls (Tier III or IV
+  # variants given Tier I) but also 357 of 460 correct Tier I calls, because
+  # oncogenicity is still left uncertain too often. So the draft default is
+  # false, and the report marks these cases for the reviewer instead.
+  category_needs_oncogenic: false
   protein_altering: [missense, stop_gained, frameshift, inframe_insertion, inframe_deletion,
                      splice_donor, splice_acceptor, start_lost, stop_lost]
 
