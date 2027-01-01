@@ -1232,6 +1232,50 @@ mostly too rare to be in any population set; the difference shows in what a
 patient actually carries. No variant that ClinVar holds as pathogenic is at
 1% or more in GenomeIndia on these chromosomes (963 looked at).
 
+### Checked on public reference samples, 1 January 2027
+
+The whole path (VCF in, annotation, classification, tiers, report out) was run as a laboratory would run it
+on 43 public datasets: 28 exomes of the seven Genome in a Bottle people (HG001 to HG007, 100x, called by
+DeepVariant 1.0, GATK4, Octopus and Strelka2), a 30x genome of HG002, a trio made from the three Ashkenazi
+single-person files, and 13 tumour and normal pairs of the SEQC2 cell line HCC1395 (exome and genome, Mutect2,
+Strelka and SomaticSniper, a purity series from 100% to 5% tumour, and a formalin-fixed sample). Truth is the
+GIAB benchmark v4.2.1 inside its confident regions (HG001 to HG005) and the SEQC2 high-confidence somatic
+list v1.2.1.
+
+Tumour with matched normal:
+
+- No truth-set variant was called germline in any of the 13 runs; 2 to 168 per run were left undetermined.
+- TP53 p.Arg175His and BRCA2 p.Glu1593Ter are Tier I-B in every run where the caller passed them, down to
+  10% tumour content (allele fractions 0.11 and 0.09). At 5% the caller passes neither.
+- The genome runs recover 38,072 (Mutect2) and 38,145 (Strelka) of the 41,072 truth variants.
+- Tumour burden falls from 16.6 to 4.8 per megabase as tumour content falls from 100% to 5%: the figure
+  follows the caller's sensitivity and is not corrected for purity.
+- Tier II-C from evidence about a gene in general is unreliable on exome calls: of ten such calls, nine are
+  not in the truth set (allele fraction 1 to 13%) and all ten are of uncertain oncogenicity. The report
+  prints a caution on each.
+
+Healthy people:
+
+- A report lists 3 to 12 pathogenic or likely pathogenic variants per exome (DeepVariant 4 to 6, GATK4
+  without filtering 6 to 10, Octopus 4 to 10, Strelka2 3 to 12), 184 over the 28 exomes.
+- Where the benchmark can judge, and counting each person's variant once, 19 listed findings are real
+  carrier findings and 33 are not in the benchmark. Fourteen of the 33 are three ClinVar two-star records at
+  sites short reads call unreliably (PRSS1 c.47C>T, SLC9B1 c.1338_1339del, SMPD1 c.564dup).
+- All 25 judgeable listed findings at a site gnomAD marks as failed are false, and none of the 19 real ones
+  is at such a site. For scale, 2,628 of 340,004 ClinVar pathogenic or likely pathogenic variants with one
+  star or more (0.8%) sit at gnomAD-failed sites. The engine blocks a computed pathogenic class there only
+  when the variant is also seen in 5% of a population; going further is a decision for the laboratory.
+- With secondary findings switched on, 2 of 7 people get one (an RYR2 frameshift, a TTN stop-gain).
+- The genome (4,930,972 variants) takes 9 min 19 s and 9.1 GB on 4 cores, the report 8 s; it lists 3
+  pathogenic or likely pathogenic variants and no secondary finding.
+- The trio confirms both parents, counts no de novo evidence and changes no class.
+- Sex from the X chromosome is right for all 29 samples (men 0.04 to 0.18 heterozygous, women 0.44 to 0.64).
+- Splice scores for one exome (22,027 variants, 16 minutes) move 13,239 of 36,019 uncertain variants to
+  likely benign and change no listed finding.
+
+Not covered by these files: copy number and fusion calls, panels sequenced as panels, and a family with a
+real disease (so de novo calling was not exercised).
+
 ## Known limits
 
 - Population frequencies: the figures above come from five chromosomes; the
