@@ -46,7 +46,7 @@ def _pct(x):
 
 
 def _name(r: dict) -> str:
-    gene = r.get("csq_gene") or "no gene"
+    gene = r.get("csq_gene") or ("chrM" if r.get("chrom") == "MT" else "no gene")
     c, p = r.get("csq_hgvs_c"), r.get("csq_hgvs_p")
     if c:
         gene = f"{r['csq_refseq']}({gene}):" if r.get("csq_refseq") else f"{gene} "
@@ -73,7 +73,11 @@ def _variant(r: dict, mode: str) -> dict:
         "class": r.get("reported_class"), "class_basis": r.get("reported_basis"),
         "computed_class": r.get("oncogenicity_class") if somatic else r.get("germline_class"),
         "evidence": ev,
-        "zygosity": _ZYG.get(r.get(f"{role}_gt") or ""),
+        # a mitochondrial variant is in a share of the cell's many copies, not on one of two
+        "mitochondrial": r.get("chrom") == "MT",
+        "zygosity": None if r.get("chrom") == "MT" else _ZYG.get(r.get(f"{role}_gt") or ""),
+        "frequency_homoplasmic": _pct(r.get("gnomad_mito_af_hom")) if r.get("gnomad_mito_an") is not None else None,
+        "frequency_heteroplasmic": _pct(r.get("gnomad_mito_af_het")) if r.get("gnomad_mito_an") is not None else None,
         "allele_fraction": _pct(r.get(f"{role}_vaf")), "depth": r.get(f"{role}_dp"),
         "normal_allele_fraction": _pct(r.get("normal_vaf")) if "normal_vaf" in r else None,
         "origin": r.get("origin"), "origin_basis": r.get("origin_basis"),
@@ -330,7 +334,7 @@ def _variant_html(v: dict) -> str:
     if v.get("zygosity") and not v.get("tier") and v.get("origin") is None:
         reads.append(v["zygosity"])
     if v.get("allele_fraction"):
-        reads.append(f'allele fraction {v["allele_fraction"]}' + (f' of {v["depth"]} reads' if v.get("depth") else ""))
+        reads.append(f'{"heteroplasmy (share of mitochondrial copies)" if v.get("mitochondrial") else "allele fraction"} {v["allele_fraction"]}' + (f' of {v["depth"]} reads' if v.get("depth") else ""))
     if v.get("normal_allele_fraction") is not None:
         reads.append(f'normal {v["normal_allele_fraction"]}')
     if v.get("origin"):
@@ -340,6 +344,8 @@ def _variant_html(v: dict) -> str:
         freq.append(f'patient population {v["frequency_patient_population"]}')
     elif "frequency_patient_population" in v and v.get("frequency_highest") is None:
         pass
+    if v.get("frequency_homoplasmic") is not None:
+        freq.append(f'in all copies in {v["frequency_homoplasmic"]} of people, in some copies in {v["frequency_heteroplasmic"]}')
     if v.get("frequency_highest") is not None:
         freq.append(f'highest {v["frequency_highest"]}' + (f' ({v["frequency_highest_population"]})' if v.get("frequency_highest_population") else ""))
     out = [f'<div class="v"><h3>{_e(v["name"])}{tags}</h3>', f'<div class="sub">{_e(" · ".join(x for x in facts if x))}</div>']

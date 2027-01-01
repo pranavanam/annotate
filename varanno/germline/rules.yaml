@@ -4,7 +4,7 @@
 # STATUS: draft, not clinically validated. Every threshold below must be
 # signed off before any clinical use.
 
-version: "0.7-draft"
+version: "0.8-draft"
 
 # Points framework: Tavtigian et al. 2020 (Hum Mutat 41:1734), the Bayesian
 # form of ACMG/AMP 2015. Supporting 1, moderate 2, strong 4, very strong 8.
@@ -287,3 +287,27 @@ patient:
 
 # Per-gene overrides, to be filled from ClinGen expert-panel specifications.
 genes: {}
+
+# Mitochondrial DNA (chrM). ClinGen's specification of the guideline for
+# mitochondrial variants: McCormick et al. 2020, Hum Mutat 41:2028,
+# doi:10.1002/humu.24107, Table 1. Frequencies are the share of people who
+# carry the variant in all copies (homoplasmic); gnomAD v3.1 mitochondrial
+# data stands in for the GenBank counts the paper used.
+mitochondrial:
+  ba1_min_af: 0.01       # above 1%: benign by itself
+  bs1_min_af: 0.005      # 0.5% to 0.99%: strong benign
+  pm2_max_af: 0.00002    # below 1 in 50,000 (homoplasmic and heteroplasmic together): supporting
+  # Stop and frameshift changes in the 13 protein genes. There is no decay of
+  # the transcript and no splicing, so what is left of the ClinGen tree
+  # (Abou Tayoun 2018) is the share of protein lost: more than 10% gives
+  # strong, less gives moderate. The paper's Figure 2 was not readable as
+  # text; this is our reading of its prose, for the clinical geneticist to
+  # confirm. "off" removes it.
+  pvs1: apply
+  pvs1_large_fraction: 0.10
+  # Not applied, because no source with checked terms is loaded: computer
+  # predictions (PP3/BP4: APOGEE, MitoTIP, HmtVAR), haplogroup markers (BA1
+  # for a patient of the same haplogroup), PM5 at transfer RNA positions, and
+  # everything that needs the patient's tissues or family (heteroplasmy
+  # across tissues, maternal relatives, enzyme tests). Large deletions are
+  # not called from a variant file.

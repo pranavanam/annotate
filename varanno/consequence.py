@@ -234,6 +234,7 @@ class GeneModels:
     def __init__(self, rows: list[dict], other_cds: Optional[list[dict]] = None):
         self.refseq: dict[str, str] = {}
         self.path: Optional[str] = None
+        self.mito = None                            # varanno.mito.Mito, when the bundle holds the mitochondrial genes
         # merged coding regions of the transcripts that are not loaded, per chromosome
         self._other: Optional[dict[str, tuple[list[int], list[int]]]] = None
         if other_cds is not None:
@@ -258,6 +259,10 @@ class GeneModels:
         pairs = Path(parquet_path).with_name("refseq.parquet")
         if pairs.exists():                          # MANE RefSeq transcript for each Ensembl one
             gm.refseq = {r["transcript"]: r["refseq"] for r in pq.read_table(pairs).to_pylist()}
+        mito = Path(parquet_path).with_name("mito.parquet")
+        if mito.exists():                           # the mitochondrial genome has its own genetic code
+            from .mito import Mito
+            gm.mito = Mito.load(mito)
         gm.path = str(parquet_path)                 # lets worker processes load their own copy
         return gm
 
@@ -309,6 +314,8 @@ class GeneModels:
             best.transcript = hit[0].id if hit else None
             best.note = "symbolic or ambiguous allele: not interpreted"
             return best
+        if chrom == "MT" and self.mito is not None:
+            return self.mito.annotate(pos, ref, alt)
         for t in self.overlapping(chrom, pos - (0 if ref else 1), end):
             c, spell = _one(t, pos, ref, alt), (pos, ref, alt)
             if (not ref or not alt) and SEVERITY[c.consequence] >= SEVERITY["splice_region"]:

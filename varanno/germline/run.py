@@ -66,7 +66,7 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
     t = pq.read_table(annotated)
     have_freq = any(c.startswith("gnomad_") for c in t.column_names)
     # frequency evidence only on chromosomes whose frequency data is loaded
-    covered = frequency_chromosomes(bundle_root) if have_freq else None
+    covered = frequency_chromosomes(bundle_root, mito=True) if have_freq else None
     cls, pts, codes, why, own = [], [], [], [], []
     setup = (rules_path, known_path, ancestry, have_freq, covered)
     from ..annotate import _workers

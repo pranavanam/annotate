@@ -1,0 +1,22 @@
+{
+  "clinvar_version": "2026-12-28",
+  "variants": 2989,
+  "clinvar_class -> computed": {
+    "B/LB -> B/LB": 429,
+    "B/LB -> VUS": 1184,
+    "P/LP -> VUS": 137,
+    "VUS -> B/LB": 14,
+    "VUS -> VUS": 1225
+  },
+  "expert_panel_only (3 stars)": {
+    "B/LB -> B/LB": 16,
+    "B/LB -> VUS": 5,
+    "P/LP -> VUS": 106,
+    "VUS -> B/LB": 1,
+    "VUS -> VUS": 182
+  },
+  "consequence_vs_clinvar": {
+    "same": 10
+  },
+  "opposite_calls": []
+}

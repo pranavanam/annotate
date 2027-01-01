@@ -59,7 +59,7 @@ def find_bundles(root: str | Path) -> list[dict]:
     return out
 
 
-def frequency_chromosomes(root: str | Path | None) -> set[str] | None:
+def frequency_chromosomes(root: str | Path | None, mito: bool = False) -> set[str] | None:
     """Chromosomes the loaded population-frequency bundle actually holds, or
     None when there is no such bundle to ask.
 
@@ -69,12 +69,17 @@ def frequency_chromosomes(root: str | Path | None) -> set[str] | None:
     """
     if root is None:
         return None
-    b = next((b for b in find_bundles(root) if b.get("source") == "gnomad"), None)
+    found = find_bundles(root)
+    b = next((b for b in found if b.get("source") == "gnomad"), None)
+    # mito: the caller reads the mitochondrial frequency bundle for chrM
+    has_mito = mito and any(x.get("source") == "gnomad_mito" for x in found)
     if b is None:
-        return None
+        return {"MT"} if has_mito else None
     import duckdb
     path = b["path"].replace("'", "''")
-    return {r[0] for r in duckdb.sql(f"SELECT DISTINCT chrom FROM read_parquet('{path}')").fetchall()}
+    got = {r[0] for r in duckdb.sql(f"SELECT DISTINCT chrom FROM read_parquet('{path}')").fetchall()}
+    # the nuclear files say nothing about chrM, whatever rows they hold there
+    return (got - {"MT"}) | ({"MT"} if has_mito else set()) if mito else got
 
 
 def rows_of(table, batch: int = 20000):

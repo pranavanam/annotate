@@ -15,7 +15,7 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "gnomad-mito", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
@@ -182,6 +182,10 @@ def main(argv=None) -> int:
             if not args.version:
                 ap.error("gencc needs --version, the download date")
             print(json.dumps(genelevel.ingest_gencc(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "gnomad-mito":
+            from .ingest import gnomad_mito
+            print(json.dumps(gnomad_mito.ingest(args.file, args.bundles, args.version or "v3.1"), indent=2))
             return 0
         mod = {"clinvar": clinvar, "alphamissense": alphamissense, "gnomad": gnomad}[args.source]
         kw = {"version": args.version} if args.version else {}

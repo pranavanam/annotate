@@ -65,6 +65,18 @@ sources:
       "open" with the licence it names.
     url: https://gnomad.broadinstitute.org
     reviewed: 2026-12-31
+  gnomad_mito:
+    layer: population-frequency
+    licence: open (no restrictions stated)
+    commercial_use: "yes"
+    note: >-
+      gnomAD v3.1 mitochondrial sites file (chrM, 56,434 genomes): the same
+      release terms as the rest of gnomAD, so the gnomad note applies here
+      too. The in-silico scores gnomAD copies into this file from other tools
+      (MitoTIP, PON-mt-tRNA, APOGEE in the annotations) are not ingested:
+      their terms were not checked.
+    url: https://gnomad.broadinstitute.org/downloads#v3-mitochondrial-dna
+    reviewed: 2027-01-01
   gnomad_constraint:
     layer: gene-constraint
     licence: open (no restrictions stated)

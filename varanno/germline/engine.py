@@ -348,6 +348,49 @@ def length_evidence(row: Mapping, rules: dict) -> list[Evidence]:
                      f"in-frame {'insertion' if csq == 'inframe_insertion' else 'deletion'} changes the protein's length, not in a repeat")]
 
 
+def mito_evidence(row: Mapping, rules: dict, have_frequency_data: bool) -> list[Evidence]:
+    """Evidence for a mitochondrial variant, by the ClinGen specification of
+    the guideline for mitochondrial DNA (McCormick et al. 2020, Hum Mutat
+    41:2028, doi:10.1002/humu.24107).
+
+    Frequency is the share of people who carry the variant in all copies
+    (homoplasmic) in gnomAD's mitochondrial data. Loss of function follows
+    the decision tree without its decay and splicing branches, which do not
+    exist in mitochondria. Nothing here needs the nuclear rules: no splice
+    predictor, no dosage verdicts, no missense predictor."""
+    m = rules["mitochondrial"]
+    ev: list[Evidence] = []
+    csq, src = row.get("csq_consequence"), "mitochondrial"
+    if have_frequency_data:
+        flt = row.get("gnomad_mito_filter")
+        hom, het = row.get("gnomad_mito_af_hom"), row.get("gnomad_mito_af_het")
+        # "npg" alone: gnomAD saw the variant in nobody with a passing call, which is absence, not a bad site
+        if flt not in (None, "", "PASS", ".", "npg"):
+            ev.append(Evidence("frequency_not_used", 0, "frequency", f"the mitochondrial population data marks this site as failing quality filters ({flt})"))
+        else:
+            hom, het = float(hom or 0.0), float(het or 0.0)
+            if hom >= m["ba1_min_af"]:
+                ev.append(Evidence("BA1", -8, "frequency", f"homoplasmic in {hom:.4g} of people >= {m['ba1_min_af']}", standalone=True))
+            elif hom >= m["bs1_min_af"]:
+                ev.append(Evidence("BS1", -4, "frequency", f"homoplasmic in {hom:.4g} of people >= {m['bs1_min_af']}"))
+            elif hom + het < m["pm2_max_af"]:
+                why = "absent from mitochondrial population data" if row.get("gnomad_mito_an") is None else f"carried by {hom + het:.4g} of people < {m['pm2_max_af']}"
+                ev.append(Evidence("PM2_Supporting", 1, "frequency", why))
+    kind, frac = row.get("csq_lof_type"), row.get("csq_frac_lost")
+    if kind in ("nonsense", "frameshift") and frac is not None and m.get("pvs1", "apply") == "apply":
+        big = float(frac) > m["pvs1_large_fraction"]
+        ev.append(Evidence("PVS1_Strong" if big else "PVS1_Moderate", 4 if big else 2, src,
+                           f"{kind} removing {float(frac):.0%} of {row.get('csq_gene')}; mitochondrial transcripts are not removed by decay, so strength follows the share of protein lost"))
+    elif csq in ("inframe_insertion", "inframe_deletion", "stop_lost"):
+        ev.append(Evidence("PM4", 2, src, f"protein length changed ({csq.replace('_', ' ')})"))
+    elif csq == "synonymous" and "also inside" not in (row.get("csq_note") or "") \
+            and (row.get("csq_protein_pos") or 0) <= (row.get("csq_protein_len") or 0) and (row.get("csq_protein_pos") or 0) > 1:
+        # not for the start and stop codons, nor where a second gene reads the same base:
+        # the ends of mitochondrial genes are also where the long transcript is cut
+        ev.append(Evidence("BP7", -1, src, "silent change; mitochondrial genes are not spliced"))
+    return ev
+
+
 def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known: Optional[KnownMissense] = None) -> Result:
     """Classify one annotated variant row.
 
@@ -355,6 +398,9 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known
     from the consequence step, clingen_hi_score, gencc_best_classification,
     each predictor's column and the splice score column.
     """
+    if row.get("chrom") == "MT" and rules.get("mitochondrial"):
+        # the mitochondrial genome has its own specification of the guideline
+        return conclude(mito_evidence(row, rules, have_frequency_data) + known_missense_evidence(row, rules, known), rules)
     gene = row.get("gene") or row.get("csq_gene") or row.get("clinvar_gene")
     max_af = row.get("max_af")
     if max_af is None:
