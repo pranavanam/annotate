@@ -206,10 +206,13 @@ def fusion_events(fusions: list[dict], rules: dict) -> tuple[list[dict], int]:
 _PAIR = re.compile(r"^([A-Za-z0-9\-]+)::([A-Za-z0-9\-]+)(?: Fusion)?$")
 
 
-def parse_structural_profile(name: str) -> Optional[dict]:
+def parse_structural_profile(name: str, named: Optional[dict] = None) -> Optional[dict]:
     """How a CIViC profile names a copy number change or a fusion; None for anything else,
-    and for combined profiles ('BCR::ABL1 Fusion AND ABL1 T315I'), which need both parts."""
+    and for combined profiles ('BCR::ABL1 Fusion AND ABL1 T315I'), which need both parts.
+    named: profile names (lower case) of rearrangements inside one gene that the rules know, such as 'egfr viii'."""
     name = name.strip()
+    if named and name.lower() in named:
+        return {"type": "rearrangement", "name": named[name.lower()]}
     if re.search(r"\s(AND|OR|NOT)\s", name):
         return None
     if m := _PAIR.match(name):
@@ -226,12 +229,27 @@ def parse_structural_profile(name: str) -> Optional[dict]:
     return None
 
 
-def load_structural_evidence(civic_parquet) -> list[dict]:
+def named_rearrangements(rules: dict) -> dict:
+    """CIViC profile name (lower case) -> the name the rules give the rearrangement."""
+    return {p.lower(): n["name"] for n in rules.get("structural_variants", {}).get("named", []) for p in n["profiles"]}
+
+
+def name_rearrangement(event: dict, rules: dict) -> Optional[str]:
+    """The known name of a rearrangement inside one gene (EGFR vIII, MET exon 14 skipping), if the rules list it."""
+    for n in rules.get("structural_variants", {}).get("named", []):
+        if event.get("gene") == n["gene"] and event.get("kind") == n["kind"] and event.get("exons_hit") == list(range(n["exons"][0], n["exons"][1] + 1)):
+            return n["name"]
+    return None
+
+
+def load_structural_evidence(civic_parquet, rules: Optional[dict] = None) -> list[dict]:
     out = []
+    named = named_rearrangements(rules) if rules else None
     for r in pq.read_table(civic_parquet).to_pylist():
-        if r.get("match_type") != "other":
+        # a named rearrangement can also be reached by small variants (MET exon 14 skipping), so CIViC files it elsewhere
+        if r.get("match_type") != "other" and not (named and (r["profile"] or "").strip().lower() in named):
             continue
-        p = parse_structural_profile(r["profile"] or "")
+        p = parse_structural_profile(r["profile"] or "", named)
         if p:
             out.append(r | {"sv": p})
     return out
@@ -240,6 +258,8 @@ def load_structural_evidence(civic_parquet) -> list[dict]:
 def _matches(event: dict, p: dict) -> Optional[str]:
     if event["type"] != p["type"]:
         return None
+    if p["type"] == "rearrangement":
+        return "exact" if event.get("named") and event["named"] == p["name"] else None
     if p["type"] != "fusion":
         if p["gene"] != event["gene"]:
             return None
@@ -277,12 +297,17 @@ def tier_event(event: dict, evidence: Iterable[dict], kb: Knowledge, rules: dict
                         "significance": r["significance"], "disease": r["disease"], "therapies": r["therapies"], "level": r["level"],
                         "same_tumour": same if tumour_type else None, "tumour_match": how_same, "link": r["link"]}))
     if not scored:
+        if event["type"] == "rearrangement" and not event.get("named"):
+            return TierResult("III", "a rearrangement of the gene that is not a known fusion or a named rearrangement: evidence for fusions of the gene is not applied")
         return TierResult("III", "no matched clinical evidence")
     scored.sort(key=lambda s: s[:3])
     best = scored[0][3]
     basis = f"{best['record']}: {best['profile']}, {best['significance']}" + (f" to {best['therapies']}" if best["therapies"] else "") + f" in {best['disease']}"
     if tumour_type is None:
         basis += " (best tier in any tumour type; no tumour type given)"
+    if event.get("from") == "DNA" and event["type"] == "fusion":
+        basis += {True: " (found in DNA; predicted in frame)", False: " (found in DNA; PREDICTED OUT OF FRAME from the exons either side: confirm by RNA before acting on it)",
+                  None: " (found in DNA; reading frame not predictable: confirm by RNA)"}[event.get("predicted_in_frame")]
     if best["match"] == "loss":
         basis += " (CIViC says 'loss', which can mean lost expression rather than a deleted gene: confirm)"
     return TierResult(best["tier"], basis, [s[3] for s in scored[:25]])
@@ -310,10 +335,12 @@ def breakpoints_off_gene(fusions: list[dict], spans: dict, slack: int = 100000) 
 
 def annotate_events(kb: Knowledge, civic_parquet, rules: dict, tumour_type: Optional[str], genemodels_parquet=None,
                     cnv_path=None, fusion_path=None, roles: Optional[dict] = None,
-                    purity: Optional[float] = None, ploidy: float = 2.0) -> dict:
-    """Events worth a reviewer's eye: every fusion that passes, and copy number
-    changes of genes that have evidence or a matching cancer role."""
-    evidence = load_structural_evidence(civic_parquet) if civic_parquet else []
+                    purity: Optional[float] = None, ploidy: float = 2.0,
+                    sv_path=None, tumour: Optional[str] = None, normal: Optional[str] = None) -> dict:
+    """Events worth a reviewer's eye: every fusion that passes, copy number
+    changes of genes that have evidence or a matching cancer role, and
+    rearrangements of such genes found in DNA."""
+    evidence = load_structural_evidence(civic_parquet, rules) if civic_parquet else []
     roles = roles or {}
     out: dict = {"events": [], "notes": []}
     if cnv_path:
@@ -355,6 +382,43 @@ def annotate_events(kb: Knowledge, civic_parquet, rules: dict, tumour_type: Opti
             out["fusions"]["breakpoints_outside_their_gene_on_GRCh38"] = f"{off[1]} of {off[0]}"
             out["notes"].append(f"Fusions: {off[1]} of {off[0]} breakpoints do not lie in their gene on GRCh38, so the file may be on another "
                                 "genome build (GRCh37/hg19?). Fusions are matched by gene name, so the evidence is unaffected, but the positions shown are the file's.")
+    if sv_path:
+        from ..germline.cnv import Dosage
+        from . import sv_vcf
+        read = sv_vcf.read_sv_vcf(sv_path, tumour, normal)
+        events, left = sv_vcf.events_from_junctions(read, Dosage.load(genemodels_parquet), rules)
+        rna = {(e["gene5"], e["gene3"]) for e in out["events"] if e["type"] == "fusion"}
+        with_evidence = {x for r in evidence if r["sv"]["type"] == "fusion" for x in (r["sv"].get("either"), r["sv"].get("gene5"), r["sv"].get("gene3")) if x}
+        listed = n_fusions = 0
+        for e in events:
+            if e["type"] == "fusion":
+                n_fusions += 1
+                if (e["gene5"], e["gene3"]) in rna:                      # the RNA caller saw it too: mark that one, do not list twice
+                    for o in out["events"]:
+                        if o["type"] == "fusion" and (o["gene5"], o["gene3"]) == (e["gene5"], e["gene3"]):
+                            o["also_in_dna"] = f"{e['breakpoint5']} and {e['breakpoint3']}, {e['reads']} reads"
+                    continue
+            else:
+                e["named"] = name_rearrangement(e, rules)
+                role = roles.get(e["gene"], {})
+                e["role_note"] = "tumour suppressor interrupted" if role.get("tsg") else None
+                if not (e["named"] or role.get("tsg") or role.get("oncogene") or e["gene"] in with_evidence):
+                    continue
+            t = tier_event(e, evidence, kb, rules, tumour_type)
+            e |= {"tier": t.tier, "tier_basis": t.basis, "records": t.records}
+            out["events"].append(e)
+            listed += 1
+        out["structural_variants"] = {"caller": read["caller"], "file": read["file"], "tumour_sample": read["tumour_sample"], "normal_sample": read["normal_sample"],
+                                      "junctions": len(read["junctions"]), "not_read": read["not_read"], "left_out": left,
+                                      "gene_fusions": n_fusions, "listed": listed, "genome_build": read["build"]}
+        out["notes"].append(
+            (f"Structural variants: the chromosome lengths in the file's header are those of {read['build']}. " if read["build"] else
+             "Structural variants: the file's header gives no chromosome lengths, so it could not be checked that it is on GRCh38. ")
+            + "A fusion is listed when the 5' gene keeps its start and the 3' gene its end; its reading frame is a prediction from the exons "
+              "either side and needs RNA to confirm. Breakpoints outside genes (promoter and enhancer rearrangements) are not interpreted. "
+              "Rearrangements of a single gene are listed only for genes with curated fusion evidence or a cancer role."
+            + (" The caller gives no read counts per sample, so the support threshold used the counts for all samples together."
+               if any(j["reads_all_samples"] for j in read["junctions"]) else ""))
     order = {t: i for i, t in enumerate(_ORDER + ["III"])}
     out["events"].sort(key=lambda e: (order.get(e["tier"], 9), e["type"], e.get("gene") or e.get("gene5")))
     return out

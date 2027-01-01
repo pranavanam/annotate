@@ -66,7 +66,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None,
         genome: str | None = None, cnv: str | None = None, fusions: str | None = None,
         purity: float | None = None, ploidy: float = 2.0, case=None, germline_cnv: str | None = None,
-        include_filtered: bool = False, check_build: bool = True) -> dict:
+        sv: str | None = None, include_filtered: bool = False, check_build: bool = True) -> dict:
     """case (varanno.case.Case): the patient's phenotype and family, for a
     germline run. Its proband is the sample classified."""
     names = sample_names(vcf)
@@ -120,7 +120,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
             # the copy number caller often names the sample differently: take the file's first sample and say so
             summary["germline_cnv"] = gcnv.classify_file(germline_cnv, bundle_root)
             summary["germline_cnv"]["sample_note"] = f"sample {who!r} is not named in the copy number file; its first sample was read"
-    if tumour and (cnv or fusions):
+    if tumour and (cnv or fusions or sv):
         from .bundle import find_bundles
         from .somatic import structural
         from .somatic.engine import ROLE_SOURCES, load_rules
@@ -132,9 +132,10 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
                 d = roles.setdefault(r["gene"], {"tsg": False, "oncogene": False})
                 d["tsg"] |= bool(r["tsg"]); d["oncogene"] |= bool(r["oncogene"])
         models = next((b["path"] for b in ok if "/genemodels/" in str(b["path"])), None)
-        if cnv and not models:
-            raise ValueError("copy number needs the gene models bundle, to place segments on genes")
-        summary["structural"] = structural.annotate_events(kb, path.get("civic"), load_rules(), tumour_type, models, cnv, fusions, roles, purity, ploidy)
+        if (cnv or sv) and not models:
+            raise ValueError("copy number and structural variants need the gene models bundle, to place them on genes")
+        summary["structural"] = structural.annotate_events(kb, path.get("civic"), load_rules(), tumour_type, models, cnv, fusions, roles, purity, ploidy,
+                                                           sv_path=sv, tumour=tumour, normal=normal)
     if tumour:
         from .bundle import find_bundles
         from .somatic import burden as tmb
@@ -157,7 +158,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
                   "germline_cnv": summary.get("germline_cnv"),
                   # what a later re-analysis needs to repeat this run exactly
                   "settings": {"profile": profile, "genome": str(genome) if genome else None, "cnv": str(cnv) if cnv else None,
-                               "fusions": str(fusions) if fusions else None, "purity": purity, "ploidy": ploidy,
+                               "fusions": str(fusions) if fusions else None, "sv": str(sv) if sv else None, "purity": purity, "ploidy": ploidy,
                                "germline_cnv": str(germline_cnv) if germline_cnv else None, "include_filtered": include_filtered}}
     meta.write_text(json.dumps(rec, indent=2) + "\n")
     return summary

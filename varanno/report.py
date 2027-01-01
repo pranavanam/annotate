@@ -123,6 +123,17 @@ def _event(e: dict) -> dict:
         name = f"{e['gene5']}::{e['gene3']} fusion"
         facts = f"breakpoints {e.get('breakpoint5')} and {e.get('breakpoint3')} · {e['reads']} supporting reads"
         csq = "in frame" if e.get("in_frame") else "out of frame" if e.get("in_frame") is False else "reading frame not given by the caller"
+        if e.get("from") == "DNA":
+            facts = f"found in DNA ({e.get('svtype')}) · " + facts + (f" · {e['junctions']} junctions" if e.get("junctions", 1) > 1 else "")
+            csq = {True: "predicted in frame", False: "predicted out of frame", None: "reading frame not predictable"}[e.get("predicted_in_frame")] \
+                  + (f" · {e['exons']}" if e.get("exons") else f" · {e['frame_note']}" if e.get("frame_note") else "") + " · confirm by RNA"
+        elif e.get("also_in_dna"):
+            facts += f" · also found in DNA ({e['also_in_dna']})"
+    elif e["type"] == "rearrangement":
+        name = f"{e['gene']} {e['named']}" if e.get("named") and not e["named"].startswith(e["gene"]) else e.get("named") or f"{e['gene']} rearrangement"
+        facts = f"found in DNA ({e.get('svtype')}) · {e['where']} (GRCh38)" + (f" · {e['reads']} supporting reads" if e.get("reads") is not None else "")
+        csq = e["what"] + ({True: " · coding length lost or gained is a multiple of three", False: " · shifts the reading frame", None: ""}[e.get("predicted_in_frame")]) \
+              + (f" · {e['role_note']}" if e.get("role_note") else "")
     else:
         name = f"{e['gene']} {'amplification' if e['type'] == 'amplification' else 'deep deletion'}"
         facts = f"{e['where']} (GRCh38) · log2 ratio {e['log2']}" + (f" · {e['copies']} copies" if e.get("copies") is not None else "")
@@ -210,7 +221,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         if st:
             ev = [e for e in st.get("events", []) if panel_genes is None or {e.get("gene"), e.get("gene5"), e.get("gene3")} & set(panel_genes)]
             files = "; ".join(f"{k.replace('_', ' ')} from {v['caller']} ({v['file']})" for k, v in st.items() if isinstance(v, dict) and "caller" in v)
-            add("Copy number changes and gene fusions", f"Read from the callers' files: {files}. " + " ".join(st.get("notes", [])), [_event(e) for e in ev])
+            add("Copy number changes, gene fusions and rearrangements" if "structural_variants" in st else "Copy number changes and gene fusions", f"Read from the callers' files: {files}. " + " ".join(st.get("notes", [])), [_event(e) for e in ev])
         counts = {"somatic_or_undetermined": len(som), "germline": len(germ), "origin_undetermined_among_reported": len(und),
                   "somatic_uncertain_or_benign_not_listed": len(som) - len(t12) - len(onc3)}
     else:

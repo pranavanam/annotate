@@ -120,3 +120,30 @@ def test_reference_alleles_that_do_not_match_the_genome_are_refused(tmp_path):
     few = tmp_path / "few.vcf"                   # too few alleles to judge: not refused, and said so
     few.write_text(head + "1\t2\t.\tA\tT\t.\tPASS\t.\n")
     assert "too few" in annotate(few, tmp_path / "no_bundles", tmp_path / "o.parquet", genome=fa)["genome_build_check"]["reference_alleles"]
+
+
+def test_reanalysis_repeats_every_saved_setting(tmp_path, monkeypatch):
+    """A re-analysis must pass each setting the first run stored; one that is
+    dropped silently changes what the two runs are compared on."""
+    import json
+    import inspect
+    from varanno import compare, pipeline
+    old = tmp_path / "old.parquet"
+    settings = {"profile": "research", "genome": "g.fa", "cnv": "t.cns", "fusions": "f.tsv", "sv": "sv.vcf", "purity": 0.6, "ploidy": 3.0,
+                "germline_cnv": "g.vcf", "include_filtered": True}
+    (tmp_path / "old.parquet.run.json").write_text(json.dumps({"profile": "research", "run": {
+        "samples": {"tumour": "T", "normal": "N"}, "ancestry": "sas", "tumour_type": "x", "regions": "r.bed", "settings": settings}}))
+    accepted = set(inspect.signature(pipeline.run).parameters)
+    got = {}
+    monkeypatch.setattr(pipeline, "run", lambda *a, **k: got.update(k))
+    monkeypatch.setattr(compare, "diff", lambda a, b: {})
+    compare.reanalyse(old, "s.vcf", tmp_path, tmp_path / "new.parquet")
+    for k, v in settings.items():
+        assert got[k] == v, k
+    assert got["regions"] == "r.bed" and got["tumour"] == "T" and got["normal"] == "N"
+    # and the stored settings name only things run() accepts
+    assert set(settings) <= accepted
+    # a run from before --include-filtered existed kept caller-failed records: repeat it that way
+    (tmp_path / "old.parquet.run.json").write_text(json.dumps({"run": {"samples": {"sample": "S"}, "settings": {"profile": "commercial"}}}))
+    compare.reanalyse(old, "s.vcf", tmp_path, tmp_path / "new.parquet")
+    assert got["include_filtered"] is True

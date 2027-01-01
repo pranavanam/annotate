@@ -116,3 +116,13 @@ fusions:
   min_supporting_reads: 3              # junction, split and spanning reads together
   drop_confidence: [low]               # Arriba's own confidence levels to leave out
   out_of_frame_counts: false           # a fusion the caller reads as out of frame gets no evidence applied
+
+# Structural variants called in DNA (Manta, GRIDSS, Delly, Lumpy, SvABA), read from the caller's VCF.
+structural_variants:
+  pass_only: true                      # only junctions the caller itself passes
+  min_supporting_reads: 3              # reads or fragments showing the junction in the tumour sample
+  max_normal_reads: 1                  # more than this in the matched normal: left out as inherited or artefact
+  # Rearrangements inside one gene that have a name and curated evidence. Exons are counted on the MANE Select transcript.
+  named:
+    - {name: EGFR vIII, gene: EGFR, kind: deletion, exons: [2, 7], profiles: [EGFR VIII, EGFR EGFRVIII]}
+    - {name: MET exon 14 skipping, gene: MET, kind: deletion, exons: [14, 14], profiles: [MET Exon 14 Skipping Mutation]}
