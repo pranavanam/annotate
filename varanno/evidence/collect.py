@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+from ..bundle import find_bundles
 from ..registry import load_registry
 from . import approvals, literature, trials
 from .fetch import FetchError, Fetcher
@@ -56,7 +57,9 @@ def _therapies(r: dict) -> list[str]:
 
 
 def collect(result_parquet, out=None, country: str | None = None, cache_dir=None, offline: bool = False, kinds=KINDS,
-            max_variants: int = 60, fetcher: Fetcher | None = None, tumour_terms: list[str] | None = None) -> dict:
+            max_variants: int = 60, fetcher: Fetcher | None = None, tumour_terms: list[str] | None = None, bundle_root=None) -> dict:
+    """bundle_root: when it holds the Disease Ontology, the parents of the
+    reported tumour type are searched with it (as well as the built-in names)."""
     result_parquet = Path(result_parquet)
     rows = pq.read_table(result_parquet).to_pylist()
     meta_path = Path(str(result_parquet) + ".run.json")
@@ -71,7 +74,14 @@ def collect(result_parquet, out=None, country: str | None = None, cache_dir=None
     fx = fetcher or Fetcher(cache_dir or Path(str(result_parquet) + ".evidence-cache"), offline=offline)
     lit_fx = fx
     aliases = load_aliases()
-    tnames = ([tumour_type] + (tumour_terms if tumour_terms is not None else trials.broader_terms(tumour_type))) if tumour_type else []
+    if tumour_terms is None and tumour_type:
+        tumour_terms = trials.broader_terms(tumour_type)
+        doid = next((b for b in find_bundles(bundle_root) if b["source"] == "doid"), None) if bundle_root else None
+        if doid:
+            from ..somatic.disease import Diseases
+            low = {x.lower() for x in tumour_terms + [tumour_type]}
+            tumour_terms += [x for x in trials.ontology_terms(Diseases.load(doid["path"]), tumour_type) if x.lower() not in low]
+    tnames = ([tumour_type] + tumour_terms) if tumour_type else []
     chosen = reportable(rows, mode)
     left_out = max(0, len(chosen) - max_variants)
     variants, errors, memo = {}, [], {}

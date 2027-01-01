@@ -125,6 +125,15 @@ def test_broader_tumour_names():
     assert trials.broader_terms("melanoma") == [] and trials.broader_terms("something unheard of") == []
 
 
+def test_parents_from_the_disease_ontology_widen_the_search():
+    from varanno.somatic.disease import Diseases
+    d = Diseases([{"doid": "1", "name": "cancer", "parents": [], "synonyms": []}, {"doid": "2", "name": "organ system cancer", "parents": ["1"], "synonyms": []},
+                  {"doid": "3", "name": "lung cancer", "parents": ["2"], "synonyms": []}, {"doid": "4", "name": "lung non-small cell carcinoma", "parents": ["3"], "synonyms": ["NSCLC"]},
+                  {"doid": "5", "name": "lung adenocarcinoma", "parents": ["4"], "synonyms": []}])
+    assert trials.ontology_terms(d, "lung adenocarcinoma") == ["lung non-small cell carcinoma", "lung cancer"]      # nearest first, "cancer" left out
+    assert trials.ontology_terms(d, "no such tumour") == []
+
+
 # --- labels -----------------------------------------------------------------
 TAF = ("1 INDICATIONS AND USAGE TAFINLAR is a kinase inhibitor indicated as a single agent for the treatment of patients with unresectable or "
        "metastatic melanoma with BRAF V600E mutation as detected by an FDA-approved test. ( 1.1 , 2.1 ) in combination with trametinib, for the "

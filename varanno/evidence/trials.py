@@ -145,6 +145,24 @@ def broader_terms(tumour_type: str) -> list[str]:
     return out
 
 
+_TOO_BROAD = re.compile(r"^(?:cancer|carcinoma|adenocarcinoma|sarcoma|disease.*|organ system cancer|cell type cancer|.* system cancer|"
+                        r".*neoplasm|thoracic cancer|.*benign.*|syndrome)$", re.I)
+
+
+def ontology_terms(diseases, tumour_type: str, depth: int = 3) -> list[str]:
+    """Names of the nearest parents of a tumour type in the Disease Ontology
+    (a somatic.disease.Diseases), nearest first, leaving out terms so broad
+    that every trial would count as the same tumour type."""
+    doid = diseases.resolve(tumour_type)
+    if not doid:
+        return []
+    out, level, seen = [], [doid], {doid}
+    for _ in range(depth):
+        level = [p for d in level for p in diseases.parents.get(d, []) if p not in seen and not seen.add(p)]
+        out += [diseases.name[p] for p in level if p in diseases.name and not _TOO_BROAD.match(diseases.name[p])]
+    return list(dict.fromkeys(out))
+
+
 _ANY_SOLID = re.compile(r"solid tum|solid malignan|solid cancer|\bneoplasms?\b(?! of)|advanced cancer|advanced malignan|^cancers?$|tum(?:o|ou)r[- ]agnostic", re.I)
 
 

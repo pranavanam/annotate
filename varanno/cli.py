@@ -68,6 +68,7 @@ def main(argv=None) -> int:
     ev.add_argument("--cache", help="folder for saved answers; default is beside the result")
     ev.add_argument("--offline", action="store_true", help="answer from the cache only")
     ev.add_argument("--max-variants", type=int, default=60)
+    ev.add_argument("--bundles", help="bundles folder: with the Disease Ontology loaded, parent tumour types are searched too")
 
     aw = sub.add_parser("approvals", help="FDA approvals and new indications in a date range whose label names a gene")
     aw.add_argument("--since", required=True, help="YYYY-MM-DD")
@@ -157,7 +158,7 @@ def main(argv=None) -> int:
         if bad := [k for k in kinds if k not in KINDS]:
             ap.error(f"unknown evidence kind {bad}; expected {KINDS}")
         print(json.dumps(collect(args.result, country=args.country, cache_dir=args.cache, offline=args.offline, kinds=kinds,
-                                 max_variants=args.max_variants), indent=2))
+                                 max_variants=args.max_variants, bundle_root=args.bundles), indent=2))
     elif args.cmd == "approvals":
         from .evidence.watch import run_watch
         print(json.dumps(run_watch(args.since, args.until, args.bundles, args.out, args.cache), indent=2))
