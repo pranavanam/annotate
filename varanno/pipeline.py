@@ -129,6 +129,9 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
                   "germline_rules": summary["germline"]["rules_version"],
                   "somatic_rules": summary["somatic"]["rules_version"] if tumour else None,
                   "tumour_type_read_as": summary["somatic"].get("tumour_type_read_as") if tumour else None,
-                  "regions": str(regions) if regions else None, "tmb": summary.get("tmb"), "structural": summary.get("structural")}
+                  "regions": str(regions) if regions else None, "tmb": summary.get("tmb"), "structural": summary.get("structural"),
+                  # what a later re-analysis needs to repeat this run exactly
+                  "settings": {"profile": profile, "genome": str(genome) if genome else None, "cnv": str(cnv) if cnv else None,
+                               "fusions": str(fusions) if fusions else None, "purity": purity, "ploidy": ploidy}}
     meta.write_text(json.dumps(rec, indent=2) + "\n")
     return summary

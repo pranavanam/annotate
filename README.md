@@ -250,6 +250,16 @@ reportable, no longer reportable, details changed), with the source versions
 that differ. On the demo sample, December 2025 against December 2026 ClinVar
 moved 8 of 61 results, 3 of them among the reported findings.
 
+`varanno reanalyse old.parquet --vcf sample.vcf --out new.parquet` reruns a
+sample with the settings recorded beside the old result, against the sources
+as they are now, and writes the changes. For a service, `varanno reanalyse
+RUNS_FOLDER --all` (or `POST /reanalyse`) goes through every stored run, reruns
+only those whose sources have moved, keeps the earlier result as
+`result.<n>.parquet`, appends each comparison to the run's `changes.json` and
+returns the runs that need a reviewer. `--check-only` lists the runs that are
+behind without rerunning them. A nightly job is then three steps: ingest the
+new ClinVar and CIViC releases, `varanno build-knowledge`, and the sweep.
+
 **Service.** `varanno/api.py` serves the same steps over HTTP (FastAPI):
 `POST /runs` with the VCF as the body, then `/runs/{id}`, `/runs/{id}/report`,
 `/runs/{id}/report.json`, `/runs/{id}/result`. Every route but `/health`

@@ -7,6 +7,8 @@ GET  /runs/{id}       the run's summary
 GET  /runs/{id}/report        the report page (query: secondary_findings=true)
 GET  /runs/{id}/report.json   the same content as data
 GET  /runs/{id}/result        the classified table (Parquet)
+POST /reanalyse       rerun every stored run whose sources have moved (query: check_only=true)
+GET  /runs/{id}/changes       what each re-analysis changed
 GET  /health          version and the source bundles in use
 
 Every request except /health needs the header X-API-Key. The service refuses
@@ -79,6 +81,17 @@ def create_app(bundles: str | None = None, data: str | None = None, api_key: str
             raise HTTPException(400, str(e))
         (d / "summary.json").write_text(json.dumps(summary, indent=2))
         return JSONResponse({"id": run_id, "summary": summary}, status_code=201)
+
+    @app.post("/reanalyse", dependencies=[Depends(authed)])
+    def reanalyse_all(check_only: bool = False):
+        """Rerun every stored run whose sources have moved (call it from a nightly job after new bundles are in place)."""
+        from .compare import sweep
+        return sweep(data_dir, bundles, rerun=not check_only)
+
+    @app.get("/runs/{run_id}/changes", dependencies=[Depends(authed)])
+    def changes(run_id: str):
+        log = folder(run_id) / "changes.json"
+        return json.loads(log.read_text()) if log.exists() else []
 
     @app.get("/runs/{run_id}", dependencies=[Depends(authed)])
     def summary(run_id: str):
