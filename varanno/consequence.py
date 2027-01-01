@@ -49,6 +49,7 @@ class Consequence:
     exon: Optional[str] = None          # "3/11", coding and non-coding exons counted
     intron_offset: Optional[int] = None  # intronic: +n bases after the donor exon, -n before the acceptor exon
     exon_edge: Optional[int] = None      # exonic: +n = n-th base from the donor end, -n = n-th from the acceptor end
+    refseq: Optional[str] = None         # the MANE RefSeq transcript identical to `transcript`, NM_004333.6
     hgvs_c: Optional[str] = None         # c.1799T>A, on `transcript`
     hgvs_p: Optional[str] = None         # p.Val600Glu
     other_coding: Optional[bool] = None  # not coding here, but inside the coding sequence of another transcript
@@ -171,6 +172,7 @@ class GeneModels:
     """Transcripts indexed by chromosome for overlap queries."""
 
     def __init__(self, rows: list[dict], other_cds: Optional[list[dict]] = None):
+        self.refseq: dict[str, str] = {}
         # merged coding regions of the transcripts that are not loaded, per chromosome
         self._other: Optional[dict[str, tuple[list[int], list[int]]]] = None
         if other_cds is not None:
@@ -191,7 +193,11 @@ class GeneModels:
     @classmethod
     def load(cls, parquet_path: str | Path) -> "GeneModels":
         other = Path(parquet_path).with_name("other_cds.parquet")
-        return cls(pq.read_table(parquet_path).to_pylist(), pq.read_table(other).to_pylist() if other.exists() else None)
+        gm = cls(pq.read_table(parquet_path).to_pylist(), pq.read_table(other).to_pylist() if other.exists() else None)
+        pairs = Path(parquet_path).with_name("refseq.parquet")
+        if pairs.exists():                          # MANE RefSeq transcript for each Ensembl one
+            gm.refseq = {r["transcript"]: r["refseq"] for r in pq.read_table(pairs).to_pylist()}
+        return gm
 
     def in_other_coding(self, chrom: str, lo: int, hi: int) -> Optional[bool]:
         """True if lo..hi touches coding sequence of a transcript that is not loaded; None if unknown."""
@@ -237,6 +243,7 @@ class GeneModels:
                 best, best_t = c, t
         if best_t is not None:
             from .hgvs import coding_name, protein_name
+            best.refseq = self.refseq.get(best_t.id)
             best.hgvs_c = coding_name(best_t, pos, ref, alt)
             if best.consequence not in ("splice_donor", "splice_acceptor"):
                 best.hgvs_p = protein_name(best_t, pos, ref, alt, translate)

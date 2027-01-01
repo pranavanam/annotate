@@ -247,6 +247,13 @@ MANE Select transcript (`csq_hgvs_c`, `csq_hgvs_p`), for example
 `c.5946del` and `p.Ser1982ArgfsTer22`. Insertions and deletions in a repeat are
 moved to the 3' end and named as duplications where they are one.
 
+`varanno ingest mane mane.json --version ensembl-116 --gff3 <the GFF3>` adds
+the RefSeq number of each transcript (`csq_refseq`, such as `NM_004333.6`) from
+Ensembl's MANE list (`tark.ensembl.org/api/transcript/manelist/`): 19,190 of
+19,229 transcripts are paired, none on a different Ensembl version. The report
+then writes `NM_004333.6(BRAF):c.1799T>A (p.Val600Glu)`. ClinVar names the
+variant on the same transcript and version for 293,338 of 295,021 (99.4%).
+
 Compared with the names ClinVar prints, on 300,000 variants drawn at random
 from the December 2025 release (`benchmarks/hgvs_vs_clinvar.py`, counts in
 `benchmarks/results/hgvs_vs_clinvar.txt`):
