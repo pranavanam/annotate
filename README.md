@@ -700,9 +700,39 @@ earlier version gave the homozygous point to any rare variant and undid
 2,812 benign calls in this test; PM3 and PP4 are now given only to variants
 whose consequence or prediction gives a reason to suspect them.
 
-*What family evidence would add.* No public set of trios with known
-answers was available, so de novo, phase from parents and segregation are
-covered by unit tests of the published point tables, not by a benchmark.
+*Trio mechanics on real genotypes* (`benchmarks/trio_giab.py`). The Genome
+in a Bottle Ashkenazi family (son HG002, mother HG004, father HG003; exome,
+joint-called with GATK by Oslo University Hospital, public data from NIST)
+carries no disease answer, but it tests the steps a de novo or in trans
+finding rests on, and each de novo claim can be looked up in the v4.2.1
+benchmark calls of all three samples.
+
+- Parentage: both true parents come out confirmed (0.39% and 0.46% opposite
+  homozygotes over 33,000 sites). The father stated as a parent of the
+  mother, who are unrelated, is excluded (18.7%).
+- De novo: of the son's 45,099 heterozygous autosomal calls, 375 have both
+  parents genotyped reference. Of the 174 the benchmarks can judge, 25 are
+  real and new in the son (de novo, or arisen in the cell line), 40 are
+  inherited after all and 109 are not real variants. The first version's
+  gates (reads in the parents, no read with the variant in either) still
+  let 90 through, of which only 24 were real. Four more gates were then
+  added from what separated them: the caller's PASS, 20 reads in the
+  proband and in each parent, an allele fraction between 0.3 and 0.7, and
+  no second such variant within 150 bases. That leaves 34 claims: all 24
+  real ones kept (the 25th had already failed the first gates),
+  3 wrong, 7 in regions the benchmark cannot judge. The gates were chosen
+  on this one family, so the 3 in 27 is a best case, and it is the reason
+  the report asks for confirmation of any de novo finding by a second
+  method. In a real run a claim must in addition be rare, in a disease
+  gene and fit the phenotype.
+- Phase: for 12,500 of 23,665 pairs of the son's heterozygous variants
+  within 10,000 bases, the parents' genotypes decide cis or trans. The
+  benchmark files carry no phase, so accuracy of those calls was not
+  measured; they follow from Mendel's rules once the genotypes are right.
+
+*What family evidence would add.* A family with a known disease answer was
+not available, so the strength given to de novo, in trans and segregation
+findings follows the published point tables and is covered by unit tests.
 The hold-out does show what is at stake: of the 15,586 pathogenic variants
 left uncertain, 5,697 are one point short of likely pathogenic, 6,697
 within two and 13,111 within four, against 81, 173 and 2,505 of the 53,793

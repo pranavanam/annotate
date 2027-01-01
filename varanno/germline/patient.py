@@ -48,6 +48,7 @@ class Family:
     calls: dict[tuple, dict[str, dict]] = field(default_factory=dict)   # variant key -> sample -> call
     parentage: dict[str, dict] = field(default_factory=dict)            # mother / father -> check result
     missing_samples: list[str] = field(default_factory=list)
+    filters: dict[tuple, str] = field(default_factory=dict)             # variant key -> FILTER column of the VCF
 
 
 def _phase(fmt: list[str], value: str, allele: int) -> Optional[tuple[str, int]]:
@@ -101,6 +102,7 @@ def read_family(vcf_path, case: Case, proband: str, keys: set[tuple], rules: dic
                     calls = {s: _call(fmt, f[i], n) for s, i in cols.items()}
                     calls[proband]["phase"] = _phase(fmt, f[cols[proband]], n)
                     fam.calls[key] = calls
+                    fam.filters[key] = f[6]
                 if parents and len(alts) == 1 and key[0] in AUTOSOMES:
                     child = calls[proband] if calls else _call(fmt, f[cols[proband]], n)
                     for rel, s in parents.items():
@@ -294,6 +296,14 @@ class _Ctx:
             return ("cis" if pi[1] == pj[1] else "trans"), "phasing in the VCF"
         return "unknown", "phase not determined"
 
+    def absent_from_parents(self) -> set[tuple]:
+        """Every variant of the proband that the sequenced parents are both called reference for."""
+        if getattr(self, "_absent", None) is None:
+            par = [m for rel in ("mother", "father") if (m := self.case.parent(rel)) and m.sample]
+            self._absent = {k for i, k in enumerate(self.keys) if par and self.gt(i) in CARRIES
+                            and all((self.call(i, m.sample) or {}).get("gt") == "ref" for m in par)}
+        return self._absent
+
     # --- phenotype
     def tier(self, gene) -> tuple[str, Optional[str]]:
         """specific, consistent, heterogeneous, inconsistent or unknown."""
@@ -336,6 +346,23 @@ def _de_novo(x: _Ctx, i, notes) -> Optional[Evidence]:
             or (c.get("alt_reads") is None and strict) or (c.get("alt_reads") or 0) > q["parent_max_alt_reads"]]
     if weak:
         notes.append(f"possibly de novo, not counted: the {' and '.join(weak)} has too few reads here or shows reads with the variant")
+        return None
+    # Gates specific to a de novo claim, measured on the Genome in a Bottle exome trio (README)
+    flt = x.fam.filters.get(x.keys[i])
+    if q.get("de_novo_needs_pass", True) and flt not in (None, "PASS", "."):
+        notes.append(f"possibly de novo, not counted: the variant call did not pass the caller's filter ({flt})")
+        return None
+    vaf, dp = row.get("sample_vaf"), row.get("sample_dp")
+    if dp is not None and dp < q["de_novo_min_depth"]:
+        notes.append("possibly de novo, not counted: too few reads in the proband for a de novo claim")
+        return None
+    if x.gt(i) == "het" and vaf is not None and not q["de_novo_min_vaf"] <= vaf <= q["de_novo_max_vaf"]:
+        notes.append(f"possibly de novo, not counted: allele fraction {vaf:.2f} does not fit a heterozygous variant (mosaic or artefact)")
+        return None
+    near = [k for k in x.absent_from_parents() if k != x.keys[i] and k[0] == row["chrom"] and abs(k[1] - row["pos"]) <= q["de_novo_cluster_bases"]]
+    if near:
+        notes.append(f"possibly de novo, not counted: {len(near)} more variant(s) within {q['de_novo_cluster_bases']} bases are also absent from both parents, "
+                     "the pattern of a mapping artefact")
         return None
     if not x.good_call(i) or (strict and (row.get("sample_dp") is None or row.get("sample_alt_reads") is None)):
         notes.append("possibly de novo, not counted: the proband's own call is weak or has no read counts (depth, supporting reads or allele fraction)")

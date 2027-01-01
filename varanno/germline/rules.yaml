@@ -196,7 +196,16 @@ patient:
     proband_min_depth: 10
     proband_min_alt_reads: 5
     proband_min_vaf: 0.2        # below this a heterozygous call is treated as possible mosaic or artefact
-    parent_min_depth: 15        # to call a parent free of a de novo variant
+    parent_min_depth: 20        # to call a parent free of a variant
+    # A de novo claim also needs: the caller's PASS, 20 reads in the proband, an
+    # allele fraction that fits a heterozygous variant, and no second "absent
+    # from both parents" variant close by. Chosen on the Genome in a Bottle
+    # exome trio, where they kept all 24 confirmed new variants (README).
+    de_novo_needs_pass: true
+    de_novo_min_depth: 20
+    de_novo_min_vaf: 0.3
+    de_novo_max_vaf: 0.7
+    de_novo_cluster_bases: 150
     parent_max_alt_reads: 0
     relative_min_depth: 8       # to say a relative does not carry a variant
     relative_min_alt_reads: 3   # to say a relative carries it
