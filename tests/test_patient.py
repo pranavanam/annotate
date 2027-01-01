@@ -416,3 +416,23 @@ def test_classify_file_adds_patient_evidence_and_keeps_the_class_without_it(tmp_
 def test_conclude_matches_classification_thresholds():
     ev = [PM2, Evidence("PM3", 2, "family", "x"), Evidence("PP4_Moderate", 2, "phenotype", "x"), Evidence("PP3", 1, "p", "x")]
     assert conclude(ev, R).classification == "likely_pathogenic" and conclude(ev[:3], R).classification == "uncertain"
+
+
+def test_report_shows_patient_evidence():
+    from varanno.report import _case_summary, _patient_limit, _variant, _variant_html
+    row = {"chrom": "1", "pos": 100, "ref": "A", "alt": "G", "csq_gene": "EPI1", "csq_consequence": "missense", "sample_gt": "het",
+           "reported_class": "likely_pathogenic", "reported_basis": "computed by varanno", "germline_class": "likely_pathogenic",
+           "germline_class_without_patient": "uncertain", "germline_evidence": json.dumps([{"code": "PM3", "points": 2, "detail": "in trans"}]),
+           "patient_notes": json.dumps(["phase with a second variant not determined"]),
+           "phenotype_match": json.dumps({"share": 0.62, "rank": 1, "genes": 4000, "disease": "EPI1 <epilepsy>", "matched": ["Seizure"]})}
+    v = _variant(row, "germline")
+    page = _variant_html(v)
+    assert "from uncertain to likely pathogenic" in page and "ranks 1 of 4000" in page and "62%" in page
+    assert "Considered and not counted: phase with a second variant not determined" in page and "&lt;epilepsy&gt;" in page
+    run = {"case": Case(proband="P", hpo=["HP:0001250"], members=[Member("M", "mother", False), Member(None, "father", None)]).to_dict(),
+           "patient": {"parentage": {"mother": {"verdict": "confirmed"}}, "evidence_items": {"PM3": 1}}}
+    c = _case_summary(run)
+    assert c["phenotype_terms"] == ["HP:0001250"] and c["relatives"] == ["mother, unaffected", "father (not sequenced), status not given"]
+    assert c["parentage_check"] == ["mother: confirmed"]
+    assert "confirmed by a second method" in _patient_limit(run) and "is not used" in _patient_limit({})
+    assert _case_summary({}) is None
