@@ -159,6 +159,53 @@ def _tmb_line(t: dict | None) -> str | None:
             + (f"at or above the setting of {t['high_at']}" if t.get("high") else f"below the setting of {t['high_at']}, or not judged"))
 
 
+def _scope_limit(mode: str, run: dict) -> str:
+    """What the run looked at beyond small variants: only what it was given files for."""
+    if mode != "tumour":
+        return ("Small variants" + (", and inherited deletions and duplications from the copy number file given" if run.get("germline_cnv") else
+                                    " only: no copy number changes") + "; no other structural variants.")
+    given = (run.get("settings") or {})
+    have = [w for k, w in (("cnv", "copy number"), ("fusions", "fusions from RNA"), ("sv", "structural variants from DNA"),
+                           ("hrd_segments", "allele-specific copy number for genomic scars"), ("msi_result", "an MSI caller's result")) if given.get(k)]
+    lack = [w for k, w in (("cnv", "copy number changes"), ("fusions", "fusions from RNA"), ("sv", "structural variants from DNA"),
+                           ("hrd_segments", "genomic scar scores"), ("msi_result", "a measured microsatellite status")) if not given.get(k)]
+    return ("Beyond small variants the report holds only what the callers' files given to the run show"
+            + (f" (given: {', '.join(have)})" if have else " (none were given)")
+            + (f". Not assessed: {', '.join(lack)}." if lack else "."))
+
+
+def _msi_line(m: dict | None) -> str | None:
+    if not m:
+        return None
+    c, e = m.get("caller"), m.get("estimate") or {}
+    parts = []
+    if c:
+        parts.append(f"{c['status']} by {c['caller']}: {c['score']} ({c['score_is']}; unstable at {c['high_at']} or more)")
+    if e.get("per_megabase") is not None:
+        parts.append(f"{'estimate from the variant calls: ' if not c else 'the variant calls give '}{e['status']}, {e['microsatellite_indels']} indels in coding "
+                     f"microsatellites over {e['coding_megabases']} Mb = {e['per_megabase']} per Mb (unstable at {e['high_at']} or more, stable below {e['stable_below']})")
+    elif not c:
+        parts.append("not assessed: " + (e.get("notes") or [""])[0])
+    if c and e.get("status") in ("MSI-high", "stable") and c["status"] in ("MSI-high", "stable") and e["status"] != c["status"]:
+        parts.append("THE TWO DISAGREE: review")
+    return "; ".join(parts)
+
+
+def _hrd_line(h: dict | None) -> str | None:
+    if not h:
+        return None
+    genes = "; ".join(f"{f['gene']} {f['variant']} ({f['class'].replace('_', ' ')}, {f['origin']})" for f in h.get("repair_gene_findings") or [])
+    genes = f"repair gene findings: {genes}" if genes else "no pathogenic variant in the repair genes examined"
+    if h.get("withheld"):
+        return f"genomic scar scores withheld in the commercial profile pending patent clearance (see limits); {genes}"
+    if "sum" not in h:
+        return f"genomic scars not assessed (no allele-specific copy number segments given); {genes}"
+    if not h["enough_genome"]:
+        return f"genomic scars not assessed ({h['notes'][0]}); {genes}"
+    return (f"scar score {h['sum']} (LOH {h['loh']} + TAI {h['tai']} + LST {h['lst']}; {'at or above' if h['high'] else 'below'} the published cut-off of {h['sum_high_at']}), "
+            f"genomic LOH {h['loh_percent']}% ({'at or above' if h['loh_percent_high'] else 'below'} {h['loh_percent_high_at']}%), from {h['caller']} segments; {genes}")
+
+
 def _case_summary(run: dict) -> dict | None:
     """What was given about the patient and family, and what the run made of it."""
     case, pat = run.get("case"), run.get("patient") or {}
@@ -275,7 +322,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         "title": "Tumour variant report" if mode == "tumour" else "Germline variant report",
         "status": DISCLAIMER,
         "patient_id": patient_id, "mode": mode, "samples": run.get("samples"), "case": _case_summary(run),
-        "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"), "tumour_type_read_as": _read_as(run.get("tumour_type_read_as")), "tmb": run.get("tmb"),
+        "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"), "tumour_type_read_as": _read_as(run.get("tumour_type_read_as")), "tmb": run.get("tmb"), "msi": run.get("msi"), "hrd": run.get("hrd"),
         "panel": {"name": panel_name, "genes": len(panel_genes), "variants_outside_panel": total - len(rows)} if panel_genes is not None else None,
         "variants_analysed": len(rows), "counts": counts, "sections": sections,
         "methods": {
@@ -285,7 +332,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             "sources_excluded_by_licence": meta.get("sources_excluded_by_licence", []),
         },
         "limits": [
-            "Small variants only: no copy number changes, fusions or other structural variants, and no tumour mutational burden or microsatellite status.",
+            _scope_limit(mode, run),
             "Variant names follow HGVS on the MANE Select transcript, given by its RefSeq number where the pairing is loaded. An insertion or deletion more than 60 bases into an intron is named where it was called, without moving it to the 3' end of a repeat.",
             "Regions the sequencing did not cover are not known to this report: absence of a finding is not a negative result for those regions.",
             "Mitochondrial variants are not interpreted (the gene models hold no mitochondrial genes), nor are symbolic records such as <DEL>. "
@@ -402,6 +449,8 @@ def to_html(rep: dict) -> str:
             ("Parentage check", "; ".join((rep.get("case") or {}).get("parentage_check") or []) or None),
             ("Ancestry given", rep.get("ancestry")), ("Tumour type", rep.get("tumour_type")), ("Tumour type read as", rep.get("tumour_type_read_as")),
             ("Tumour mutation burden (draft)", _tmb_line(rep.get("tmb"))),
+            ("Microsatellite instability (draft)", _msi_line(rep.get("msi"))),
+            ("Homologous recombination deficiency (draft)", _hrd_line(rep.get("hrd"))),
             ("Panel", f'{rep["panel"]["name"] or "gene list"} ({rep["panel"]["genes"]} genes; {rep["panel"]["variants_outside_panel"]} variants outside it not analysed)'
              if rep.get("panel") else None),
             ("Gene list taken from", f'{rep["panel"]["source"]["document"]}, {rep["panel"]["source"]["where"]}. {rep["panel"]["note"]}'
@@ -416,7 +465,9 @@ def to_html(rep: dict) -> str:
         out.append(f"<h2>{_e(s['title'])} ({len(s['variants'])})</h2><div class=\"note\">{_e(s['note'])}</div>")
         out += [_variant_html(v) for v in s["variants"]] or ['<div class="none">None found.</div>']
     m = rep["methods"]
-    out.append("<h2>Limits of this analysis</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in rep["limits"] + [f"Mutation burden: {n}" for n in (rep.get("tmb") or {}).get("notes", [])]) + "</ul>")
+    out.append("<h2>Limits of this analysis</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in rep["limits"] + [f"Mutation burden: {n}" for n in (rep.get("tmb") or {}).get("notes", [])]
+                                                            + [f"Microsatellite instability: {n}" for k in ("caller", "estimate") for n in ((rep.get("msi") or {}).get(k) or {}).get("notes", [])]
+                                                            + [f"Homologous recombination deficiency: {n}" for n in (rep.get("hrd") or {}).get("notes", [])]) + "</ul>")
     out.append(_evidence.footer_html(rep))
     out.append("<h2>Methods and data versions</h2>")
     out.append(f'<div class="note">varanno {_e(m.get("varanno_version"))}, {_e(m.get("profile"))} licence profile, run {_e(m.get("run_at"))}. '

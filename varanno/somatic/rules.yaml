@@ -1,5 +1,5 @@
 # Somatic rules as data. Draft, not clinically validated.
-version: "0.4-draft"
+version: "0.5-draft"
 
 # Oncogenicity: ClinGen/CGC/VICC standard operating procedure
 # (Horak et al. 2022, Genet Med 24:986). Points as in that paper.
@@ -126,3 +126,50 @@ structural_variants:
   named:
     - {name: EGFR vIII, gene: EGFR, kind: deletion, exons: [2, 7], profiles: [EGFR VIII, EGFR EGFRVIII]}
     - {name: MET exon 14 skipping, gene: MET, kind: deletion, exons: [14, 14], profiles: [MET Exon 14 Skipping Mutation]}
+
+# Homologous recombination deficiency: genomic scar counts from allele-specific copy number segments.
+# Definitions: LOH Abkevich 2012, TAI Birkbak 2012, LST Popova 2012; arithmetic as in scarHRD (Sztupinszki 2018).
+hrd:
+  loh_min_megabases: 15                # an LOH region must be longer than this
+  tai_min_megabases: 1                 # segments shorter than this are ignored for telomeric imbalance
+  lst_long_megabases: 10               # both regions either side of a break must be at least this long
+  lst_short_megabases: 3               # regions shorter than this are smoothed away first
+  sum_high_at: 42                      # Telli 2016, set for the Myriad assay: a setting here, not a validated threshold
+  loh_percent_high_at: 16              # genomic LOH cut-off of the FDA-approved FoundationFocus CDx BRCA LOH test (ovarian, P160018): a setting, not validated here
+  loh_percent_leave_out_arm_share: 0.9 # an arm with LOH over this share of it is left out of the genomic LOH percentage
+  min_covered_megabases: 2000          # fewer megabases of autosome with allele-specific copies than this: no call
+  min_chromosomes: 20
+  # Counting LOH, TAI and LST regions and summing them is claimed in granted patents (for example US 10,400,287 and
+  # US 12,221,656, Myriad Genetics). The scores are therefore computed in the research profile only, until counsel
+  # has cleared their use in reports that are sold. Set to true after that.
+  scores_in_commercial_profile: false
+  # Homologous recombination repair genes whose pathogenic variants are listed beside the scores
+  # (the genes of the olaparib prostate label, FDA 2020, plus RAD51B: all in the PROfound trial).
+  repair_genes: [BRCA1, BRCA2, ATM, BARD1, BRIP1, CDK12, CHEK1, CHEK2, FANCL, PALB2, RAD51B, RAD51C, RAD51D, RAD54L]
+
+# Microsatellite instability.
+msi:
+  # Estimate from the run's somatic insertions and deletions in coding microsatellites (see varanno/somatic/msi.py).
+  max_unit: 5                          # repeat units of 1 to 5 bases
+  min_homopolymer: 5                   # a run of one base counts from this length
+  min_repeat_units: 3                  # longer units count from this many copies
+  min_tumour_vaf: 0.05
+  min_tumour_depth: 25
+  tumour_only_max_population_af: 0.0
+  min_megabases: 20                    # coding territory below this: no estimate (the cut-offs were measured on exomes)
+  high_at: 0.6                         # microsatellite indels per coding megabase; above 99.5% of stable TCGA colon and rectum tumours
+  stable_below: 0.3                    # below this the tumour is called stable; between the two, no call
+  min_share_of_mutations: 0.01         # microsatellite indels must be at least this share of coding mutations (lowest MSI-H colon tumour: 0.029; POLE tumours: 0.003)
+  # Results of dedicated MSI callers, read in. Cut-offs as each tool publishes them.
+  callers:
+    msisensor:
+      high_at_percent: 3.5
+      min_sites: 20
+      note: "MSIsensor with a matched normal: unstable at 3.5% of sites or more (Niu 2014, doi:10.1093/bioinformatics/btt755). Some laboratories use 10% on panels (Middha 2017); set the cut-off validated for the assay."
+    msisensor_tumour_only:
+      high_at_percent: 20
+      min_sites: 20
+      note: "Tumour-only result: unstable at 20% of sites or more, the cut-off MSIsensor2 documents. MSIsensor-pro writes the same file but its cut-off depends on the laboratory's baseline, and its licence does not cover commercial use without permission: set the cut-off validated for the assay."
+    mantis:
+      high_at: 0.4
+      note: "MANTIS: unstable at a step-wise difference of 0.4 or more (Kautto 2017, doi:10.18632/oncotarget.13918)."

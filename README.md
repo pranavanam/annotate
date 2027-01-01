@@ -727,6 +727,106 @@ and similar) are not interpreted. Insertions and single breakends are not
 read. The example files are GPL-3 or carry no licence and are downloaded by
 the benchmark, not copied into the repository.
 
+### Microsatellite instability and homologous recombination deficiency, 1 January 2027
+
+```
+varanno run tumour.vcf --tumour T --normal N --genome GRCh38.fa \
+    --msi-result sample.msisensor --hrd-segments sample.ascat.segments.txt --out result.parquet
+```
+
+Neither can be measured from an annotated VCF alone, so the run takes what a
+laboratory realistically has and says in the report which route was used.
+
+**Microsatellite instability** (`varanno/somatic/msi.py`, settings under `msi`).
+
+1. *An MSI caller's result, read in* (`--msi-result`): the summary file of
+   MSIsensor (tumour with normal), MSIsensor2 or MSIsensor-pro (tumour only),
+   or the `.status` file of MANTIS. The cut-offs are the ones each tool
+   publishes (3.5%, 20%, 0.4) and are settings. Licences read on 1 January
+   2027: MSIsensor permissive (MIT-style), MSIsensor2 and MANTIS GPL-3,
+   MSIsensor-pro free for non-commercial use only, so a laboratory selling
+   reports needs the authors' permission for that one. Reading a result file
+   carries no licence duty for varanno either way.
+2. *An estimate from the run's own variants*, always made in a tumour run when
+   reference bases are at hand (`--genome`, or gene models built with a
+   genome): somatic insertions and deletions that sit in coding
+   microsatellites (runs of one base of 5 or more, units of 2 to 5 bases
+   repeated 3 or more times), per megabase of coding sequence. Unstable at 0.6
+   or more, stable below 0.3, no call between. A tumour with thousands of
+   substitutions and few indels (under 1% of coding mutations) gets no call
+   and a note that this is the polymerase proofreading (POLE) pattern. Below
+   20 Mb of coding territory no estimate is made: on a panel, use a caller.
+
+When both are present the caller's result leads, and the report flags a
+disagreement in capitals.
+
+Measured (`benchmarks/msi_tcga.py`, `benchmarks/results/msi_tcga_2027-01-01.json`
+and a per-tumour table beside it): 1,516 TCGA exomes (GDC open-access somatic
+mutation files, GRCh38) against TCGA's own laboratory result, a PCR marker
+panel (MSI-H counted as unstable; MSI-L and MSS as stable). The cut-offs were
+chosen on colon and rectum only and then frozen.
+
+| | tumours | unstable called unstable | unstable called stable | stable called stable | stable called unstable | no call |
+|---|---|---|---|---|---|---|
+| Colon and rectum (cut-offs chosen here) | 580 | 74 of 77 | 2 | 496 of 503 | 1 | 7 |
+| Stomach (not seen when choosing) | 434 | 84 of 85 | 1 | 345 of 349 | 0 | 4 |
+| Endometrium (not seen when choosing) | 502 | 149 of 160 | 2 | 318 of 342 | 2 | 31 |
+
+So on the 936 tumours the choice never saw: 95.1% of unstable tumours are
+called unstable, 95.9% of stable ones stable, 5 opposite calls (0.5%), 35 no
+call. Endometrium is the hard case: 25 of its 31 no-calls are
+ultramutated tumours (over 3,000 coding substitutions, the POLE type), of
+which PCR calls 5 MSI-H, 12 MSI-L and 8 MSS. The missed unstable tumours have few mutations called
+at all (low tumour content). Limits: this is an estimate from variant calls
+and depends on the caller finding indels in repeats; it was measured on
+exomes with matched normals from one consortium's pipeline, not on a
+laboratory's own data, not on tumour-only runs and not on panels; it is not a
+replacement for a dedicated MSI caller, PCR or immunohistochemistry.
+
+**Homologous recombination deficiency** (`varanno/somatic/hrd.py`, settings
+under `hrd`).
+
+- *Repair gene findings*: every tumour run lists its pathogenic or oncogenic
+  variants in 14 homologous recombination repair genes (BRCA1, BRCA2, ATM,
+  BARD1, BRIP1, CDK12, CHEK1, CHEK2, FANCL, PALB2, RAD51B, RAD51C, RAD51D,
+  RAD54L), with germline or somatic origin. Whether both copies are lost is
+  not worked out.
+- *Genomic scar scores* (`--hrd-segments`): LOH (Abkevich 2012), TAI (Birkbak
+  2012), LST (Popova 2012), their sum, and the percentage of the genome under
+  LOH, from allele-specific copy number segments of ASCAT, PURPLE, Sequenza,
+  FACETS, CNVkit (with `cn1`, `cn2`) or a plain table. Total copy number alone
+  (CNVkit `.cns` without alleles, GATK `.seg`) cannot show LOH and is refused
+  with that explanation. Under 2,000 Mb or 20 autosomes of coverage, no call.
+
+Measured: the arithmetic follows scarHRD (MIT licence) and reproduces the
+result of its published example exactly (LOH 25, TAI 35, LST 33, sum 93). On
+1,103 TCGA ovarian and breast tumours (`benchmarks/hrd_tcga.py`, GDC ASCAT3
+segments on GRCh38) the sum was compared with the scores TCGA's DNA damage
+repair study published from another copy number method on GRCh37 (Knijnenburg
+2018): rank correlation 0.97 (LOH 0.95, TAI 0.96, LST 0.95), median
+difference 2 points, and the same side of 42 in 95.6% of tumours (250 high in
+both, 804 in neither, 34 high only here, 15 high only there).
+
+What is not sound to claim, plainly:
+
+- **Patents.** Counting LOH, TAI and LST regions and summing them is claimed
+  in granted US patents (for example US 10,400,287 and US 12,221,656, Myriad
+  Genetics). The papers and scarHRD's code being open does not make the method
+  free to sell. So the scar scores are **computed in the research profile
+  only**; in the commercial profile the report says they were withheld, until
+  counsel clears them and `hrd.scores_in_commercial_profile` is set to true.
+- **Cut-offs.** 42 was set for Myriad's assay (Telli 2016) and 16% genomic LOH
+  for the FoundationFocus CDx BRCA LOH test in ovarian cancer. They are shown
+  as settings, not as validated thresholds, and no treatment statement is
+  attached to them.
+- **Not built, and why.** Mutational-signature classifiers: CHORD (needs a
+  whole genome with structural variants; MIT/GPL-3, could be read in later),
+  HRDetect (licence to be read, needs a whole genome), SigMA (academic and
+  non-commercial licence only, so not usable). Biallelic status of the repair
+  genes. Purity and ploidy fitting: the scores take the copy number caller's
+  segments as given and are only as good as that fit. Panels without a SNP
+  backbone cannot give these scores at all.
+
 ### ACMG secondary findings, 1 January 2027
 
 `varanno report ... --secondary-findings` adds a section for the ACMG SF v3.3
@@ -1047,7 +1147,8 @@ Limits of this part:
 - Gene roles (tumour suppressor or oncogene) in the commercial profile come
   from provisional rules over ClinGen, GenCC and CIViC and cover about 130
   genes. A curated open list is needed.
-- Microsatellite status and expression-based evidence are not handled.
+- Expression-based evidence is not handled. Microsatellite status and genomic
+  scar scores are estimates or read-in results, as their section says.
   Tumour mutation burden is reported but not calibrated against a reference
   assay.
 - Cohort protein numbering follows the cohort's transcripts, which for a few
