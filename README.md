@@ -46,6 +46,8 @@ $V ingest gencc       downloads/gencc.tsv --version 2026-12-31
 $V ingest alphamissense downloads/AlphaMissense_hg38.tsv.gz --licence-record zenodo
 curl -s <gnomAD chrN sites VCF> | $V ingest gnomad - --version v4.1-exomes --part chrN   # one per chromosome
 $V ingest gnomad-mito gnomad.genomes.v3.1.sites.chrM.vcf.bgz                              # mitochondrial frequencies
+$V ingest gnomad-joint 'https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/vcf/joint/gnomad.joint.v4.1.sites.chr{chrom}.vcf.bgz' \
+       --version v4.1-joint-coding --part chrN   # gnomAD exomes and genomes together, coding exons, one call per chromosome; needs pysam
 $V ingest genomeindia 9768GI_SummaryStats.tar.gz    # Indian frequencies; research profile only (licence), see docs/indian-population-frequencies.md
 $V ingest mitotip mitotip_scores.txt --version 2027-01-01                                # transfer RNA scores, mitomap.org/downloads
 .venv-splice/bin/python tools/splice_openspliceai.py --variants variants.parquet --models models/ --flank 400 \
@@ -93,6 +95,9 @@ Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work var
 fraction (GT, AD, DP, AF as GATK, DeepVariant and Mutect2 write them) and
 drops variants the named samples do not carry.
 
+- gnomAD's genomes are read beside its exomes for coding sequence
+  (`ingest gnomad-joint`): where the exome capture did not reach, a common
+  variant otherwise looks absent and therefore rare.
 - Indian patients (`--ancestry ind`): read as gnomAD's South Asian group.
   No India-specific data set may be used in sold reports without its
   owner's written permission (GenomeIndia: the Department of Biotechnology;
@@ -1029,7 +1034,41 @@ Limits of this part:
   strong, unaffected relatives noted but not counted, and the parentage
   limits.
 
+### Indian population frequencies and gnomAD's genomes, 1 January 2027
+
+Survey, licence wording and full results:
+[docs/indian-population-frequencies.md](docs/indian-population-frequencies.md).
+No India-specific frequency data may be used in sold reports without its
+owner's written permission, so GenomeIndia (9,768 genomes, 129,938,889
+variants loaded) is a research-only source. What could be added to the
+commercial core is gnomAD's genomes, which see what its exomes miss.
+Measured on chromosomes 3, 17, 19, 21 and 22, the only ones loaded in every
+source (`benchmarks/indian_frequencies.py`, `benchmarks/indian_exome_burden.py`,
+output in `benchmarks/results/indian_*`).
+
+| | Exomes only (before) | With genomes (commercial now) | With GenomeIndia (research) |
+|---|---|---|---|
+| Hold-out: pathogenic called pathogenic, of 9,900 | 6,878 | 6,877 | 6,877 |
+| Hold-out: pathogenic called benign | 17 | 17 | 17 |
+| Hold-out: benign called benign, of 31,270 | 20,348 | 20,352 | 20,352 |
+| Average Indian, of 4,540 coding variants carried: common in India (5% or more) yet not called benign by frequency | 105 | 21 | 0 |
+| ... given the rarity point (PM2) yet above 0.01% in India | 26 | 20 | 0 |
+| ... of those, 0.1% or more in India | 6.2 | 1.0 | 0 |
+| One Indian genome (1000 Genomes HG03713, chromosomes 19 and 22): coding variants left uncertain, of 2,266 | 196 | 134 | 130 |
+
+The ClinVar hold-out barely moves because newly submitted variants are
+mostly too rare to be in any population set; the difference shows in what a
+patient actually carries. No variant that ClinVar holds as pathogenic is at
+1% or more in GenomeIndia on these chromosomes (963 looked at).
+
 ## Known limits
+
+- Population frequencies: the figures above come from five chromosomes; the
+  full `gnomad-joint` load (two to three hours, estimated) has not been run.
+  gnomAD's genomes are read for coding exons only, so whole-genome patients
+  still have no frequency outside them in the commercial profile.
+  GenomeIndia gives one pooled frequency for India, no allele counts, and
+  chromosomes 1 to 22 only.
 
 - Splice scores are computed per variant by a separate GPL-3.0 tool and must
   be pre-computed for each sample's variants (about 55 variants a second on 4

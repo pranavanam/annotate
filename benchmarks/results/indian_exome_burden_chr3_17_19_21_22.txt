@@ -1,0 +1,179 @@
+{
+  "chromosomes": [
+    "3",
+    "17",
+    "19",
+    "21",
+    "22"
+  ],
+  "gnomad_joint_loaded": true,
+  "rules_version": "0.11-draft",
+  "pm2_max_af": 0.0001,
+  "ba1_min_af": 0.05,
+  "sets": {
+    "all coding variants in GenomeIndia": {
+      "variants": 336068,
+      "carried_by_an_average_indian": 4540.2
+    },
+    "EXOMES ONLY: gnomAD gives the rarity point (absent, or at most 0.01%)": {
+      "variants": 193103,
+      "carried_by_an_average_indian": 39.8
+    },
+    "EXOMES ONLY ... of those, GenomeIndia above 0.01% (rarity point wrongly given)": {
+      "variants": 58961,
+      "carried_by_an_average_indian": 26.2
+    },
+    "EXOMES ONLY ... of those, GenomeIndia 0.1% or more": {
+      "variants": 293,
+      "carried_by_an_average_indian": 6.2
+    },
+    "EXOMES ONLY ... of those, GenomeIndia 1% or more": {
+      "variants": 16,
+      "carried_by_an_average_indian": 5.4
+    },
+    "EXOMES ONLY: site failed in gnomAD (no frequency evidence either way)": {
+      "variants": 2571,
+      "carried_by_an_average_indian": 100.2
+    },
+    "EXOMES ONLY: under 5% or no evidence in gnomAD, GenomeIndia 5% or more (benign by frequency missed)": {
+      "variants": 195,
+      "carried_by_an_average_indian": 105.2
+    },
+    "EXOMES ONLY: 5% or more in gnomAD (benign by frequency)": {
+      "variants": 13674,
+      "carried_by_an_average_indian": 4152.1
+    },
+    "WITH GENOMES: gnomAD gives the rarity point": {
+      "variants": 190125,
+      "carried_by_an_average_indian": 33.9
+    },
+    "WITH GENOMES ... of those, GenomeIndia above 0.01% (rarity point wrongly given)": {
+      "variants": 57474,
+      "carried_by_an_average_indian": 20.4
+    },
+    "WITH GENOMES ... of those, GenomeIndia 0.1% or more": {
+      "variants": 238,
+      "carried_by_an_average_indian": 1.0
+    },
+    "WITH GENOMES ... of those, GenomeIndia 1% or more": {
+      "variants": 4,
+      "carried_by_an_average_indian": 0.4
+    },
+    "WITH GENOMES: site failed in both (no frequency evidence either way)": {
+      "variants": 1738,
+      "carried_by_an_average_indian": 16.9
+    },
+    "WITH GENOMES: under 5% or no evidence in gnomAD, GenomeIndia 5% or more (benign by frequency missed)": {
+      "variants": 82,
+      "carried_by_an_average_indian": 20.5
+    },
+    "WITH GENOMES: 5% or more in gnomAD (benign by frequency)": {
+      "variants": 13889,
+      "carried_by_an_average_indian": 4239.1
+    }
+  },
+  "WITH GENOMES: rarity point wrongly given, by consequence": {
+    "inframe_deletion": {
+      "variants": 429,
+      "carried_by_an_average_indian": 0.16
+    },
+    "inframe_insertion": {
+      "variants": 137,
+      "carried_by_an_average_indian": 0.05
+    },
+    "loss of function": {
+      "variants": 2325,
+      "carried_by_an_average_indian": 0.75
+    },
+    "missense": {
+      "variants": 35232,
+      "carried_by_an_average_indian": 12.2
+    },
+    "other": {
+      "variants": 195,
+      "carried_by_an_average_indian": 0.07
+    },
+    "splice_region": {
+      "variants": 529,
+      "carried_by_an_average_indian": 0.19
+    },
+    "synonymous": {
+      "variants": 18627,
+      "carried_by_an_average_indian": 7.0
+    }
+  },
+  "... protein-changing, in genes with an established disease (GenCC definitive, strong or moderate)": {
+    "inframe_deletion": {
+      "variants": 114,
+      "carried_by_an_average_indian": 0.04
+    },
+    "inframe_insertion": {
+      "variants": 44,
+      "carried_by_an_average_indian": 0.01
+    },
+    "loss of function": {
+      "variants": 511,
+      "carried_by_an_average_indian": 0.14
+    },
+    "missense": {
+      "variants": 10871,
+      "carried_by_an_average_indian": 3.73
+    }
+  },
+  "... total": {
+    "variants": 11540,
+    "carried_by_an_average_indian": 3.93
+  },
+  "clinvar (one star or more) against GenomeIndia": {
+    "pathogenic or likely pathogenic, found in GenomeIndia": 963,
+    "... at 5% or more (BA1 would call these benign)": 0,
+    "... at 1% or more": 0,
+    "... at 0.1% or more": 14,
+    "uncertain, found in GenomeIndia": 43917,
+    "uncertain, 5% or more in GenomeIndia and under 5% or absent in gnomAD, genomes included (benign by frequency only with GenomeIndia)": 2,
+    "uncertain, 1% or more in GenomeIndia and under 0.1% or absent in gnomAD, genomes included": 8
+  }
+}
+pathogenic in ClinVar, 0.5% or more in GenomeIndia (variant, gene, ClinVar class, stars, GenomeIndia, gnomAD maximum):
+rarity point wrongly given, protein-changing, disease genes, most frequent in GenomeIndia first:
+   (GenomeIndia, variant, gene, coding change, protein change, kind, gnomAD maximum, gnomAD South Asian, South Asian alleles examined)
+   (0.010872899554669857, '17:41567587:A>G', 'KRT9', 'c.1558T>C', 'p.Tyr520His', 'missense', 0.0, None, None)
+   (0.0030259499326348305, '17:41567568:G>A', 'KRT9', 'c.1577C>T', 'p.Ser526Phe', 'missense', 0.0, None, None)
+   (0.001893160049803555, '19:17212073:C>A', 'MYO9B', 'c.6237C>A', 'p.His2079Gln', 'missense', 0.0, None, None)
+   (0.0016373300459235907, '19:40619373:G>A', 'LTBP4', 'c.3097G>A', 'p.Gly1033Ser', 'missense', 9.881860023597255e-05, 9.274719923269004e-05, 86256)
+   (0.0016373300459235907, '19:12813417:C>G', 'RNASEH2A', 'c.851C>G', 'p.Ser284Cys', 'missense', 6.955880235182121e-05, 6.955880235182121e-05, 86258)
+   (0.0015350000467151403, '21:40347717:C>A', 'DSCAM', 'c.1163G>T', 'p.Arg388Leu', 'missense', 8.910670294426382e-05, 3.477940117591061e-05, 86258)
+   (0.0015350000467151403, '19:6682156:C>T', 'C3', 'c.4246G>A', 'p.Asp1416Asn', 'missense', 5.7967001339420676e-05, 5.7967001339420676e-05, 86256)
+   (0.0015350000467151403, '19:17778810:C>A', 'FCHO1', 'c.1553C>A', 'p.Pro518Gln', 'missense', 2.412429967080243e-05, None, None)
+   (0.0014838300412520766, '21:44522017:C>T', 'TSPEAR', 'c.1432G>A', 'p.Asp478Asn', 'missense', 3.478419966995716e-05, 3.478419966995716e-05, 86246)
+   (0.0014838300412520766, '19:40380507:G>C', 'HIPK4', 'c.1484C>G', 'p.Ser495Cys', 'missense', 5.4891999752726406e-05, 4.637469828594476e-05, 86254)
+   (0.001432660035789013, '3:52149358:T>C', 'POC1A', 'c.307A>G', 'p.Thr103Ala', 'missense', 4.6372500946745276e-05, 4.6372500946745276e-05, 86258)
+   (0.001432660035789013, '3:11306953:A>G', 'ATG7', 'c.226A>G', 'p.Thr76Ala', 'missense', 7.686900062253699e-05, 6.956199649721384e-05, 86254)
+   (0.001432660035789013, '21:46112122:C>A', 'COL6A2', 'c.259C>A', 'p.Leu87Met', 'missense', 1.159309977083467e-05, 1.159309977083467e-05, 86258)
+   (0.001432660035789013, '19:1467509:C>T', 'APC2', 'c.4208C>T', 'p.Ala1403Val', 'missense', 7.069740240694955e-05, 7.069740240694955e-05, 70724)
+   (0.0013815000420436263, '21:34449382:C>T', 'KCNE1', 'c.253G>A', 'p.Asp85Asn', 'missense', 0.0, None, None)
+   (0.0013815000420436263, '19:56027027:C>T', 'NLRP5', 'c.641C>T', 'p.Thr214Met', 'missense', 3.7848200008738786e-05, 3.7848200008738786e-05, 79264)
+   (0.0013815000420436263, '17:58543162:T>C', 'SEPTIN4', 'c.1025A>G', 'p.Gln342Arg', 'missense', 2.5194000045303255e-05, 0.0, 86218)
+   (0.0013815000420436263, '17:50599678:G>A', 'CACNA1G', 'c.3509G>A', 'p.Ser1170Asn', 'missense', 5.976210013614036e-05, 0.0, 86136)
+   (0.0013303300365805626, '19:38164707:C>A', 'SIPA1L3', 'c.4009C>A', 'p.Pro1337Thr', 'missense', 7.68605968914926e-05, 6.956519791856408e-05, 86250)
+   (0.0013303300365805626, '19:18598480:G>T', 'CRLF1', 'c.649C>A', 'p.Leu217Met', 'missense', 8.115189848467708e-05, 8.115189848467708e-05, 86258)
+   (0.0013303300365805626, '19:1399827:C>T', 'GAMT', 'c.293G>A', 'p.Arg98Gln', 'missense', 9.120759932557121e-05, 4.864999937126413e-05, 82220)
+   (0.0013303300365805626, '17:60158292:C>G', 'CA4', 'c.590C>G', 'p.Thr197Ser', 'missense', 0.0, None, None)
+   (0.0012791600311174989, '22:17109104:T>A', 'IL17RA', 'c.1885T>A', 'p.Ser629Thr', 'missense', 3.473270044196397e-05, 2.4527200366719626e-05, 81542)
+   (0.0012280000373721123, '3:20183758:C>T', 'SGO1', 'c.189G>A', 'p.Met63Ile', 'missense', 0.0, None, None)
+   (0.0012280000373721123, '22:50220449:A>T', 'TUBGCP6', 'c.3910T>A', 'p.Ser1304Thr', 'missense', 2.3205100660561584e-05, 2.3205100660561584e-05, 86188)
+   (0.0012280000373721123, '21:46256969:G>A', 'MCM3AP', 'c.3752C>T', 'p.Thr1251Ile', 'missense', 1.1662100405374076e-05, 1.1662100405374076e-05, 85748)
+   (0.0012280000373721123, '17:31226448:G>T', 'NF1', 'c.2015G>T', 'p.Gly672Val', 'missense', 2.318840051884763e-05, 2.318840051884763e-05, 86250)
+   (0.0011768300319090486, '3:12503509:C>A', 'TSEN2', 'c.556C>A', 'p.Pro186Thr', 'missense', 9.274719923269004e-05, 9.274719923269004e-05, 86256)
+   (0.0011768300319090486, '22:36922262:C>T', 'CSF2RB', 'c.55C>T', 'p.Arg19Cys', 'missense', 8.58748026075773e-05, 8.58748026075773e-05, 81514)
+   (0.0011768300319090486, '22:29287063:C>A', 'EWSR1', 'c.722C>A', 'p.Pro241Gln', 'missense', 2.318840051884763e-05, 2.318840051884763e-05, 86250)
+   (0.0011768300319090486, '19:55032325:G>A', 'GP6', 'c.139C>T', 'p.Arg47Trp', 'missense', 1.666329990257509e-05, 0.0, 86252)
+   (0.0011768300319090486, '17:78117556:C>T', 'TMC6', 'c.2110G>A', 'p.Ala704Thr', 'missense', 8.986949978861958e-05, 8.314719889312983e-05, 84188)
+   (0.001125670038163662, '3:9470589:C>T', 'SETD5', 'c.2855C>T', 'p.Pro952Leu', 'missense', 8.115379750961438e-05, 8.115379750961438e-05, 86256)
+   (0.001125670038163662, '3:133951231:G>C', 'SLCO2A1', 'c.838C>G', 'p.Arg280Gly', 'missense', 2.2359399736160412e-05, 0.0, 86254)
+   (0.001125670038163662, '21:42862310:T>C', 'WDR4', 'c.538A>G', 'p.Ile180Val', 'missense', 5.842210157425143e-05, 5.842210157425143e-05, 85584)
+   (0.001125670038163662, '19:7444326:G>A', 'ARHGEF18', 'c.1483G>A', 'p.Ala495Thr', 'missense', 5.7967001339420676e-05, 5.7967001339420676e-05, 86256)
+   (0.001125670038163662, '17:35548610:T>G', 'SLFN14', 'c.2368A>C', 'p.Thr790Pro', 'missense', 3.7861598684685305e-05, 3.7861598684685305e-05, 79236)
+   (0.001125670038163662, '17:28855075:C>T', 'ERAL1', 'c.41C>T', 'p.Ser14Leu', 'missense', 3.4878001315519214e-05, 3.4878001315519214e-05, 86014)
+   (0.0010745000327005982, '3:155116880:C>T', 'MME', 'c.548C>T', 'p.Thr183Ile', 'missense', 7.702629955019802e-05, 6.97268988005817e-05, 86050)
+   (0.0010745000327005982, '19:36003414:G>T', 'SYNE4', 'c.1138C>A', 'p.Pro380Thr', 'missense', 1.1596899639698677e-05, 1.1596899639698677e-05, 86230)

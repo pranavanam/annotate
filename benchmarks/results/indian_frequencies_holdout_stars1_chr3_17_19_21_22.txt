@@ -1,0 +1,103 @@
+{
+  "truth_set": {
+    "truth_rows": 512166,
+    "by_move": {
+      "ABSENT->B": 149237,
+      "ABSENT->P": 51267,
+      "ABSENT->VUS": 303661,
+      "CONFLICT->B": 2783,
+      "CONFLICT->P": 1305,
+      "VUS->B": 2446,
+      "VUS->P": 1467
+    },
+    "serious_flips_p_b": 34,
+    "min_stars": 1
+  },
+  "min_stars": 1,
+  "chromosomes": [
+    "17",
+    "19",
+    "21",
+    "22",
+    "3"
+  ],
+  "rules_version": "0.11-draft",
+  "gnomad_joint_loaded": true,
+  "exomes_only": {
+    "pathogenic": 9900,
+    "benign": 31270,
+    "uncertain_in_clinvar": 63348,
+    "pathogenic_called_pathogenic": 6878,
+    "pathogenic_called_benign": 17,
+    "benign_called_benign": 20348,
+    "benign_called_pathogenic": 10,
+    "uncertain_called_pathogenic": 1004,
+    "uncertain_called_benign": 2,
+    "sensitivity": 0.6947,
+    "benign_called": 0.6507,
+    "precision_of_benign_calls": 0.9992
+  },
+  "with_genomes": {
+    "pathogenic": 9900,
+    "benign": 31270,
+    "uncertain_in_clinvar": 63348,
+    "pathogenic_called_pathogenic": 6877,
+    "pathogenic_called_benign": 17,
+    "benign_called_benign": 20352,
+    "benign_called_pathogenic": 10,
+    "uncertain_called_pathogenic": 1004,
+    "uncertain_called_benign": 2,
+    "sensitivity": 0.6946,
+    "benign_called": 0.6508,
+    "precision_of_benign_calls": 0.9992
+  },
+  "with_genomes_and_genomeindia": {
+    "pathogenic": 9900,
+    "benign": 31270,
+    "uncertain_in_clinvar": 63348,
+    "pathogenic_called_pathogenic": 6877,
+    "pathogenic_called_benign": 17,
+    "benign_called_benign": 20352,
+    "benign_called_pathogenic": 10,
+    "uncertain_called_pathogenic": 1004,
+    "uncertain_called_benign": 2,
+    "sensitivity": 0.6946,
+    "benign_called": 0.6508,
+    "precision_of_benign_calls": 0.9992
+  },
+  "class_changes (ClinVar class, before, after)": {
+    "adding gnomAD genomes": {
+      "B VUS B": 4,
+      "P P VUS": 1
+    },
+    "adding GenomeIndia on top": {}
+  },
+  "where_the_sources_stand": {
+    "B | 5% or more in GenomeIndia, under 5% or absent in gnomAD exomes": 41,
+    "B | in GenomeIndia | in gnomAD exomes": 3485,
+    "B | in GenomeIndia | not in gnomAD exomes": 202,
+    "B | not in GenomeIndia | in gnomAD exomes": 17934,
+    "B | not in GenomeIndia | not in gnomAD exomes": 9649,
+    "B | rarity point (PM2) taken away by GenomeIndia, after genomes": 396,
+    "B | rarity point (PM2) taken away by gnomAD genomes": 253,
+    "P | in GenomeIndia | in gnomAD exomes": 69,
+    "P | in GenomeIndia | not in gnomAD exomes": 10,
+    "P | not in GenomeIndia | in gnomAD exomes": 1901,
+    "P | not in GenomeIndia | not in gnomAD exomes": 7920,
+    "P | rarity point (PM2) taken away by GenomeIndia, after genomes": 18,
+    "P | rarity point (PM2) taken away by gnomAD genomes": 11,
+    "VUS | in GenomeIndia | in gnomAD exomes": 3576,
+    "VUS | in GenomeIndia | not in gnomAD exomes": 211,
+    "VUS | not in GenomeIndia | in gnomAD exomes": 34346,
+    "VUS | not in GenomeIndia | not in gnomAD exomes": 25215,
+    "VUS | rarity point (PM2) taken away by GenomeIndia, after genomes": 705,
+    "VUS | rarity point (PM2) taken away by gnomAD genomes": 493
+  }
+}
+pathogenic in ClinVar whose class changed:
+   {"step": "adding gnomAD genomes", "truth": "P", "from": "P", "to": "VUS", "variant": "17:18136684:G>A", "gene": "MYO15A", "hgvs_c": "c.4777G>A", "consequence": "missense", "genomeindia_af": null, "gnomad_exomes_max_af": 9.83220015768893e-05, "gnomad_joint_max_af": 0.00010113500320585445, "joint_counts_from": "joint", "gnomad_af_sas": 2.3468699509976432e-05, "gnomad_an_sas": 85220, "gnomad_exomes_filter": "PASS", "evidence_after": "PM5,PP3"}
+other changed variants (first 40):
+   {"step": "adding gnomAD genomes", "truth": "B", "from": "VUS", "to": "B", "variant": "21:44558207:C>T", "gene": "KRTAP10-3", "hgvs_c": "c.509G>A", "consequence": "missense", "genomeindia_af": 0.8670560121536255, "gnomad_exomes_max_af": 0.957269012928009, "gnomad_joint_max_af": 0.9544939994812012, "joint_counts_from": "genomes", "gnomad_af_sas": 0.9007279872894287, "gnomad_an_sas": 86248, "gnomad_exomes_filter": "AS_VQSR", "evidence_after": "BA1"}
+   {"step": "adding gnomAD genomes", "truth": "B", "from": "VUS", "to": "B", "variant": "21:44558616:T>G", "gene": "KRTAP10-3", "hgvs_c": "c.100A>C", "consequence": "missense", "genomeindia_af": 0.884958028793335, "gnomad_exomes_max_af": 0.9607070088386536, "gnomad_joint_max_af": 0.9580829739570618, "joint_counts_from": "genomes", "gnomad_af_sas": 0.9173949956893921, "gnomad_an_sas": 86084, "gnomad_exomes_filter": "AS_VQSR", "evidence_after": "BA1"}
+   {"step": "adding gnomAD genomes", "truth": "B", "from": "VUS", "to": "B", "variant": "3:168044890:C>CA", "gene": "GOLIM4", "hgvs_c": "c.313-10dup", "consequence": "intron", "genomeindia_af": null, "gnomad_exomes_max_af": 0.4067609906196594, "gnomad_joint_max_af": 0.4913710057735443, "joint_counts_from": "genomes", "gnomad_af_sas": 0.27375298738479614, "gnomad_an_sas": 64580, "gnomad_exomes_filter": "InbreedingCoeff", "evidence_after": "BA1"}
+   {"step": "adding gnomAD genomes", "truth": "B", "from": "VUS", "to": "B", "variant": "19:501743:T>C", "gene": "MADCAM1", "hgvs_c": "c.742T>C", "consequence": "missense", "genomeindia_af": null, "gnomad_exomes_max_af": 0.4352709949016571, "gnomad_joint_max_af": 0.4480920135974884, "joint_counts_from": "genomes", "gnomad_af_sas": 0.08634749799966812, "gnomad_an_sas": 51976, "gnomad_exomes_filter": "AS_VQSR", "evidence_after": "BA1"}
