@@ -65,7 +65,7 @@ def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
 def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = None, normal: str | None = None,
         ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None,
         genome: str | None = None, cnv: str | None = None, fusions: str | None = None,
-        purity: float | None = None, ploidy: float = 2.0, case=None) -> dict:
+        purity: float | None = None, ploidy: float = 2.0, case=None, germline_cnv: str | None = None) -> dict:
     """case (varanno.case.Case): the patient's phenotype and family, for a
     germline run. Its proband is the sample classified."""
     names = sample_names(vcf)
@@ -110,6 +110,15 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
     t = t.append_column("reported_class", pa.array(cls)).append_column("reported_basis", pa.array(basis))
     pq.write_table(t, out, compression="zstd")
     summary["reported_from_existing_expert_classification"] = known
+    if germline_cnv:
+        from .germline import cnv as gcnv
+        who = normal if tumour else roles.get("sample")
+        try:
+            summary["germline_cnv"] = gcnv.classify_file(germline_cnv, bundle_root, sample=who)
+        except gcnv.SampleNotFound:
+            # the copy number caller often names the sample differently: take the file's first sample and say so
+            summary["germline_cnv"] = gcnv.classify_file(germline_cnv, bundle_root)
+            summary["germline_cnv"]["sample_note"] = f"sample {who!r} is not named in the copy number file; its first sample was read"
     if tumour and (cnv or fusions):
         from .bundle import find_bundles
         from .somatic import structural
@@ -144,8 +153,10 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
                   "somatic_rules": summary["somatic"]["rules_version"] if tumour else None,
                   "tumour_type_read_as": summary["somatic"].get("tumour_type_read_as") if tumour else None,
                   "regions": str(regions) if regions else None, "tmb": summary.get("tmb"), "structural": summary.get("structural"),
+                  "germline_cnv": summary.get("germline_cnv"),
                   # what a later re-analysis needs to repeat this run exactly
                   "settings": {"profile": profile, "genome": str(genome) if genome else None, "cnv": str(cnv) if cnv else None,
-                               "fusions": str(fusions) if fusions else None, "purity": purity, "ploidy": ploidy}}
+                               "fusions": str(fusions) if fusions else None, "purity": purity, "ploidy": ploidy,
+                               "germline_cnv": str(germline_cnv) if germline_cnv else None}}
     meta.write_text(json.dumps(rec, indent=2) + "\n")
     return summary

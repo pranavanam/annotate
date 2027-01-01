@@ -15,7 +15,7 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
@@ -45,6 +45,7 @@ def main(argv=None) -> int:
     r.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
     r.add_argument("--profile", choices=PROFILES, default="commercial")
     r.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
+    r.add_argument("--germline-cnv", help="inherited deletions and duplications of the patient: a structural variant VCF or a table (see `varanno cnv`)")
     r.add_argument("--cnv", help="tumour run: copy number segments from CNVkit (.cns) or GATK (.called.seg, .modelFinal.seg)")
     r.add_argument("--purity", type=float, help="tumour run: fraction of tumour cells in the sample (0.1 to 1), for copy number")
     r.add_argument("--ploidy", type=float, default=2.0, help="tumour run: average tumour ploidy, used with --purity (default 2)")
@@ -70,6 +71,11 @@ def main(argv=None) -> int:
     rp.add_argument("--secondary-findings", action="store_true",
                     help="add the ACMG secondary findings section (exome or genome, and only when the patient agreed to receive them)")
 
+    gc = sub.add_parser("cnv", help="classify inherited deletions and duplications (ACMG/ClinGen copy number standard) from a caller's VCF or a table")
+    gc.add_argument("file", help="structural variant VCF (<DEL>, <DUP>, <CNV>), or a table: chrom, start, end, DEL or DUP")
+    gc.add_argument("--bundles", default="bundles")
+    gc.add_argument("--sample", help="VCF sample to read; default the first")
+    gc.add_argument("--out", help="write the result as JSON here; default prints a summary")
     pn = sub.add_parser("panels", help="built-in gene lists of widely sold tumour and inherited cancer tests, with the public document each came from")
     pn.add_argument("id", nargs="?", help="print the genes of this list, one per line")
     ev = sub.add_parser("evidence", help="search literature, open trials and FDA labels for the variants a report lists")
@@ -167,7 +173,9 @@ def main(argv=None) -> int:
                 ap.error("splice needs --version, the model used, e.g. openspliceai-mane-400nt")
             print(json.dumps(splice.ingest(args.file, args.bundles, args.version), indent=2))
             return 0
-        if args.source == "clingen":
+        if args.source == "clingen-regions":
+            print(json.dumps(genelevel.ingest_clingen_regions(args.file, args.bundles, args.version), indent=2))
+        elif args.source == "clingen":
             print(json.dumps(genelevel.ingest_clingen_dosage(args.file, args.bundles, args.version), indent=2))
             return 0
         if args.source == "gencc":
@@ -182,6 +190,15 @@ def main(argv=None) -> int:
                 ap.error("gnomad needs --version, e.g. v4.1-exomes")
             kw["part"] = args.part or "all"
         print(json.dumps(mod.ingest(args.file, args.bundles, **kw), indent=2))
+    elif args.cmd == "cnv":
+        from .germline import cnv as gcnv
+        res = gcnv.classify_file(args.file, args.bundles, args.sample)
+        if args.out:
+            Path(args.out).write_text(json.dumps(res, indent=2) + "\n")
+        print(json.dumps({k: v for k, v in res.items() if k != "cnvs"}, indent=2))
+        for c in res["cnvs"]:
+            if c["class"] != "Benign":
+                print(f"{c['class']:<23} {c['points']:+.2f}  chr{c['chrom']}:{c['start']}-{c['end']} {c['type']}  {c['genes']} genes  {', '.join((c['dosage_regions'] + c['dosage_genes'])[:5])}")
     elif args.cmd == "panels":
         from . import panels as pn
         if args.id:
@@ -240,7 +257,7 @@ def main(argv=None) -> int:
             case = Case.from_file(args.case) if args.case else Case.from_ped(args.ped, args.sample) if args.ped else Case()
             case.hpo += [t.strip() for t in (args.hpo or "").split(",") if t.strip()]
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy, case=case), indent=2))
+                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy, case=case, germline_cnv=args.germline_cnv), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome), indent=2))

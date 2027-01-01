@@ -343,6 +343,53 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Inherited copy number variants, 1 January 2027
+
+`varanno cnv FILE --bundles B` classifies a patient's deletions and
+duplications, and `varanno run ... --germline-cnv FILE` adds them to a run and
+to the report. Input is a structural variant VCF (`<DEL>`, `<DUP>`, or `<CNV>`
+with a copy number) or a table of chrom, start, end, DEL or DUP, on GRCh38.
+
+The class follows the ACMG/ClinGen technical standard (Riggs et al. 2020,
+doi:10.1038/s41436-019-0686-8; points in `varanno/germline/cnv_rules.yaml`).
+The part of the standard that follows from position is scored: genomic
+content, overlap with ClinGen's established haploinsufficient and
+triplosensitive genes and regions (whole, 5' end, 3' end, or inside the gene,
+with the reading frame), ClinGen's regions where dosage sensitivity is
+unlikely, and the number of genes. ClinGen's region list is a new source
+(`varanno ingest clingen-regions`, CC0, 508 regions). Published cases,
+population frequency and inheritance (sections 4 and 5) are not scored, and
+every result says so.
+
+Against ClinVar (December 2025 release): 7,236 deletions and duplications of
+1,000 bases or more with a GRCh38 position and one review star or more
+(`benchmarks/cnv_vs_clinvar.py`).
+
+| | Deletions | Duplications |
+|---|---|---|
+| ClinVar pathogenic or likely pathogenic | 3,922 | 905 |
+| of these called pathogenic or likely | 1,628 (41.5%) | 349 (38.6%) |
+| of these called benign | 0 | 0 |
+| ClinVar benign or likely benign | 168 | 107 |
+| of these called pathogenic or likely | 5 | 0 |
+| of these called benign or likely | 11 | 13 |
+
+So a pathogenic call is right 1,977 times in 1,982 against ClinVar, and no
+pathogenic variant is called benign, but six in ten pathogenic variants stay
+uncertain. Most of those (1,943 of 2,850) touch a single gene that ClinGen
+has not curated for dosage, where the standard needs the published cases of
+section 4. The five wrong calls are two gene-rich but harmless stretches
+(olfactory receptor and defensin clusters, called on gene number), two
+deletions at the 5' end of KANSL1 in the 17q21.31 polymorphism, and one
+whole-gene deletion ClinVar lists as likely benign. Few benign variants are
+called benign because no population frequency source for copy number is
+loaded yet (gnomAD structural variants is the candidate).
+
+Known limits: genes are the MANE Select protein-coding set, so non-coding
+elements are not seen; sex is not used on X and Y; a duplication is presumed
+to lie in tandem; the strength settings for deletions inside a gene are a
+draft for the geneticist.
+
 ### Built-in gene lists of widely sold tumour and inherited cancer tests, 1 January 2027
 
 `varanno panels` lists them; `varanno report RESULT --panel f1cdx` restricts

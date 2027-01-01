@@ -1,0 +1,43 @@
+# Inherited copy number variants: points from the ACMG/ClinGen technical standard
+# (Riggs et al., Genet Med 2020;22:245, doi:10.1038/s41436-019-0686-8).
+# Only the evidence that can be read from the variant's position is scored here
+# (sections 1 to 3). Sections 4 (published cases, population frequency) and 5
+# (inheritance, the patient's phenotype) need a person or patient data.
+version: 0.1-draft
+
+classes:            # total points
+  pathogenic: 0.99
+  likely_pathogenic: 0.90
+  likely_benign: -0.90
+  benign: -0.99
+
+established_score: 3        # ClinGen "sufficient evidence" for haploinsufficiency or triplosensitivity
+unlikely_score: 40          # ClinGen "dosage sensitivity unlikely": the established benign regions
+recessive_score: 30         # ClinGen "gene associated with autosomal recessive phenotype"
+
+loss:
+  1B_no_genes: -0.60
+  2A_complete_overlap: 1.00
+  2C1_five_prime_coding: 0.90
+  2C2_five_prime_utr_only: 0.0
+  2D1_three_prime_utr_only: 0.0
+  2D2_last_exon_with_known_pathogenic: 0.90
+  2D3_last_exon_without_known_pathogenic: 0.30
+  2D4_three_prime_more_exons: 0.90
+  2E_intragenic:            # ClinGen PVS1 strengths for a deletion inside one gene
+    frameshift_nmd: 0.90                 # out of frame, not confined to the last coding exon
+    large_without_nmd: 0.45              # no decay expected, more than a tenth of the protein removed
+    small_without_nmd: 0.30
+    removes_start: 0.30                  # first coding exon lost: another start may be used
+    small_fraction: 0.10                 # "a tenth of the protein"
+  2F_within_benign_region: -1.00
+  gene_number: [[35, 0.90], [25, 0.45]]  # protein-coding genes wholly or partly included
+
+gain:
+  1B_no_genes: -0.60
+  2A_complete_overlap: 1.00
+  2D_within_benign_region_no_gene_interrupted: -1.00
+  2I_intragenic_presumed_tandem_frameshift: 0.45   # tandem position is presumed, not shown: PVS1_Strong
+  gene_number: [[50, 0.90], [35, 0.45]]
+
+genes_listed: 30            # gene names shown per variant
