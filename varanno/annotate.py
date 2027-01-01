@@ -19,7 +19,7 @@ KEY = ("chrom", "pos", "ref", "alt")
 CALL_FIELDS = (("gt", pa.string()), ("dp", pa.int32()), ("alt_reads", pa.int32()), ("vaf", pa.float32()))
 
 
-def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None) -> tuple[pa.Table, int]:
+def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None, ref_fetch=None, moved: list | None = None) -> tuple[pa.Table, int]:
     """Variants of the VCF. roles maps a role (sample, tumour, normal) to a
     sample name; each role then gets <role>_gt, _dp, _alt_reads and _vaf
     columns, and a variant none of them carries is left out and counted."""
@@ -34,7 +34,9 @@ def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None) -> t
                              for c in calls.values()):
             dropped += 1
             continue
-        c, p, r, a = normalize(rec.chrom, rec.pos, rec.ref, rec.alt)
+        c, p, r, a = normalize(rec.chrom, rec.pos, rec.ref, rec.alt, ref_fetch)
+        if moved is not None and ref_fetch is not None and len(rec.ref) != len(rec.alt) and (p, r, a) != normalize(rec.chrom, rec.pos, rec.ref, rec.alt)[1:]:
+            moved.append(f"{rec.chrom}:{rec.pos}:{rec.ref}>{rec.alt}")
         cols["chrom"].append(c); cols["pos"].append(p); cols["ref"].append(r); cols["alt"].append(a)
         cols["input_id"].append(f"{rec.chrom}:{rec.pos}:{rec.ref}>{rec.alt}")
         for role, name in roles.items():
@@ -45,10 +47,10 @@ def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None) -> t
     return pa.table(cols, schema=pa.schema(schema)), dropped
 
 
-def add_consequences(variants: pa.Table, models_path: str) -> pa.Table:
-    """Append csq_* columns from the MANE Select gene models."""
+def add_consequences(variants: pa.Table, models) -> pa.Table:
+    """Append csq_* columns from the MANE Select gene models (a path, or the loaded models)."""
     from .consequence import Consequence, GeneModels
-    gm = GeneModels.load(models_path)
+    gm = models if isinstance(models, GeneModels) else GeneModels.load(models)
     fields = list(Consequence().to_dict())
     cols: dict[str, list] = {f: [] for f in fields}
     cache: dict[tuple, dict] = {}
@@ -67,7 +69,7 @@ def add_consequences(variants: pa.Table, models_path: str) -> pa.Table:
 
 
 def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path, profile: str = "commercial",
-             roles: dict[str, str] | None = None) -> dict:
+             roles: dict[str, str] | None = None, genome: str | Path | None = None) -> dict:
     """Write annotated variants to out_path (.parquet or .tsv) and a run manifest beside it.
 
     roles, e.g. {"tumour": "T1", "normal": "N1"} or {"sample": "NA12878"}, adds
@@ -81,13 +83,26 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         (used if ok else excluded).append(b)
 
     con = duckdb.connect()
-    variants, not_carried = _input_table(vcf_path, roles)
+    # Insertions and deletions are moved to their left-most position before any
+    # look-up, as the sources store them. With a genome file that works
+    # everywhere; without one, wherever the gene models hold the reference.
+    models = next((b for b in used if b.get("key") == "transcript"), None)
+    gm, ref_fetch, aligned_with = None, None, "nothing: no genome file and no gene models"
+    if models is not None:
+        from .consequence import GeneModels
+        from .reference import near_exons
+        gm = GeneModels.load(models["path"])
+        ref_fetch, aligned_with = near_exons(gm), "the reference kept around exons (60 bases either side); indels elsewhere are left as written"
+    if genome:
+        from .reference import Genome
+        ref_fetch, aligned_with = Genome(genome).base, f"genome file {Path(genome).name}"
+    moved: list[str] = []
+    variants, not_carried = _input_table(vcf_path, roles, ref_fetch, moved)
     select = ["v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id"]
     select += [f'v."{c}"' for c in variants.column_names if c.split("_")[0] in (roles or {})]
     # Transcript consequences come first: gene-level sources join on the gene they assign.
-    models = next((b for b in used if b.get("key") == "transcript"), None)
     if models is not None:
-        variants = add_consequences(variants, models["path"])
+        variants = add_consequences(variants, gm)
         select += [f'v."{c}"' for c in variants.column_names if c.startswith("csq_")]
     con.register("variants", variants)
     joins = []
@@ -132,6 +147,8 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         "variants": variants.num_rows,
         "samples": roles or None,
         "variants_not_carried_by_the_samples": not_carried,
+        "indels_left_aligned_with": aligned_with,
+        "indels_moved_to_their_left_most_position": len(moved),
         "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "sources_used": [{k: b.get(k) for k in keep} for b in used],
         "sources_excluded_by_licence": [b["source"] for b in excluded],

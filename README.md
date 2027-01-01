@@ -236,6 +236,21 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Left-alignment of insertions and deletions, 1 January 2027
+
+The sources store an insertion or deletion in a repeat at its left-most
+position. A caller or a hand-made file may write it elsewhere, and the look-up
+then finds nothing, silently. Every run now moves indels to the left-most
+position first: everywhere when `--genome GRCh38.fa` (indexed) is given, and
+otherwise wherever the gene models hold the reference (exons and 60 bases
+either side), with no extra file. The run record says which was used and how
+many indels moved.
+
+Measured on ClinVar insertions and deletions rewritten at their right-most
+position (`benchmarks/leftalign_rescue.py`): of 1,017, none can be found as
+written; 935 (91.9%) are found again with the gene models alone and 1,016
+(99.9%) with the genome file.
+
 ### Tumour type and mutation burden, 1 January 2027
 
 `varanno ingest doid doid.obo` loads the Disease Ontology (CC0), the hierarchy
@@ -307,10 +322,10 @@ MANE Select. ClinVar writes 1,599 repeat changes in repeat-count form
 - Gene roles (tumour suppressor or oncogene) in the commercial profile come
   from provisional rules over ClinGen, GenCC and CIViC and cover about 130
   genes. A curated open list is needed.
-- Tumour type is matched to CIViC disease names by text, not by a disease
-  ontology. Fusions, copy number, structural variants, tumour mutational
-  burden and microsatellite status are not handled; 2,565 CIViC records of
-  those kinds are stored but not matched.
+- Fusions, copy number, structural variants and microsatellite status are
+  not handled; 2,565 CIViC records of those kinds are stored but not matched.
+  Tumour mutation burden is reported but not calibrated against a reference
+  assay.
 - Cohort protein numbering follows the cohort's transcripts, which for a few
   genes differ from MANE Select.
 - Gene-wide therapy evidence ("PALB2 mutation") is applied to any
@@ -326,8 +341,8 @@ MANE Select. ClinVar writes 1,599 repeat changes in repeat-count form
   there is one (ClinVar at two stars or more for germline; a CIViC assertion
   or ClinVar's somatic classification for tumours) and keeps our computed
   class beside it. Which records qualify is a policy choice to confirm.
-- Input VCFs are trimmed but not left-aligned against the reference. Tumour
-  and normal genotypes are not read; the VCF is treated as a list of sites.
+- Without a genome file, insertions and deletions more than 60 bases from an
+  exon are looked up as written, not left-aligned.
 - No comparison against a paid product has been run yet. The hold-out sets
   and scorers are ready for one.
 - Germline criteria not built: PS2/PM6 (de novo), PS3/BS3 (functional), PS4,

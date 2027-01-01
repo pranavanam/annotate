@@ -40,6 +40,7 @@ def main(argv=None) -> int:
     r.add_argument("--ancestry", help="patient's population: afr amr asj eas fin mid nfe sas")
     r.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
     r.add_argument("--profile", choices=PROFILES, default="commercial")
+    r.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
     r.add_argument("--regions", help="tumour run: BED file of the assay's target regions, for mutation burden on a panel")
 
     so = sub.add_parser("somatic", help="oncogenicity and AMP tier for an annotated Parquet file")
@@ -64,6 +65,7 @@ def main(argv=None) -> int:
     a.add_argument("vcf")
     a.add_argument("--bundles", default="bundles")
     a.add_argument("--out", required=True, help=".parquet or .tsv")
+    a.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
     a.add_argument("--profile", choices=PROFILES, default="commercial")
 
     args = ap.parse_args(argv)
@@ -133,10 +135,10 @@ def main(argv=None) -> int:
     elif args.cmd == "run":
         from .pipeline import run
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile, args.regions), indent=2))
+                             args.tumour_type, args.profile, args.regions, args.genome), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
-        print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile), indent=2))
+        print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome), indent=2))
     return 0
 
 
