@@ -15,7 +15,7 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
@@ -23,6 +23,9 @@ def main(argv=None) -> int:
     i.add_argument("--cds", help="genemodels only: the Ensembl CDS FASTA matching the GFF3")
     i.add_argument("--gff3", help="mane only: the GFF3 the gene models were built from, to check transcript versions")
     i.add_argument("--genome", help="genemodels only: GRCh38 FASTA, to resolve indels in repeats at exon edges")
+    i.add_argument("--hpo-obo", help="phenotype only: hp.obo (FILE is phenotype.hpoa)")
+    i.add_argument("--gencc", help="phenotype only: the GenCC submissions export")
+    i.add_argument("--mondo", help="phenotype only: mondo.obo, for disease cross-references")
 
     c = sub.add_parser("classify", help="germline classification of an annotated Parquet file")
     c.add_argument("annotated")
@@ -48,6 +51,9 @@ def main(argv=None) -> int:
     r.add_argument("--ploidy", type=float, default=2.0, help="tumour run: average tumour ploidy, used with --purity (default 2)")
     r.add_argument("--fusions", help="tumour run: fusion calls from Arriba (fusions.tsv) or STAR-Fusion")
     r.add_argument("--regions", help="tumour run: BED file of the assay's target regions, for mutation burden on a panel")
+    r.add_argument("--case", help="germline run: case file (YAML, JSON or a phenopacket) with phenotype and family, see varanno/case.py")
+    r.add_argument("--hpo", help="germline run: the patient's HPO terms, comma separated; adds to the case file")
+    r.add_argument("--ped", help="germline run: pedigree (PED) file whose ids are the VCF sample names, instead of a case file")
 
     so = sub.add_parser("somatic", help="oncogenicity and AMP tier for an annotated Parquet file")
     so.add_argument("annotated")
@@ -126,6 +132,21 @@ def main(argv=None) -> int:
             if not args.cds:
                 ap.error("genemodels needs --cds")
             print(json.dumps(genemodels.ingest(args.file, args.bundles, args.cds, args.version, genome_fasta=args.genome), indent=2))
+            return 0
+        if args.source == "constraint":
+            if not args.version:
+                ap.error("constraint needs --version, e.g. v4.1")
+            print(json.dumps(genelevel.ingest_constraint(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "phenotype":
+            from .ingest import phenotype
+            if not (args.hpo_obo and args.gencc):
+                ap.error("phenotype needs --hpo-obo and --gencc (and --mondo for cross-references)")
+            print(json.dumps(phenotype.ingest(args.file, args.hpo_obo, args.gencc, args.mondo, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "phenotype-cases":
+            from .ingest import phenotype
+            print(json.dumps(phenotype.ingest_cases(args.file, args.bundles, args.version), indent=2))
             return 0
         if args.source == "mane":
             if not args.version:
@@ -228,8 +249,15 @@ def main(argv=None) -> int:
         print(json.dumps(d, indent=2))
     elif args.cmd == "run":
         from .pipeline import run
+        case = None
+        if args.case or args.ped or args.hpo:
+            from .case import Case
+            if args.case and args.ped:
+                ap.error("give --case or --ped, not both")
+            case = Case.from_file(args.case) if args.case else Case.from_ped(args.ped, args.sample) if args.ped else Case()
+            case.hpo += [t.strip() for t in (args.hpo or "").split(",") if t.strip()]
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy, args.germline_cnv), indent=2))
+                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy, case=case, germline_cnv=args.germline_cnv), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome), indent=2))

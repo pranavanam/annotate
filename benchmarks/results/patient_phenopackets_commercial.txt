@@ -1,0 +1,131 @@
+{
+  "part_A_published_cases": {
+    "cases_in_held_out_genes": 5261,
+    "cases_with_usable_variants": 5036,
+    "cases_skipped": {
+      "variant not placed in the case's gene": 88
+    },
+    "computed": {
+      "causal_variants": 5529,
+      "pathogenic_before": 1853,
+      "pathogenic_after": 1918,
+      "uncertain_before": 3676,
+      "uncertain_made_pathogenic": 65,
+      "share_of_uncertain_resolved": 0.0177,
+      "benign_before": 0,
+      "benign_after": 0,
+      "evidence_items": {
+        "PM3_Supporting": 729,
+        "PP4": 246,
+        "PP4_Moderate": 84
+      }
+    },
+    "with_clinvar": {
+      "causal_variants": 5529,
+      "pathogenic_before": 1853,
+      "pathogenic_after": 1923,
+      "uncertain_before": 3676,
+      "uncertain_made_pathogenic": 70,
+      "share_of_uncertain_resolved": 0.019,
+      "benign_before": 0,
+      "benign_after": 0,
+      "evidence_items": {
+        "PM3_Supporting": 801,
+        "PP4": 246,
+        "PP4_Moderate": 84
+      }
+    },
+    "mismatched_phenotype": {
+      "causal_variants": 5529,
+      "pathogenic_before": 1853,
+      "pathogenic_after": 1857,
+      "uncertain_before": 3676,
+      "uncertain_made_pathogenic": 4,
+      "share_of_uncertain_resolved": 0.0011,
+      "benign_before": 0,
+      "benign_after": 0,
+      "evidence_items": {
+        "PM3_Supporting": 103
+      }
+    }
+  },
+  "phenopacket_store": "0.1.28",
+  "profile": "commercial",
+  "frequency_chromosomes": [
+    "1",
+    "10",
+    "11",
+    "12",
+    "13",
+    "14",
+    "15",
+    "16",
+    "17",
+    "18",
+    "19",
+    "2",
+    "20",
+    "21",
+    "22",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "X",
+    "Y"
+  ]
+}
+{
+  "part_B_hold_out_with_the_gene_s_phenotype": {
+    "genes": 378,
+    "heterozygous": {
+      "pathogenic": 6731,
+      "pathogenic_called_before": 4542,
+      "pathogenic_called_after": 4575,
+      "pathogenic_uncertain_before": 2169,
+      "pathogenic_uncertain_resolved": 33,
+      "benign": 13316,
+      "benign_called_pathogenic_before": 5,
+      "benign_called_pathogenic_after": 5,
+      "benign_called_benign_before": 8839,
+      "benign_called_benign_after": 8839,
+      "precision_of_pathogenic_calls_before": 0.9989,
+      "precision_of_pathogenic_calls_after": 0.9989,
+      "evidence_items_pathogenic": {
+        "PP4": 182,
+        "PP4_Moderate": 39
+      },
+      "evidence_items_benign": {
+        "PP4": 25,
+        "PP4_Moderate": 19
+      }
+    },
+    "homozygous": {
+      "pathogenic": 6731,
+      "pathogenic_called_before": 4542,
+      "pathogenic_called_after": 4775,
+      "pathogenic_uncertain_before": 2169,
+      "pathogenic_uncertain_resolved": 233,
+      "benign": 13316,
+      "benign_called_pathogenic_before": 5,
+      "benign_called_pathogenic_after": 5,
+      "benign_called_benign_before": 8839,
+      "benign_called_benign_after": 8839,
+      "precision_of_pathogenic_calls_before": 0.9989,
+      "precision_of_pathogenic_calls_after": 0.999,
+      "evidence_items_pathogenic": {
+        "PM3_Supporting": 3880,
+        "PP4": 478,
+        "PP4_Moderate": 249
+      },
+      "evidence_items_benign": {
+        "PM3_Supporting": 314,
+        "PP4": 38,
+        "PP4_Moderate": 26
+      }
+    }
+  }
+}

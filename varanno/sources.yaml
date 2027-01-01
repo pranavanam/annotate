@@ -65,6 +65,12 @@ sources:
       "open" with the licence it names.
     url: https://gnomad.broadinstitute.org
     reviewed: 2026-12-31
+  gnomad_constraint:
+    layer: gene-constraint
+    licence: open (no restrictions stated)
+    commercial_use: "yes"
+    url: https://gnomad.broadinstitute.org/downloads#v4-constraint
+    reviewed: 2027-01-01
   alphamissense:
     layer: prediction
     licence: CC BY 4.0
@@ -156,6 +162,30 @@ sources:
     commercial_use: confirm
     url: https://www.cbioportal.org/study/summary?id=msk_met_2021
     reviewed: 2026-12-31
+  hpo:
+    layer: phenotype-ontology
+    licence: HPO licence (free for all uses; cite the HPO Consortium, show the version, do not alter the content)
+    commercial_use: "yes"
+    url: https://hpo.jax.org
+    reviewed: 2027-01-01
+  pheno_orphanet:
+    layer: gene-phenotype
+    licence: Orphanet annotations (CC BY 4.0) from the HPO annotation file, joined to genes through GenCC (CC0) and MONDO cross-references (CC BY 4.0)
+    commercial_use: "yes"
+    url: https://www.orphadata.com
+    reviewed: 2027-01-01
+  pheno_omim:
+    layer: gene-phenotype
+    licence: OMIM-derived rows of the HPO annotation file; HPO asks users to contact OMIM before reuse in a product
+    commercial_use: "no"
+    url: https://hpo.jax.org/data/annotations
+    reviewed: 2027-01-01
+  pheno_cases:
+    layer: gene-phenotype
+    licence: BSD-3-Clause (Phenopacket Store, Monarch Initiative); cite Danis et al. 2025
+    commercial_use: "yes"
+    url: https://github.com/monarch-initiative/phenopacket-store
+    reviewed: 2027-01-01
   europepmc:
     layer: literature
     licence: Europe PMC terms of use (EMBL-EBI); citation metadata free to reuse; article text under each article's own licence

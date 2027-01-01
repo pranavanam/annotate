@@ -110,3 +110,17 @@ def ingest_clingen_regions(tsv_path, bundle_root, version: str | None = None) ->
     rows.sort(key=lambda r: (r["chrom"], r["start"]))
     pq.write_table(pa.Table.from_pylist(rows, schema=schema), folder / "data.parquet", compression="zstd")
     return write_manifest(folder, load_registry()["clingen_regions"], version or date or "unversioned", tsv_path, len(rows), {"key": "region", "content": "dosage sensitivity of regions"})
+
+
+def ingest_constraint(tsv_path, bundle_root, version: str) -> dict:
+    """gnomAD gene constraint metrics (v4.1 TSV). One row per gene, from its
+    MANE Select transcript: missense Z, LOEUF and pLI."""
+    rows = {}
+    num = lambda v: None if v in (None, "", "NA", "NaN", "nan") else float(v)
+    with open(tsv_path, encoding="utf-8", newline="") as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            if r.get("mane_select") != "true" or not r.get("gene") or not (r.get("transcript") or "").startswith("ENST"):
+                continue
+            rows[r["gene"]] = {"gene": r["gene"], "mis_z": num(r.get("mis.z_score")), "loeuf": num(r.get("lof.oe_ci.upper")), "pli": num(r.get("lof.pLI"))}
+    schema = pa.schema([("gene", pa.string()), ("mis_z", pa.float32()), ("loeuf", pa.float32()), ("pli", pa.float32())])
+    return _write(list(rows.values()), schema, bundle_root, "gnomad_constraint", version, tsv_path)
