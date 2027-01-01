@@ -59,6 +59,13 @@ def mark_selenocysteine(cds: str) -> str:
     return "".join(out)
 
 
+# How far before a transcript's first base a variant is still given that gene,
+# as "upstream". Covers core promoters (the TERT promoter hotspots are 66 and
+# 88 bases out); nothing is predicted about the effect.
+UPSTREAM_WINDOW = 500
+_COMP = str.maketrans("ACGT", "TGCA")
+
+
 @dataclass
 class Consequence:
     gene: Optional[str] = None
@@ -241,6 +248,17 @@ class GeneModels:
         lo = bisect_right(starts, start - self._maxlen[chrom] - 1)
         return [t for t in ts[lo:hi] if t.end >= start]
 
+    def upstream_of(self, chrom: str, start: int, end: int) -> Optional[tuple[Transcript, int]]:
+        """The transcript whose start lies within UPSTREAM_WINDOW bases after
+        this stretch on its own strand, with the distance to it. Only asked for
+        variants that no transcript overlaps."""
+        best = None
+        for t in self.overlapping(chrom, start - UPSTREAM_WINDOW, end + UPSTREAM_WINDOW):
+            dist = t.start - end if t.strand == "+" else start - t.end
+            if 0 < dist <= UPSTREAM_WINDOW and (best is None or dist < best[1]):
+                best = (t, dist)
+        return best
+
     def annotate(self, chrom: str, pos: int, ref: str, alt: str) -> Consequence:
         """Most severe consequence across the overlapping transcripts."""
         # strip the shared leading bases (the VCF anchor base of an indel)
@@ -275,6 +293,15 @@ class GeneModels:
             c.intron_offset, c.exon_edge = t.splice_position(pos - (0 if ref else 1), end)
             if SEVERITY.get(c.consequence, 0) > SEVERITY.get(best.consequence, -1):
                 best, best_t = c, t
+        if best_t is None and best.consequence == "intergenic":
+            up = self.upstream_of(chrom, pos - (0 if ref else 1), end)
+            if up is not None:
+                t, dist = up
+                best = Consequence(gene=t.gene, transcript=t.id, consequence="upstream", refseq=self.refseq.get(t.id),
+                                   note=f"{dist} bases before the start of the transcript: promoter region, effect not predicted")
+                if len(ref) == 1 and len(alt) == 1:
+                    comp = (lambda b: b) if t.strand == "+" else (lambda b: b.translate(_COMP))
+                    best.hgvs_c = f"c.-{t._utr5 + dist}{comp(ref)}>{comp(alt)}"
         if best_t is not None:
             from .hgvs import coding_name, protein_name
             best.refseq = self.refseq.get(best_t.id)
@@ -323,7 +350,7 @@ def equivalents(t: "Transcript", pos: int, ref: str, alt: str) -> list[tuple[int
 
 
 SEVERITY = {k: n for n, k in enumerate(
-    ["intergenic", "other", "intron", "utr", "synonymous", "splice_region", "inframe_insertion", "inframe_deletion",
+    ["intergenic", "upstream", "other", "intron", "utr", "synonymous", "splice_region", "inframe_insertion", "inframe_deletion",
      "missense", "stop_lost", "start_lost", "splice_acceptor", "splice_donor", "frameshift", "stop_gained"])}
 
 
