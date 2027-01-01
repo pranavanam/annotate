@@ -233,7 +233,7 @@ _NEGATOR = re.compile(r"\bno\b|\bwithout\b|\babsence of\b|\black(?:ing|s)? of\b|
                       r"\b(?:not|never) (?:have|had|harbou?r|harbou?ring|carry|carrying)\b|\bexclud(?:e|es|ing)\b|^excluded\b|"
                       r"\bnegative (?:test )?(?:results? )?for\b", re.I)
 # "... or BRAF V600E mutation are not eligible", "... the results must be negative"
-_NEG_TAIL = re.compile(r"^[^.;]{0,220}?\b(?:(?:is|are|will be|should be|must be|were|was)\s(?:not eligible|ineligible|excluded|not allowed|not permitted|negative)"
+_NEG_TAIL = re.compile(r"^[^.;]{0,220}?\b(?:(?<!who )(?<!that )(?:is|are|will be|should be|must be|were|was)\s(?:not eligible|ineligible|excluded|not allowed|not permitted|negative)"
                        r"|results? must be negative|must (?:test|be tested) negative)\b", re.I)
 _FILLER = re.compile(r"\b(?:known|documented|confirmed|activating|sensiti[sz]ing|actionable|driver|targetable|oncogenic|genomic|genetic|molecular|"
                      r"any|a|an|the|of|in|for|following|presence|evidence|such|as|including|other|tumou?rs?|with|gene|genes|protein|that|"
@@ -416,7 +416,10 @@ def read_sentence(sentence: str, t: Target) -> Mention | None:
         if lvl and (level is None or LEVELS[lvl] > LEVELS[level]):
             level, detail = lvl, d
     if level is None:
-        specific = [m[0] for m in _GENERIC_CHANGE.finditer(near)]
+        # not a stretch of a gene symbol ("K3C" in PIK3CA): the token starts a word or follows the gene name, and ends a word
+        specific = [m[0] for m in _GENERIC_CHANGE.finditer(near)
+                    if (m.start() == 0 or not near[m.start() - 1].isalnum() or near[:m.start()].endswith(tuple(t.names)))
+                    and not (m[0][-1].isalnum() and near[m.end():m.end() + 1].isalnum())]
         if specific:
             level, detail = "other_alteration", specific[0]
     if level == "other_alteration" and not (t.protein or t.coding or t.exon):

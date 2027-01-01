@@ -21,20 +21,21 @@ def main(path: str, cache: str = ".evidence-cache") -> None:
         r = json.loads(line)
         if r["molecularProfile"].get("name") in CASES and r["source"].get("sourceType") == "PUBMED":
             cited[r["molecularProfile"]["name"]].add(str(r["source"]["citationId"]))
-    fx, aliases, total = Fetcher(cache), M.load_aliases(), [0, 0, 0]
+    fx, aliases, total = Fetcher(cache), M.load_aliases(), [0, 0, 0, 0]
     for name in CASES:
         gene, change = name.split()
-        q, ids, ta, ft = L.queries(M.target(gene, aa_change=change, aliases=aliases)), sorted(cited[name]), set(), set()
-        for i in range(0, len(ids), 40):
-            idq = " OR ".join(f"EXT_ID:{x}" for x in ids[i:i + 40])
-            for key, found in (("title_abstract", ta), ("full_text", ft)):
+        q, ids, ta, ft, rs = L.queries(M.target(gene, aa_change=change, aliases=aliases)), sorted(cited[name]), set(), set(), set()
+        for i in range(0, len(ids), 15):
+            idq = " OR ".join(f"EXT_ID:{x}" for x in ids[i:i + 15])
+            for key, found in (("title_abstract", ta), ("full_text", ft), ("residue", rs)):
                 j, _ = fx.get_json(L.SEARCH, {"query": f"({q[key]}) AND ({idq}) AND SRC:MED", "format": "json", "pageSize": 100,
                                               "resultType": "lite"}, source="europepmc")
                 found.update(r["id"] for r in j["resultList"]["result"])
         if ids:
-            print(f"{name}: cited {len(ids)}, title or abstract {len(ta)}, with open full text {len(ta | ft)}")
-            total = [total[0] + len(ids), total[1] + len(ta), total[2] + len(ta | ft)]
-    print(f"all: cited {total[0]}, title or abstract {total[1]} ({total[1] / total[0]:.1%}), with open full text {total[2]} ({total[2] / total[0]:.1%})")
+            print(f"{name}: cited {len(ids)}, title or abstract {len(ta)}, with open full text {len(ta | ft)}, with residue-only papers {len(ta | ft | rs)}")
+            total = [total[0] + len(ids), total[1] + len(ta), total[2] + len(ta | ft), total[3] + len(ta | ft | rs)]
+    print(f"all: cited {total[0]}, title or abstract {total[1]} ({total[1] / total[0]:.1%}), with open full text {total[2]} ({total[2] / total[0]:.1%}), "
+          f"with residue-only papers {total[3]} ({total[3] / total[0]:.1%})")
 
 
 if __name__ == "__main__":

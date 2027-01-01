@@ -115,3 +115,11 @@ def test_sentence_splitting_keeps_abbreviations_and_glued_headings():
     s = sentences("Inclusion:\n* Age >= 18. ECOG 0-1 (e.g. fit). BRAF V600E.\n- No CNS disease")
     assert s == ["Inclusion:", "Age >= 18.", "ECOG 0-1 (e.g. fit).", "BRAF V600E.", "No CNS disease"]
     assert sentences("a case-control study.MethodsWe genotyped ten variants.") == ["a case-control study.", "MethodsWe genotyped ten variants."]
+
+
+def test_a_gene_symbol_is_not_read_as_a_protein_change():
+    t = target("PIK3CA", aa_change="H1047R", aliases={})
+    m = read_sentence("Indicated for HER2-negative breast cancer with a PIK3CA mutation", t)
+    assert m.level == "gene_mutation" and not m.negated                 # "K3C" inside the symbol is not another variant
+    assert read_sentence("Tumours with PIK3CA E545K are eligible", t).level == "other_alteration"
+    assert read_sentence("patients with TP53 mutation who are not eligible for any other therapy", target("TP53", aa_change="R175H", aliases={})).negated is False

@@ -4,7 +4,7 @@ import json
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from fakes import fetcher, label, paper, study
+from fakes import fetcher, label, medicine, paper, study
 from varanno.cli import main
 from varanno.evidence import collect as C
 from varanno.evidence import render
@@ -13,6 +13,7 @@ from varanno.report import build, to_html
 INC = "Inclusion Criteria:\n* Melanoma with a BRAF V600E mutation.\nExclusion Criteria:\n* Pregnancy."
 LABEL = "TAFINLAR is indicated for unresectable or metastatic melanoma with BRAF V600E mutation as detected by an FDA-approved test. ( 1.1 )"
 NEW = "NEWRAF is indicated for melanoma with a BRAF V600E mutation. ( 1.1 )"
+EU = "Dabrafenib as monotherapy is indicated for:  the treatment of adult patients with unresectable or metastatic melanoma with a BRAF V600 mutation. the adjuvant treatment of melanoma."
 
 
 def _table(tmp_path, mode="tumour", profile="commercial"):
@@ -42,6 +43,7 @@ def _web(tmp_path, **kw):
     rules = [("clinicaltrials.gov", 200, lambda u: {"totalCount": 1, "studies": [] if "pageSize=1&" in u else [study("NCT00000003", "Newraf in melanoma", INC)]}),
              ("label.json", 200, {"results": [label("set-taf", "DABRAFENIB", "Tafinlar", "NDA202806", LABEL), label("set-new", "NEWRAFENIB", "Newraf", "NDA299999", NEW)]}),
              ("drugsfda.json", 200, hist),
+             ("ema.europa.eu", 200, {"data": [medicine("EMEA/H/C/1", "dabrafenib", "Tafinlar", EU), medicine("EMEA/H/C/2", "eurafenib", "Euraf", EU.replace("Dabrafenib", "Euraf"))]}),
              ("europepmc", 200, {"hitCount": 6, "resultList": {"result": [paper(99100000 + i, f"BRAF V600E in melanoma, part {i}", "Text.", cited=i) for i in range(6)]}})]
     return fetcher(rules, tmp_path / "cache", **kw)
 
@@ -54,7 +56,7 @@ def test_evidence_is_collected_for_listed_variants_only_and_reaches_the_report(t
     assert s["trials"] == {"trials_asking_for_an_alteration": 1} and s["approvals"] == {"labelled_indications": 2}
     ev = json.loads((tmp_path / "r.parquet.evidence.json").read_text())
     assert list(ev["variants"]) == ["chr7:140753336 A>T (GRCh38)"] and ev["tumour_type"] == "melanoma" and ev["country"] == "India"
-    assert {x["source"] for x in ev["sources"]} == {"europepmc", "clinicaltrials_gov", "openfda"} and all(x["requests"] for x in ev["sources"])
+    assert {x["source"] for x in ev["sources"]} == {"europepmc", "clinicaltrials_gov", "openfda", "ema"} and all(x["requests"] for x in ev["sources"])
     # nothing about the patient leaves the machine: only gene, variant and tumour type appear in any request
     assert not any("GENE2" in c or "r.parquet" in c for c in web.calls)
     rep = build(out)
@@ -62,6 +64,9 @@ def test_evidence_is_collected_for_listed_variants_only_and_reaches_the_report(t
     pe = v["published_evidence"]
     assert [i["drug"] for i in pe["approvals"]["indications"]] == ["DABRAFENIB", "NEWRAFENIB"]
     assert [i["in_curated_evidence"] for i in pe["approvals"]["indications"]] == [True, False]
+    assert [(i["drug"], i["in_curated_evidence"], i["names_tumour_type"]) for i in pe["approvals_eu"]["indications"]] == [("dabrafenib", True, True), ("eurafenib", False, True)]
+    html = to_html(rep)
+    assert "EMA-authorised indications naming this biomarker (European Union)" in html and "European Medicines Agency" in html
     assert pe["trials"]["trials"][0]["nct"] == "NCT00000003" and pe["trials"]["searched"]["requests"] >= 2        # the log is counted, not copied
     assert len(pe["literature"]["papers"]) == 6 and rep["evidence"]["variants_with_evidence"] == 1 and rep["evidence"]["stale"] is False
     page = to_html(rep)
@@ -70,7 +75,7 @@ def test_evidence_is_collected_for_listed_variants_only_and_reaches_the_report(t
                  "Melanoma with a BRAF V600E mutation", "Data provided by the U.S. Food and Drug Administration", "ClinicalTrials.gov, U.S. National Library of Medicine",
                  "Eligibility has to be confirmed in the trial record", "No statement in those sections is a conclusion of this report"):
         assert text in page, text
-    assert page.count('<span class="new">new</span>') == 1
+    assert page.count('<span class="new">new</span>') == 2          # one in the US list, one in the EU list
 
 
 def test_a_report_without_a_search_says_so(tmp_path):
@@ -86,9 +91,9 @@ def test_a_failed_search_is_reported_as_not_searched_never_as_nothing_found(tmp_
              ("europepmc", 200, {"hitCount": 0, "resultList": {"result": []}})]
     fx, _ = fetcher(rules, tmp_path / "c")
     s = C.collect(out, fetcher=fx)
-    assert s["errors"] == 2
+    assert s["errors"] == 3                                   # trials, US labels and the EU table (no answer at all)
     page = to_html(build(out))
-    assert page.count("Not searched:") == 2 and "the network policy of this environment refused the request" in page and "This is not a negative result" in page
+    assert page.count("Not searched:") == 3 and "the network policy of this environment refused the request" in page and "This is not a negative result" in page
     assert "No paper naming this variant was found." in page and "No open trial asking" not in page
 
 

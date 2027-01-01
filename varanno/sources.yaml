@@ -183,6 +183,29 @@ sources:
       them. Unkeyed access is rate limited per address: set OPENFDA_API_KEY.
     url: https://open.fda.gov/terms/
     reviewed: 2027-01-01
+  ema:
+    layer: drug-approvals
+    licence: EMA legal notice; content may be reproduced for commercial and non-commercial purposes when EMA is acknowledged as the source
+    commercial_use: "yes"
+    note: >-
+      Table of centrally authorised medicines with their therapeutic
+      indications, and the table of opinions on changes after authorisation.
+      European Union only; medicines authorised by a single member state are
+      not in it. The permission does not cover third-party content, which these
+      tables do not carry.
+    url: https://www.ema.europa.eu/en/about-us/about-website/legal-notice
+    reviewed: 2027-01-01
+  cdsco:
+    layer: drug-approvals
+    licence: not reviewed; Government of India website, approvals published as PDF lists
+    commercial_use: confirm
+    note: >-
+      Indian approvals (Central Drugs Standard Control Organisation). Not
+      used: cdsco.gov.in could not be reached from the build environment, the
+      lists are PDF documents without a stated reuse licence, and they give
+      the indication in a few words without biomarker detail.
+    url: https://cdsco.gov.in/opencms/opencms/en/Approval_new/Approved-New-Drugs/
+    reviewed: 2027-01-01
   pubmed:
     layer: literature
     licence: NLM terms and conditions; bibliographic data free to reuse with credit to NLM; abstracts may be publisher copyright
