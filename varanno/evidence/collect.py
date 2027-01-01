@@ -20,7 +20,7 @@ from ..registry import load_registry
 from . import approvals, ema, literature, trials
 from .fetch import FetchError, Fetcher
 from .literature import WEEK
-from .mentions import from_event, from_row, load_aliases
+from .mentions import from_biomarker, from_event, from_row, load_aliases
 
 SCHEMA = 1
 KINDS = ("literature", "trials", "approvals", "approvals_eu")
@@ -57,7 +57,8 @@ def _therapies(r: dict) -> list[str]:
 
 
 def collect(result_parquet, out=None, country: str | None = None, cache_dir=None, offline: bool = False, kinds=KINDS,
-            max_variants: int = 60, fetcher: Fetcher | None = None, tumour_terms: list[str] | None = None, bundle_root=None) -> dict:
+            max_variants: int = 60, fetcher: Fetcher | None = None, tumour_terms: list[str] | None = None, bundle_root=None,
+            biomarkers: list[str] | None = None) -> dict:
     """bundle_root: when it holds the Disease Ontology, the parents of the
     reported tumour type are searched with it (as well as the built-in names)."""
     result_parquet = Path(result_parquet)
@@ -91,6 +92,14 @@ def collect(result_parquet, out=None, country: str | None = None, cache_dir=None
     todo_list += [(t, t.label, sorted({x for rec in e.get("records") or [] for x in (rec.get("therapies") or "").split("|") if x}))
                   for t, e in events[:max(0, max_variants - len(todo_list))] if t]
     left_out = len(chosen) + sum(1 for t, _ in events if t) - len(todo_list)
+    # tumour-wide biomarkers: a high mutation burden found by the run, and any the laboratory states (MSI comes from another test)
+    marks = list(biomarkers or [])
+    if mode == "tumour" and (run.get("tmb") or {}).get("high") and not any(b.lower().startswith("tmb") for b in marks):
+        marks.append("tmb-high")
+    stated = [b for b in (biomarkers or [])]
+    for b in marks if mode == "tumour" else []:
+        bt = from_biomarker(b)
+        todo_list.append((bt, bt.label, None))
     for t, key_name, known in todo_list:
         entry = {"label": t.label, "gene": t.gene, "names_searched": t.search_terms, "gene_names_searched": list(t.names)}
         # trials and labelled indications are for tumours; a germline report gets the literature only
@@ -117,6 +126,9 @@ def collect(result_parquet, out=None, country: str | None = None, cache_dir=None
             entry[k] = memo[key]
         if t.event:
             entry["finding"] = t.event
+        if t.event == "status":
+            entry["basis"] = ("stated by the laboratory when the searches were run" if any(b.upper().startswith(t.gene) for b in stated)
+                              else f'{run["tmb"]["per_megabase"]} mutations per megabase in this run, at or above the setting of {run["tmb"]["high_at"]}')
         variants[key_name] = entry
     stamps = [x["retrieved_at"] for x in fx.log if x.get("retrieved_at")]
     by_source = {}
@@ -132,6 +144,7 @@ def collect(result_parquet, out=None, country: str | None = None, cache_dir=None
                     for s in dict.fromkeys(SOURCE_OF[k] for k in kinds)],
         "oldest_answer_used": min(stamps) if stamps else None, "newest_answer_used": max(stamps) if stamps else None,
         "variants_searched": len(variants), "variants_left_out": left_out, "errors": errors, "variants": variants,
+        "biomarkers": [k for k, v in variants.items() if v.get("finding") == "status"],
         "sent_to_services": "gene names, variant names and the tumour type only; no patient or sample identifier",
     }
     out = Path(out) if out else Path(str(result_parquet) + ".evidence.json")

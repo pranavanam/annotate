@@ -166,3 +166,33 @@ def test_fusion_target_is_named_after_the_driver_gene():
     assert "FGFR2-BICC1" in t.search_terms and "FGFR2 rearrangement" in t.search_terms
     assert from_event({"type": "fusion", "gene5": None, "gene3": "ALK"}, {}) is None
     assert exact_re(ALK_F).search("an EML4::ALK fusion") and exact_re(MET_A).search("MET-amplified tumours") and not exact_re(MET_A).search("MET exon 14")
+
+
+from varanno.evidence.mentions import from_biomarker
+
+MSI, TMB = from_biomarker("msi-high"), from_biomarker("TMB-high")
+
+
+@pytest.mark.parametrize("t,sentence,level,negated", [
+    (MSI, "unresectable or metastatic microsatellite instability-high (MSI-H) or mismatch repair deficient (dMMR) solid tumors", "high_status", False),
+    (MSI, "MSS colorectal cancer", "high_status", True),                           # the record asks for the opposite state
+    (MSI, "Microsatellite stable (MSS) or mismatch repair proficient (pMMR) tumours", "high_status", True),
+    (MSI, "non-MSI-H endometrial cancer", "high_status", True),
+    (MSI, "Patients with MSI-H/dMMR tumours are excluded", "high_status", True),
+    (MSI, "MSI status must be known", "gene_named", False),
+    (MSI, "MSI-H or MSS tumours are both eligible", "gene_named", False),
+    (TMB, "tumor mutational burden-high (TMB-H) [≥10 mutations/megabase (mut/Mb)] solid tumors", "high_status", False),
+    (TMB, "TMB ≥ 10 mut/Mb", "high_status", False),
+    (TMB, "low TMB (<10 mut/Mb)", "high_status", True),
+    (TMB, "Patients without TMB-high tumours", "high_status", True),
+    (TMB, "TMB will be assessed centrally", "gene_named", False),
+])
+def test_tumour_wide_biomarkers_are_read_by_state(t, sentence, level, negated):
+    m = read_sentence(sentence, t)
+    assert (m.level, m.negated) == (level, negated)
+
+
+def test_unknown_biomarker_is_refused():
+    assert read_sentence("hormone therapy", TMB) is None
+    with pytest.raises(ValueError):
+        from_biomarker("pd-l1")
