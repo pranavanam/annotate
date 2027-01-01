@@ -169,6 +169,14 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
     if refcheck is not None:
         build |= refcheck.verdict()
     select = ["v._n", "v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id", "v.input_filter"]
+    # places where a near-identical copy elsewhere in the genome misleads short reads (see ingest/regions.py)
+    dups = next((b for b in used if b.get("source") == "giab_segdups"), None)
+    if dups is not None:
+        from .ingest.regions import Regions
+        reg = Regions.load(dups["path"])
+        variants = variants.append_column("in_segmental_duplication", pa.array(
+            [reg.touches(c, p, r) for c, p, r in zip(variants["chrom"].to_pylist(), variants["pos"].to_pylist(), variants["ref"].to_pylist())], pa.bool_()))
+        select.append("v.in_segmental_duplication")
     select += [f'v."{c}"' for c in variants.column_names if c.split("_")[0] in (roles or {})]
     # Transcript consequences come first: gene-level sources join on the gene they assign.
     if models is not None:

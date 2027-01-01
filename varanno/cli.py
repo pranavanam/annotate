@@ -15,7 +15,7 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "gnomad-joint", "gnomad-mito", "genomeindia", "mitotip", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "gnomad-joint", "gnomad-mito", "genomeindia", "mitotip", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "segdups", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
@@ -185,6 +185,12 @@ def main(argv=None) -> int:
             if not args.version:
                 ap.error("splice needs --version, the model used, e.g. openspliceai-mane-400nt")
             print(json.dumps(splice.ingest(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "segdups":
+            from .ingest import regions
+            if not args.version:
+                ap.error("segdups needs --version, the stratification release, e.g. v3.6")
+            print(json.dumps(regions.ingest_segdups(args.file, args.bundles, args.version), indent=2))
             return 0
         if args.source == "clingen-regions":
             print(json.dumps(genelevel.ingest_clingen_regions(args.file, args.bundles, args.version), indent=2))

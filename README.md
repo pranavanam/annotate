@@ -101,6 +101,16 @@ says zygosity and read support are unknown. A file on which the caller
 wrote no filter verdicts at all (raw Mutect2 or GATK output) is analysed as
 given and the report says the filtering step may not have been run.
 
+**Genes with a near-identical copy.** In a segmental duplication, reads
+from the other copy are placed on the gene and their differences come out as
+variants the person does not have: a healthy Genome in a Bottle exome shows
+up to four "pathogenic" PRSS1 variants, none of them in its benchmark.
+`varanno ingest segdups GRCh38_segdups.bed.gz --version v3.6` loads the
+Genome in a Bottle list of these regions (NIST, free to reuse); every
+variant gets `in_segmental_duplication`, and the report asks for
+confirmation by a method that tells the copies apart. Nothing is removed or
+reclassified: real disease variants lie there too (PMS2, CYP21A2, SMN1).
+
 **Two frameshifts side by side.** A one-base and a two-base deletion a
 few bases apart are, on the same copy, one in-frame change, yet each alone
 reads as a frameshift with an early stop (seen in the Genome in a Bottle

@@ -258,3 +258,25 @@ def test_report_says_when_the_file_was_never_filtered():
     assert not said({"samples": {"sample": "S"}, "variants": 1000, "records_without_a_filter_verdict": 12})
     assert not said({"samples": {"sample": "S"}, "variants": 1000})          # a run from before the count was kept
     assert [x for x in _input_limits({"variants": 5}, None) if "named no sample" in x]
+
+
+def test_segmental_duplications_are_marked_and_cautioned(tmp_path):
+    """PRSS1 c.47C>T (chr7:142750561) is called in the Genome in a Bottle exome of HG002 at 44% of 284 reads and is
+    absent from its benchmark: reads of a near-identical copy. The first region below is the line of the NIST list
+    holding it; the second is made up, to check that overlapping regions merge."""
+    from varanno.ingest.regions import Regions, ingest_segdups
+    from varanno.report import call_caution, _region_limits
+    bed = tmp_path / "segdups.bed"
+    bed.write_text("#chrom\tstart\tend\nchr7\t142731559\t142770298\nchr7\t142770200\t142772000\nchrUn_x\t1\t99\n")
+    m = ingest_segdups(bed, tmp_path / "bundles", "test")
+    assert m["rows"] == 2 and m["key"] == "region" and m["commercial_use"] == "yes"
+    reg = Regions.load(tmp_path / "bundles" / "giab_segdups" / "test" / "data.parquet")
+    assert reg.touches("7", 142750561) and reg.touches("7", 142771000) and not reg.touches("7", 142772001) and not reg.touches("8", 142750561)
+    assert reg.touches("7", 142731559, "ACGT") and not reg.touches("7", 142731559)          # a deletion reaching into the region counts
+    good = {"sample_gt": "het", "sample_dp": 284, "sample_alt_reads": 124, "sample_vaf": 0.437, "chrom": "7", "pos": 142750561}
+    assert call_caution(good, "sample", False) is None
+    said = call_caution(good | {"in_segmental_duplication": True}, "sample", False)
+    assert "segmental duplication" in said and "Confirm" in said
+    both = call_caution(good | {"in_segmental_duplication": True, "sample_dp": 3, "sample_alt_reads": 1}, "sample", False)
+    assert both.startswith("Weak call") and "segmental duplication" in both
+    assert _region_limits([{"chrom": "1"}]) and not _region_limits([{"chrom": "1", "in_segmental_duplication": False}])

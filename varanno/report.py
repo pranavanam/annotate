@@ -108,7 +108,12 @@ def call_caution(r: dict, role: str, somatic: bool) -> str | None:
             why.append(f"heterozygous call at allele fraction {_pct(vaf)}: possible mosaic or artefact")
     if dp is None and alt is None and vaf is None and gt is not None:
         why.append("the caller gave no read counts for this call")
-    return ("Weak call, confirm before reporting: " + "; ".join(why) + ".") if why else None
+    out = ("Weak call, confirm before reporting: " + "; ".join(why) + ".") if why else None
+    if r.get("in_segmental_duplication"):
+        dup = ("This position lies in a segmental duplication: a near-identical copy exists elsewhere in the genome, and reads from that copy "
+               "placed here look like a variant. Confirm with a method that tells the copies apart before reporting.")
+        out = dup if out is None else out + " " + dup
+    return out
 
 
 def _single_x(caution: str | None, r: dict, role: str, male: bool) -> str | None:
@@ -351,6 +356,13 @@ def _splice_limits(rows: list[dict]) -> list[str]:
     return []
 
 
+def _region_limits(rows: list[dict]) -> list[str]:
+    if rows and "in_segmental_duplication" not in rows[0]:
+        return ["Segmental duplications were not marked (the region list was not loaded): calls in genes with a near-identical copy elsewhere, "
+                "such as PRSS1 or PMS2, carry no warning in this report."]
+    return []
+
+
 def _input_limits(meta: dict, covered: set | None) -> list[str]:
     i, out = _input_summary(meta, covered), []
     if i["records_failing_caller_filters"]:
@@ -491,7 +503,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             + "Symbolic records such as <DEL> are not interpreted. "
             "Each gene is read on its MANE Select transcript only: a change that is silent or intronic there can alter the protein of another transcript.",
             _patient_limit(run),
-        ] + _input_limits(meta, covered) + _splice_limits(all_rows) + _sex_limits(sx),
+        ] + _input_limits(meta, covered) + _splice_limits(all_rows) + _region_limits(all_rows) + _sex_limits(sx),
     }
     # papers, open trials and drug labels for the listed variants, when `varanno evidence` has been run
     return _evidence.attach(rep, result_parquet)
