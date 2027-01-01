@@ -43,7 +43,7 @@ $V ingest genemodels  downloads/Homo_sapiens.GRCh38.116.chr.gff3.gz \
        --genome downloads/Homo_sapiens.GRCh38.dna.primary_assembly.fa.gz
 $V ingest clingen     downloads/ClinGen_gene_curation_list_GRCh38.tsv
 $V ingest gencc       downloads/gencc.tsv --version 2026-12-31
-$V ingest alphamissense downloads/AlphaMissense_hg38.tsv.gz
+$V ingest alphamissense downloads/AlphaMissense_hg38.tsv.gz --licence-record zenodo
 curl -s <gnomAD chrN sites VCF> | $V ingest gnomad - --version v4.1-exomes --part chrN   # one per chromosome
 $V ingest gnomad-mito gnomad.genomes.v3.1.sites.chrM.vcf.bgz                              # mitochondrial frequencies
 $V ingest mitotip mitotip_scores.txt --version 2027-01-01                                # transfer RNA scores, mitomap.org/downloads
@@ -340,9 +340,9 @@ table with two cautions:
   prediction of no effect; frequency evidence is withheld where the
   frequency data does not look or failed its own filters.
 
-| | Commercial profile | Research profile (adds MSK-MET counts and AlphaMissense) |
+| | Commercial profile (with AlphaMissense since 1 January 2027) | Research profile (adds MSK-MET counts) |
 |---|---|---|
-| ClinVar oncogenic or likely, called oncogenic or likely by us | 49.0% (869 of 1,773) | 60.5% (1,072 of 1,773) |
+| ClinVar oncogenic or likely, called oncogenic or likely by us | 51.6% (915 of 1,773); 49.0% (869) without AlphaMissense | 60.5% (1,072 of 1,773) |
 | ClinVar uncertain, called oncogenic by us | 2.6% (16 of 617) | 3.2% (20 of 617) |
 | ClinVar Tier I, Tier I by us | 61.6% (464 of 753) | same |
 | ClinVar Tier I or II, Tier I or II by us | 63.1% (743 of 1,177) | same |
@@ -358,9 +358,9 @@ commercial profile called 35.4% (627 of 1,773).
 The research profile adds recurrence counts from the MSK-MET cohort (25,775
 tumours, through cBioPortal) to the TCGA counts. Its licence is ODbL with
 study terms still to be read, so it is marked `confirm` and the commercial
-profile leaves it out automatically. The commercial profile also lacks
-AlphaMissense here, because the published file still carries a non-commercial
-line (see Known limits). The hotspot thresholds of the standard were written for
+profile leaves it out automatically. AlphaMissense joined the commercial profile on 1 January 2027, on Pranav's
+decision to rely on the Zenodo record's CC BY 4.0 licence (see Known limits;
+output in `benchmarks/results/somatic_commercial_rules04_alphamissense.txt`). The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
 ### Mitochondrial variants, 1 January 2027
@@ -969,8 +969,11 @@ Limits of this part:
   `varanno ingest alphamissense FILE --licence-record zenodo` takes the
   licence from the record instead, only for a file with that checksum, and
   writes both statements into the manifest. Which statement governs is the
-  laboratory's decision (ideally with counsel); until then the commercial
-  profile runs without a missense predictor.
+  laboratory's decision. Decided by Pranav on 1 January 2027: rely on the
+  Zenodo record, so build the bundle with `--licence-record zenodo`; reports
+  must credit AlphaMissense (Cheng 2023). Still worth a confirmation from
+  counsel. The germline hold-out figures above were always measured with
+  AlphaMissense loaded, so they now describe the commercial profile as built.
 - AlphaMissense thresholds were transcribed from an extracted copy of
   Bergquist 2025 Table 1 and must be checked against the printed table.
 - Gene roles (tumour suppressor or oncogene) in the commercial profile come
