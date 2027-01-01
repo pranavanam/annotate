@@ -58,12 +58,14 @@ def main(argv=None) -> int:
     rp = sub.add_parser("report", help="report draft (HTML and JSON) from a table written by `run`")
     rp.add_argument("result")
     rp.add_argument("--out", required=True, help=".html; the same content is written beside it as .json")
-    rp.add_argument("--panel", help="file of gene symbols, one per line: only these genes are analysed")
+    rp.add_argument("--panel", help="only these genes are analysed: a file of gene symbols, one per line, or a built-in list (see `varanno panels`)")
     rp.add_argument("--panel-name")
     rp.add_argument("--patient-id")
     rp.add_argument("--secondary-findings", action="store_true",
                     help="add the ACMG secondary findings section (exome or genome, and only when the patient agreed to receive them)")
 
+    pn = sub.add_parser("panels", help="built-in gene lists of widely sold tumour tests, with the public document each came from")
+    pn.add_argument("id", nargs="?", help="print the genes of this list, one per line")
     ev = sub.add_parser("evidence", help="search literature, open trials and FDA labels for the variants a report lists")
     ev.add_argument("result", help="table written by `run`; the searches are saved beside it as .evidence.json")
     ev.add_argument("--country", help="list trial sites in this country first, e.g. India")
@@ -159,6 +161,14 @@ def main(argv=None) -> int:
                 ap.error("gnomad needs --version, e.g. v4.1-exomes")
             kw["part"] = args.part or "all"
         print(json.dumps(mod.ingest(args.file, args.bundles, **kw), indent=2))
+    elif args.cmd == "panels":
+        from . import panels as pn
+        if args.id:
+            print("\n".join(pn.get(args.id)["genes"]))
+        else:
+            print(pn.about() + "\n")
+            for q in pn.panels():
+                print(f"{q['id']:<20} {q['genes_listed']:>4} genes  {q['name']} ({q['maker']}; {q['kind']})\n{'':<20} from {q['source']['document']}, {q['source']['where']}: {q['source']['url']}")
     elif args.cmd == "somatic":
         from .somatic.run import classify_file as somatic_file
         print(json.dumps(somatic_file(args.annotated, args.out, args.bundles, args.tumour_type, profile=args.profile), indent=2))
