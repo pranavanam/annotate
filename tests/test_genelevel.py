@@ -124,7 +124,7 @@ def test_annotate_adds_consequence_then_joins_gene_sources(tmp_path):
     cols = [c[0] for c in duckdb.sql(f"DESCRIBE SELECT * FROM read_parquet('{out}')").fetchall()]
     hit, miss = dict(zip(cols, rows[0])), dict(zip(cols, rows[1]))
     assert (hit["csq_gene"], hit["csq_consequence"], hit["csq_nmd"], hit["clingen_hi_score"]) == ("GENE1", "stop_gained", "predicted", 3)
-    assert (miss["csq_gene"], miss["csq_consequence"], miss["clingen_hi_score"]) == (None, "intergenic", None)
+    assert (miss["csq_gene"], miss["csq_consequence"], miss["clingen_hi_score"]) == ("GENE1", "upstream", 3)  # just before the transcript: named for the gene, nothing predicted
 
     from varanno.germline.run import classify_file
     s = classify_file(out, tmp_path / "cls.parquet")

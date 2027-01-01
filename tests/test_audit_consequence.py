@@ -129,3 +129,24 @@ def test_edge_insertion_that_brings_its_own_splice_bases_is_uncertain(strand):
     ins = "GTCCCC" if strand == "+" else "CTCCCC"
     c = gm.annotate("1", e2, g[e2 - 1], g[e2 - 1] + ins)
     assert c.consequence == "splice_region" and c.lof_type is None and "uncertain" in c.note
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_variant_just_before_the_transcript_is_given_the_gene(strand):
+    """Promoter hotspots (TERT) used to come out intergenic with no gene, so
+    no evidence could ever attach to them."""
+    gm, g, row = build(strand)
+    p = row["tx_start"] - 20 if strand == "+" else row["tx_end"] + 20
+    ref = g[p - 1]
+    alt = "A" if ref != "A" else "C"
+    c = gm.annotate("1", p, ref, alt)
+    assert (c.gene, c.consequence, c.lof_type) == ("GENE1", "upstream", None)
+    comp = {"A": "T", "C": "G", "G": "C", "T": "A"}
+    # 5 untranslated bases in the toy transcript, then 20 more
+    assert c.hgvs_c == (f"c.-25{ref}>{alt}" if strand == "+" else f"c.-25{comp[ref]}>{comp[alt]}")
+    # the other side of the gene is not a promoter
+    q = row["tx_end"] + 20 if strand == "+" else row["tx_start"] - 20
+    assert gm.annotate("1", q, g[q - 1], "A" if g[q - 1] != "A" else "C").consequence == "intergenic"
+    # beyond the window
+    far = row["tx_start"] - 500 if strand == "+" else row["tx_end"] + 501
+    assert gm.annotate("1", far - (1 if strand == "+" else 0), g[far - 2], "A" if g[far - 2] != "A" else "C").consequence in ("intergenic",)
