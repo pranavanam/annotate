@@ -70,7 +70,7 @@ class OncResult:
 # Population data beside gnomAD, as annotated columns (the germline rules list
 # the same sources under frequency.other_populations). A source the licence
 # profile left out has no column and takes no part.
-OTHER_POPULATION_COLUMNS = ("genomeindia_af",)
+OTHER_POPULATION_COLUMNS = ("gnomad_joint_af_max", "genomeindia_af")
 
 
 def _af(row: Mapping) -> Optional[float]:

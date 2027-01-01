@@ -15,11 +15,11 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "gnomad-mito", "genomeindia", "mitotip", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "gnomad-joint", "gnomad-mito", "genomeindia", "mitotip", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
-    i.add_argument("--part", help="gnomad only: name of this chunk, e.g. chr21")
+    i.add_argument("--part", help="gnomad and gnomad-joint: the chromosome of this call, e.g. chr21")
     i.add_argument("--licence-record", choices=["zenodo"], help="alphamissense only: take the licence (CC BY 4.0) from the Zenodo record instead of the "
                    "non-commercial line inside the file; refused unless the file's checksum is the one Zenodo publishes")
     i.add_argument("--cds", help="genemodels only: the Ensembl CDS FASTA matching the GFF3")
@@ -191,6 +191,12 @@ def main(argv=None) -> int:
             if not args.version:
                 ap.error("mitotip needs --version, the download date")
             print(json.dumps(mitotip.ingest(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "gnomad-joint":
+            from .ingest import gnomad_joint
+            if not (args.version and args.part and "{chrom}" in args.file):
+                ap.error("gnomad-joint needs --version (e.g. v4.1-joint-coding), --part (e.g. chr17) and {chrom} in FILE")
+            print(json.dumps(gnomad_joint.ingest(args.file, args.bundles, args.version, args.part), indent=2))
             return 0
         if args.source == "genomeindia":
             from .ingest import genomeindia

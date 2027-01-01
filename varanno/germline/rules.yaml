@@ -69,15 +69,21 @@ frequency:
   # "include" also counts the patient's own population where gnomAD's group
   # maximum leaves it out; "report_only" just reports it beside the class.
   patient_population: include
-  # Population data beside gnomAD. Each is a column of the annotated table
-  # (source name, underscore, column of its bundle). Its frequency joins the
-  # maximum above for every patient, whatever their ancestry. A source the
-  # licence profile leaves out has no column and takes no part: GenomeIndia
-  # forbids commercial use without written permission, so it is read in the
-  # research profile only (see docs/indian-population-frequencies.md).
+  # Population data beside the gnomAD exomes. Each is a column of the
+  # annotated table (source name, underscore, column of its bundle). Its
+  # frequency joins the maximum above for every patient, whatever their
+  # ancestry. A source that is not loaded, or that the licence profile
+  # leaves out, has no column and takes no part.
+  #  - gnomad_joint: gnomAD's exomes and genomes counted together (public
+  #    domain). It sees what the exome capture missed.
+  #  - genomeindia: forbids commercial use without written permission, so it
+  #    is read in the research profile only
+  #    (docs/indian-population-frequencies.md).
   # `ancestries` lists the --ancestry codes for which the source also counts
-  # as the patient's own population in the report.
+  # as the patient's own population; `population_column` is the column
+  # holding the frequency in one gnomAD group.
   other_populations:
+    - {column: gnomad_joint_af_max, name: "gnomAD exomes and genomes together", population_column: "gnomad_joint_af_{group}"}
     - {column: genomeindia_af, name: "GenomeIndia, 9,768 Indian genomes", ancestries: [ind]}
   # --ancestry codes that are not gnomAD groups, and the gnomAD group read for them.
   ancestries:

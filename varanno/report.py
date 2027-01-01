@@ -57,6 +57,17 @@ def _name(r: dict) -> str:
     return f"{gene} {what}".strip()
 
 
+def _highest(r: dict) -> dict:
+    """Highest frequency in any gnomAD group: the exomes, or exomes and genomes together where that is loaded and higher."""
+    ex = r.get("gnomad_af_grpmax") if r.get("gnomad_af_grpmax") is not None else r.get("gnomad_af")
+    if r.get("gnomad_filter") not in (None, "", "PASS", "."):
+        ex = None                                   # a site the exomes failed: not a number to print
+    both = r.get("gnomad_joint_af_max")
+    if both is not None and (ex is None or both > ex):
+        return {"frequency_highest": _pct(both), "frequency_highest_population": POPULATIONS.get(r.get("gnomad_joint_grpmax") or "")}
+    return {"frequency_highest": _pct(ex), "frequency_highest_population": POPULATIONS.get(r.get("gnomad_grpmax") or "") if ex is not None else None}
+
+
 def _variant(r: dict, mode: str) -> dict:
     role = "tumour" if mode == "tumour" else "sample"
     own = r.get("patient_population")
@@ -83,8 +94,7 @@ def _variant(r: dict, mode: str) -> dict:
         "origin": r.get("origin"), "origin_basis": r.get("origin_basis"),
         "frequency_patient_population": _pct(r.get("patient_population_af")) if own else None,
         "frequency_indian_genomes": _pct(r.get("genomeindia_af")) if "genomeindia_af" in r else None,
-        "frequency_highest": _pct(r.get("gnomad_af_grpmax") if r.get("gnomad_af_grpmax") is not None else r.get("gnomad_af")),
-        "frequency_highest_population": POPULATIONS.get(r.get("gnomad_grpmax") or ""),
+        **_highest(r),
         "gene_disease": r.get("gencc_diseases"),
         "tier": r.get("amp_tier") if somatic else None,
         "tier_basis": r.get("amp_tier_basis") if somatic else None,

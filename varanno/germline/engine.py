@@ -95,6 +95,10 @@ def ba1_exception(row: Mapping, rules: dict) -> Optional[dict]:
     return None
 
 
+def _gnomad_site_failed(row: Mapping, rules: dict) -> bool:
+    return row.get("gnomad_filter") not in (None, "", "PASS", ".") and rules["frequency"].get("ignore_failed_sites", True)
+
+
 def population_max(row: Mapping, rules: dict) -> tuple[Optional[float], Optional[str]]:
     """The highest frequency of the variant in any population looked at, and
     the name of the data set that gave it when that is not gnomAD's own
@@ -107,8 +111,10 @@ def population_max(row: Mapping, rules: dict) -> tuple[Optional[float], Optional
     simply does not take part.
     """
     max_af = row.get("max_af")
-    if max_af is None:
+    if max_af is None and not _gnomad_site_failed(row, rules):
         # gnomAD's group-maximum frequency; fall back to the overall frequency.
+        # A site gnomAD itself marks as unreliable is not read at all; another
+        # source that saw the variant can still speak.
         max_af = row.get("gnomad_af_grpmax")
         if max_af is None:
             max_af = row.get("gnomad_af")
@@ -134,8 +140,12 @@ def patient_population_af(row: Mapping, ancestry: str, rules: dict) -> Optional[
     for it, whichever is higher. None when none of them has the variant."""
     pops = rules["frequency"].get("ancestries") or {}
     group = (pops.get(ancestry) or {}).get("gnomad", ancestry)
-    got = [row.get(f"gnomad_af_{group}")]
-    got += [row.get(s["column"]) for s in rules["frequency"].get("other_populations") or [] if ancestry in (s.get("ancestries") or [])]
+    got = [] if _gnomad_site_failed(row, rules) else [row.get(f"gnomad_af_{group}")]
+    for s in rules["frequency"].get("other_populations") or []:
+        if s.get("population_column"):
+            got.append(row.get(s["population_column"].format(group=group)))
+        if ancestry in (s.get("ancestries") or []):
+            got.append(row.get(s["column"]))
     got = [float(v) for v in got if v is not None]
     return max(got) if got else None
 
@@ -155,8 +165,9 @@ def frequency_evidence(max_af: Optional[float], gene: Optional[str], rules: dict
     f = _gene_rules(rules, gene)
     row = row or {}
     flt = row.get("gnomad_filter")
-    if flt not in (None, "", "PASS", ".") and f.get("ignore_failed_sites", True):
-        # gnomAD marks the site as unreliable: its frequency proves neither rarity nor commonness
+    if flt not in (None, "", "PASS", ".") and f.get("ignore_failed_sites", True) and (where is None or max_af is None):
+        # gnomAD marks the site as unreliable: its frequency proves neither rarity nor commonness.
+        # (When another population source has the variant, `where` names it and its frequency is used.)
         return [Evidence("frequency_not_used", 0, "frequency", f"the population data marks this site as failing quality filters ({flt})")]
     af = 0.0 if max_af is None else float(max_af)
     seen = f" (in {where})" if where else ""

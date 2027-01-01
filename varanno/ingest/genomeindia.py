@@ -9,8 +9,11 @@ tab-separated file per chromosome with no header line:
 that is chromosome, position (GRCh38), an unused identifier, reference
 allele, alternate allele and the frequency of the alternate allele among the
 9,768 unrelated people sequenced. The file gives one pooled frequency for all
-of India: no allele counts, no number of alleles examined, no quality flag
-and no breakdown by the project's 83 population groups.
+of India: no allele counts, no number of alleles examined and no breakdown
+by the project's 83 population groups. Chromosomes 1 to 22 only. The
+archive's README says the variants are those that passed the project's
+filters (QUAL >= 30, genotyped in >= 98% of samples, Hardy-Weinberg and
+allele-balance checks): a variant missing from the file is not proven absent.
 
 LICENCE. The terms of the project's database (https://ibdc.dbt.gov.in/gidb/terms.php,
 read 1 January 2027) forbid "commercial exploitation (including product

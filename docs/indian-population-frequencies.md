@@ -65,7 +65,12 @@ Evidence pages: <https://ibdc.dbt.gov.in/gidb/terms.php>,
   `gnomad_nhomalt_sas`), and reads gnomAD v4's own name for the highest
   filtering frequency (the old name left that column empty).
 
-Limits of the GenomeIndia file: one pooled frequency for the whole country
-(the 83 groups are not broken out, so a founder variant common in one
-community is diluted); no allele counts and no quality flags; insertions and
-deletions are stored as written, with shared bases trimmed.
+Limits of the GenomeIndia file: chromosomes 1 to 22 only (no X, Y or
+mitochondrial); one pooled frequency for the whole country (the 83 groups
+are not broken out, so a founder variant common in one community is
+diluted); no allele counts. Its README says the 129.9 million variants are
+those that passed the project's filters (call quality 30 or more, genotyped
+in 98% or more of the samples, Hardy-Weinberg and allele-balance checks), so
+a variant missing from the file may have been filtered out and is not
+proven absent from India. Insertions and deletions are stored as written,
+with shared bases trimmed.

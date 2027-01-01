@@ -71,6 +71,15 @@ sources:
       none of those is ingested.
     url: https://gnomad.broadinstitute.org
     reviewed: 2027-01-01
+  gnomad_joint:
+    layer: population-frequency
+    licence: CC0 1.0 (gnomAD terms of use)
+    commercial_use: "yes"
+    note: >-
+      gnomAD v4.1 joint sites files (exomes and genomes counted together),
+      read by position for coding exons only. Same terms as gnomad above.
+    url: https://gnomad.broadinstitute.org/downloads#v4-joint-freq-stats
+    reviewed: 2027-01-01
   genomeindia:
     layer: population-frequency
     licence: research and academic use; commercial use only with written permission of DBT (GI-DB terms of use)
