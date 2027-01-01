@@ -74,3 +74,25 @@ def test_report_escapes_text_and_refuses_other_tables(tmp_path):
     annotate(DATA / "sample.vcf", tmp_path / "bundles", tmp_path / "a.parquet")
     with pytest.raises(ValueError, match="not written by"):
         build(tmp_path / "a.parquet")
+
+
+def test_report_shows_variants_where_the_computed_class_is_more_severe(tmp_path):
+    """ClinVar (two stars) says benign, the computed evidence says likely
+    pathogenic: the variant must not vanish from the report."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from varanno.report import CLASH_TITLE
+
+    out = _run(tmp_path, ["P1"], [("chr1", "1000", ".", "G", "A", ".", ".", ".", "GT:AD:DP", "0/1:15,16:31"),
+                                  ("chr2", "42", ".", "C", "G", ".", ".", ".", "GT:AD:DP", "1/1:0,30:30")])
+    assert CLASH_TITLE not in [s["title"] for s in build(out)["sections"]]        # nothing to show: no extra section
+    t = pq.read_table(out)
+    rows = t.to_pylist()
+    i = next(n for n, r in enumerate(rows) if r["pos"] == 42)
+    rows[i] |= {"reported_class": "benign", "reported_basis": "ClinVar VCV1 (2 stars)", "germline_class": "likely_pathogenic"}
+    pq.write_table(pa.Table.from_pylist(rows, schema=t.schema), out)
+    rep = build(out)
+    clash = next(s for s in rep["sections"] if s["title"] == CLASH_TITLE)
+    assert [v["genomic"] for v in clash["variants"]] == ["chr2:42 C>G (GRCh38)"]
+    assert clash["variants"][0]["class"] == "benign" and clash["variants"][0]["computed_class"] == "likely_pathogenic"
+    assert CLASH_TITLE in to_html(rep)

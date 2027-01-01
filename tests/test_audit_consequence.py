@@ -45,3 +45,63 @@ def test_insertion_beside_the_start_codon_in_the_utr_stays_noncoding(strand):
     anchor = a - 1 if strand == "+" else a
     c = gm.annotate("1", anchor, g[anchor - 1], g[anchor - 1] + "C")
     assert c.consequence == "utr" and c.lof_type is None
+
+
+def _seleno(strand="+"):
+    """The toy gene with codon 30 turned into an in-frame TGA, as in a selenoprotein."""
+    from varanno.consequence import GeneModels, revcomp
+    gm, g, row = build(strand)
+    cds = row["cds_seq"]
+    new = cds[:87] + "TGA" + cds[90:]
+    row = dict(row, cds_seq=new)
+    g = list(g)
+    for i, b in zip(range(87, 90), "TGA"):
+        p = gpos(row, i)
+        g[p - 1] = b if strand == "+" else revcomp(b)
+    g = "".join(g)
+    row["exon_window_seqs"] = [g[s - 1 - 60:e + 60] for s, e in zip(row["exon_starts"], row["exon_ends"])]
+    return GeneModels([row]), g, row
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_selenocysteine_codon_is_not_a_stop(strand):
+    from varanno.consequence import revcomp, translate
+    gm, g, row = _seleno(strand)
+    t = gm.by_chrom["1"][0]
+    assert translate(t.seq)[29] == "U" and translate(t.seq).count("*") == 1
+
+    def call(i, base):
+        p = gpos(row, i)
+        return gm.annotate("1", p, g[p - 1], base if strand == "+" else revcomp(base))
+
+    # a change after the Sec codon gets its protein name (it got none before)
+    i = 40 * 3
+    c = call(i, next(b for b in "ACGT" if b != row["cds_seq"][i]))
+    assert c.hgvs_p is not None and c.hgvs_p.startswith("p.") and "41" in c.hgvs_p
+    # Sec to a real stop is a nonsense change (it was called silent)
+    c = call(88, "A")                                   # TGA -> TAA
+    assert c.consequence == "stop_gained" and c.lof_type == "nonsense" and c.hgvs_p == "p.Sec30Ter"
+    # Sec to cysteine is a missense change (it was called a stop-loss)
+    c = call(89, "C")                                   # TGA -> TGC
+    assert c.consequence == "missense" and c.hgvs_p == "p.Sec30Cys" and c.aa_change == "U30C"
+
+
+def test_start_codon_other_than_atg():
+    """37 MANE Select transcripts start at CTG, GTG or similar. A change that
+    leaves that codon as it is must not be called a start loss."""
+    from varanno.consequence import GeneModels
+    gm, g, row = build("+")
+    a = gpos(row, 0)
+    g2 = g[:a - 1] + "CTG" + g[a + 2:]
+    row = dict(row, cds_seq="CTG" + row["cds_seq"][3:], exon_window_seqs=[g2[s - 1 - 60:e + 60] for s, e in zip(row["exon_starts"], row["exon_ends"])])
+    gm = GeneModels([row])
+    assert gm.annotate("1", a + 1, "T", "C").consequence == "start_lost"          # CTG -> CCG
+    # inserting TG after the C keeps CTG as the first codon: a frameshift, not a start loss
+    c = gm.annotate("1", a, "C", "CTG")
+    assert c.consequence in ("frameshift", "stop_gained") and c.lof_type != "start_loss"
+
+
+def test_btd_exception_is_named_on_mane_select():
+    from varanno.germline.engine import load_rules
+    btd = next(x for x in load_rules()["frequency"]["ba1_exceptions"] if x["gene"] == "BTD")
+    assert btd["hgvs_c"] == "c.1270G>C" and btd["clinvar"] == 1900

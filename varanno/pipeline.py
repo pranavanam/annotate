@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 
 from .annotate import annotate
 from .germline.run import classify_file
+from .ingest.clinvar import stars_for
 from .somatic.run import classify_file as somatic_file
 from .somatic.run import load_knowledge
 from .vcf import sample_names
@@ -33,10 +34,19 @@ _SOMATIC = {"Oncogenic": "oncogenic", "Likely_oncogenic": "likely_oncogenic", "O
 
 def known_germline(row: dict) -> tuple[str | None, str | None]:
     sig, stars = row.get("clinvar_clnsig"), row.get("clinvar_stars")
-    cls = _GERMLINE.get((sig or "").split("|")[0].split(",")[0])
+    term = (sig or "").split("|")[0].split(",")[0]
+    cls = _GERMLINE.get(term)
     if cls and stars is not None and stars >= KNOWN_MIN_STARS:
-        return cls, f"ClinVar VCV{row.get('clinvar_variation_id')} ({stars} stars)"
+        basis = f"ClinVar VCV{row.get('clinvar_variation_id')} ({stars} stars)"
+        if sig != term:
+            # ClinVar said more than the class: "Pathogenic, low penetrance",
+            # "Pathogenic|risk factor". The reviewer must see the whole term.
+            basis += f": {sig.replace('_', ' ').replace('|', '; ')}"
+        return cls, basis
     return None, None
+
+
+KNOWN_SOMATIC_MIN_STARS = 1  # ClinVar somatic record: the submitter must at least have stated its criteria
 
 
 def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
@@ -45,8 +55,9 @@ def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
         if k["source"] == "civic" and k["record"].startswith("AID") and k["aa_change"] == aa:
             return k["strength"], f"CIViC assertion {k['record']}"
     cls = _SOMATIC.get(row.get("clinvar_oncogenicity") or "")
-    if cls:
-        return cls, f"ClinVar VCV{row.get('clinvar_variation_id')} (somatic classification)"
+    status = row.get("clinvar_onc_review_status")
+    if cls and stars_for(status) >= KNOWN_SOMATIC_MIN_STARS:
+        return cls, f"ClinVar VCV{row.get('clinvar_variation_id')} (somatic classification, {(status or '').replace('_', ' ')})"
     return None, None
 
 
