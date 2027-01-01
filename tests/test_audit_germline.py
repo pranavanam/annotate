@@ -95,3 +95,18 @@ def test_no_rarity_evidence_on_a_chromosome_whose_frequency_data_is_not_loaded(t
     rows = {r["input_id"]: r for r in pq.read_table(out).to_pylist()}
     assert rows["chr1:1000:G>A"]["germline_codes"] == "PM2_Supporting(+1)"
     assert rows["chr2:42:C>G"]["germline_codes"] == ""      # chromosome 2 was never loaded: not "absent"
+
+
+def test_two_predictors_never_give_the_same_criterion_twice():
+    """A variant that is intronic on MANE Select can carry a missense
+    predictor's score from another transcript. With a splice score as well it
+    got BP4 twice (seen in the hold-out re-run, January 2027)."""
+    from varanno.germline.engine import classify, load_rules
+    R = load_rules()
+    row = {"csq_gene": "G", "csq_consequence": "intron", "csq_intron_offset": 30, "alphamissense_am_pathogenicity": 0.03,
+           "openspliceai_ds_max": 0.01, "gnomad_af_grpmax": 0.0001}
+    codes = [e.code for e in classify(row, R, have_frequency_data=True).evidence]
+    assert codes.count("BP4") == 1
+    row |= {"alphamissense_am_pathogenicity": 0.999, "openspliceai_ds_max": 0.9}
+    codes = [e.code for e in classify(row, R, have_frequency_data=True).evidence]
+    assert codes.count("PP3") == 1 and "BP4" not in codes

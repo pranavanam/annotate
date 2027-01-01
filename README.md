@@ -205,17 +205,23 @@ Select transcript, and indels at exon edges that can be written two ways.
 **Germline hold-out.** Truth is every variant that ClinVar classifies
 pathogenic or benign in December 2026 and that was uncertain, conflicting or
 absent in December 2025. The engine sees no ClinVar classification of the
-variant, and PS1/PM5 only see the December 2025 release.
+variant, and PS1/PM5 only see the December 2025 release. Re-measured on
+1 January 2027 after the audit fixes, on freshly rebuilt bundles, under rules
+0.6 and again under 0.10 with identical results (output in
+`benchmarks/results/germline_holdout_stars*_rules010_audit.txt`; before the
+audit: `*_splice.txt`). PP2 needs gene constraint data that was not loaded in
+this run; with it the pathogenic row is 70.9% and 49.4% (see "Patient
+phenotype and family evidence" below).
 
 | | One star or more | Two stars or more |
 |---|---|---|
 | Variants scored | 208,329 | 9,986 |
-| Pathogenic variants called pathogenic or likely pathogenic | 71.5% (38,498 of 53,868) | 51.8% (1,766 of 3,412) |
-| Of our pathogenic calls, share that ClinVar agrees with | 99.65% | 99.61% |
-| Benign variants called benign or likely benign | 68.8% (106,233 of 154,461) | 63.5% (4,173 of 6,574) |
-| Of our benign calls, share that ClinVar agrees with | 99.86% | 99.55% |
-| Pathogenic called benign | 153 | 19 |
-| Benign called pathogenic | 137 | 7 |
+| Pathogenic variants called pathogenic or likely pathogenic | 70.4% (37,914 of 53,868) | 48.2% (1,645 of 3,412) |
+| Of our pathogenic calls, share that ClinVar agrees with (resolved variants only) | 99.65% | 99.58% |
+| Benign variants called benign or likely benign | 65.1% (100,532 of 154,461) | 61.9% (4,069 of 6,574) |
+| Of our benign calls, share that ClinVar agrees with (resolved variants only) | 99.89% | 99.63% |
+| Pathogenic called benign | 112 | 15 |
+| Benign called pathogenic | 135 | 7 |
 
 **How to read the hold-out numbers (audit, 1 January 2027).** Four things make
 these figures look better than a laboratory should expect in use:
@@ -224,7 +230,7 @@ these figures look better than a laboratory should expect in use:
   variants that ClinVar resolved to pathogenic or benign during the year. A
   confident call on a variant that laboratories still hold uncertain is not
   counted at all. `benchmarks/germline_holdout.py ... vus` now scores those
-  variants too; it has not been run on the full data yet.
+  variants too; the result is in the paragraph below.
 - The rule settings (the PM1 window, the splice cut-offs, the PVS1 default)
   were chosen while looking at this same hold-out. There is no untouched test
   set, so expect somewhat lower figures on new data.
@@ -234,20 +240,33 @@ these figures look better than a laboratory should expect in use:
   At one star a few large submitters dominate.
 - ClinVar is frozen at December 2025 for the engine, but ClinGen, GenCC,
   gnomAD and the predictors are the current copies.
-| Opposite calls, share of all | 0.14% | 0.26% |
+| Opposite calls, share of all | 0.12% | 0.22% |
 
-**Rule changes after this table was measured (audit, germline rules 0.6).**
-Read the table as rules 0.5; the re-run under rules 0.7 is at the end of
-"Patient phenotype and family evidence" below. Each change makes the
-engine more cautious:
+**Calls on variants that laboratories hold uncertain (new measure).** ClinVar
+gained 303,661 variants during the year that were first submitted as
+uncertain (one star or more). A random 17,658 of them were scored, splice
+scores included. The engine called 212 (1.2%) pathogenic or likely pathogenic
+and 151 (0.9%) benign or likely benign. Scaled to all 303,661 and put beside
+the table above, 90.9% of the engine's pathogenic calls and 97.4% of its
+benign calls on hold-out variants are ones a laboratory made too. These, not
+the 99.65% and 99.89% above, are the figures to quote for how often a
+reviewer will agree with a call. Of the 212, 166 are loss-of-function variants
+called on PVS1 with PM2, which is the open question of PVS1 strength in genes
+without a ClinGen dosage verdict; the rest are missense variants at residues
+with another pathogenic change (PM5 with PP3).
+
+One fix came after this run: PP3 or BP4 from the two predictors is now counted
+once for a variant that is not missense on MANE Select (one such variant in the
+17,658 sampled).
+
+What the audit changed in the rules (germline rules 0.6), all on the cautious
+side, which is why fewer variants are called than before:
 
 - The nine variants on ClinGen's BA1 exception list (Ghosh 2018; HFE
   p.Cys282Tyr, GJB2 p.Val37Ile, BTD p.Asp444His and six more) are no longer
   called benign on frequency.
 - A benign prediction (BP4) alone no longer gives likely benign when the
-  variant is also rare. Before, PM2 beside BP4 lifted the "prediction alone
-  stays uncertain" guard, so a rarer variant came out more benign than a
-  commoner one. Expect fewer likely benign missense calls than the table shows.
+  variant is also rare.
 - PP3 and PM1 together count for at most 4 points (Pejaver 2022).
 - No frequency evidence from a site gnomAD itself failed, none on a
   chromosome whose frequency data is not loaded (including the mitochondrion),
@@ -307,27 +326,26 @@ for the clinical geneticist to decide.
 for ClinVar records. Tiers come from CIViC and compare the best tier in any
 tumour type.
 
-Read this table with three cautions found in the audit (somatic rules 0.4;
-the table was measured with 0.2 and has not been re-run):
+Re-measured on 1 January 2027 with somatic rules 0.4, and with CIViC oncogenic
+records of the same protein change left out so a variant cannot vouch for
+itself (that exclusion moved the figures by a handful of variants). Read the
+table with two cautions:
 
-- When it was run, a CIViC oncogenic record of the same protein change still
-  scored the variant (OS1, 4 points). The benchmark script now leaves those
-  out, so the oncogenic rows will come out lower on the next run.
 - The truth is mostly two laboratories: one submitted 2,218 of ClinVar's 2,457
   oncogenicity records and one paediatric laboratory 1,497 of its 1,752
   clinical impact records (ClinVar submission summary, December 2026). CIViC
   submitted 10 of the 1,752, so tiers are close to independent of our source.
-- Rules tightened since: a stop-loss counts (OM2) only in a tumour
+- Rules tightened in the audit: a stop-loss counts (OM2) only in a tumour
   suppressor; a silent variant is benign evidence (SBP2) only with a splice
   prediction of no effect; frequency evidence is withheld where the
   frequency data does not look or failed its own filters.
 
 | | Commercial profile | Research profile (adds MSK-MET counts and AlphaMissense) |
 |---|---|---|
-| ClinVar oncogenic or likely, called oncogenic or likely by us | 49.2% (872 of 1,773) | 60.3% (1,070 of 1,773) |
+| ClinVar oncogenic or likely, called oncogenic or likely by us | 49.0% (869 of 1,773) | 60.5% (1,072 of 1,773) |
 | ClinVar uncertain, called oncogenic by us | 2.6% (16 of 617) | 3.2% (20 of 617) |
-| ClinVar Tier I, Tier I by us | 61.1% (460 of 753) | same |
-| ClinVar Tier I or II, Tier I or II by us | 62.6% (737 of 1,177) | same |
+| ClinVar Tier I, Tier I by us | 61.6% (464 of 753) | same |
+| ClinVar Tier I or II, Tier I or II by us | 63.1% (743 of 1,177) | same |
 
 Hotspot evidence and gene roles (20/20 rule) in the commercial profile come
 from TCGA: 205,322 open-access mutation calls in 740 cancer genes across

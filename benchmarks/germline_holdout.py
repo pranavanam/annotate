@@ -12,7 +12,8 @@ Precision here counts only variants that ClinVar resolved. With a sixth
 argument "vus", variants first submitted in the new release as uncertain are
 scored too and reported under "uncertain_in_clinvar": the share of those the
 engine calls pathogenic or benign is its over-call rate against laboratories.
-(Added by the January 2027 audit; not yet run on the full data.)
+Set VUS_SAMPLE to a Parquet of chrom, pos, ref, alt to score only those
+uncertain variants (for example the ones splice scores were computed for).
 "chroms" (comma separated) limits the run to chromosomes whose frequency
 data is loaded.
 """
@@ -64,9 +65,15 @@ if not os.path.exists(f"{kdir}/pathogenic_aa/old/data.parquet"):
         os.symlink(os.path.dirname(p["ensembl"]), f"{kdir}/genemodels/v")
     build_pathogenic_aa(kdir, "old", gm=gm, clinvar_parquet=old)
 known = KnownMissense.load(f"{kdir}/pathogenic_aa/old/data.parquet")
-tab, by_csq, codes, wrong_benign, points = Counter(), Counter(), Counter(), Counter(), Counter()
+tab, by_csq, codes, wrong_benign, vus_called, points = Counter(), Counter(), Counter(), Counter(), Counter(), Counter()
+vus_keep, vus_all = None, 0
+if os.environ.get("VUS_SAMPLE"):
+    vus_keep = set(duckdb.sql(f"SELECT chrom,pos,ref,alt FROM read_parquet('{os.environ['VUS_SAMPLE']}')").fetchall())
 for r in rows:
     d = dict(zip(cols, r))
+    vus_all += d["new_class"] == "VUS"
+    if vus_keep is not None and d["new_class"] == "VUS" and (d["chrom"], d["pos"], d["ref"], d["alt"]) not in vus_keep:
+        continue
     if len(d["ref"]) > 300 or len(d["alt"]) > 300:
         continue
     c = gm.annotate(d["chrom"], d["pos"], d["ref"], d["alt"])
@@ -84,6 +91,8 @@ for r in rows:
     by_csq[(kind, d["new_class"], call)] += 1
     for e in res.evidence:
         codes[(d["new_class"], e.code)] += 1
+    if d["new_class"] == "VUS" and call != "VUS":
+        vus_called[(call, kind, "+".join(sorted(e.code for e in res.evidence if e.points)))] += 1
     if d["new_class"] == "P" and call == "B":
         wrong_benign[(kind, "+".join(sorted(e.code for e in res.evidence)))] += 1
 g = lambda a, b: tab.get((a, b), 0)
@@ -99,14 +108,14 @@ out = {
 }
 if with_vus:
     V = sum(g("VUS", x) for x in ("P", "B", "VUS"))
+    w = vus_all / V if V else 0            # each scored uncertain variant stands for this many (1 unless a sample was scored)
+    vp, vb = g("VUS", "P") * w, g("VUS", "B") * w
     out["uncertain_in_clinvar"] = {
-        "n": V, "called_pathogenic": g("VUS", "P"), "called_benign": g("VUS", "B"), "left_uncertain": g("VUS", "VUS"),
-        "share_called": round((g("VUS", "P") + g("VUS", "B")) / V, 4) if V else None,
-        # of all our pathogenic calls on hold-out variants, the share a laboratory also called pathogenic
-        "pathogenic_calls_confirmed_counting_uncertain": round(g("P", "P") / (g("P", "P") + g("B", "P") + g("VUS", "P")), 4)
-        if g("P", "P") + g("B", "P") + g("VUS", "P") else None,
-        "benign_calls_confirmed_counting_uncertain": round(g("B", "B") / (g("B", "B") + g("P", "B") + g("VUS", "B")), 4)
-        if g("B", "B") + g("P", "B") + g("VUS", "B") else None,
+        "in_hold_out": vus_all, "scored": V, "called_pathogenic": g("VUS", "P"), "called_benign": g("VUS", "B"), "left_uncertain": g("VUS", "VUS"),
+        "share_called_pathogenic": round(g("VUS", "P") / V, 4) if V else None, "share_called_benign": round(g("VUS", "B") / V, 4) if V else None,
+        # of all our calls on hold-out variants, the share a laboratory made too; the scored sample is scaled up to the whole set
+        "pathogenic_calls_confirmed_counting_uncertain": round(g("P", "P") / (g("P", "P") + g("B", "P") + vp), 4) if g("P", "P") + g("B", "P") + vp else None,
+        "benign_calls_confirmed_counting_uncertain": round(g("B", "B") / (g("B", "B") + g("P", "B") + vb), 4) if g("B", "B") + g("P", "B") + vb else None,
     }
 print(json.dumps(out, indent=2))
 # What further evidence of a given strength would change: variants left
@@ -120,6 +129,10 @@ for k, v in sorted(by_csq.items()):
 print("pathogenic called benign, by consequence and evidence:")
 for k, v in sorted(wrong_benign.items()):
     print("  ", k, v)
+if vus_called:
+    print("uncertain in ClinVar, called by us (call, consequence, evidence), 40 most common:")
+    for k, v in vus_called.most_common(40):
+        print("  ", k, v)
 print("evidence codes by truth class:")
 for k, v in sorted(codes.items()):
     print("  ", k, v)
