@@ -373,7 +373,7 @@ repeats them at shifted positions to reach the size of a whole genome.
 | Variants | Before | Now | Peak memory before | Peak memory now |
 |---|---|---|---|---|
 | 100,000 (an exome is 30,000 to 100,000) | 46 s | 19 s | 0.9 GB | 0.9 GB |
-| 1,000,000 | 114 s | 53 s | 4.9 GB | 3.7 GB |
+| 1,000,000 | 114 s | 56 s | 4.9 GB | 3.4 GB |
 | 4,900,000 (a whole genome) | not measured | 3 min 35 s | not measured | 7.8 GB |
 
 The results of the 100,000 and 1,000,000 variant runs are the same rows
