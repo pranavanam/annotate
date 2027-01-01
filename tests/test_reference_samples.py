@@ -129,12 +129,13 @@ def test_reanalysis_repeats_every_saved_setting(tmp_path, monkeypatch):
     import inspect
     from varanno import compare, pipeline
     old = tmp_path / "old.parquet"
-    settings = {"profile": "research", "genome": "g.fa", "cnv": "t.cns", "fusions": "f.tsv", "sv": "sv.vcf", "purity": 0.6, "ploidy": 3.0,
+    settings = {"profile": "research", "genome": "g.fa", "cnv": "t.cns", "fusions": "f.tsv", "sv": "sv.vcf", "hrd_segments": "h.seg", "msi_result": "m.txt", "purity": 0.6, "ploidy": 3.0,
                 "germline_cnv": "g.vcf", "include_filtered": True}
     (tmp_path / "old.parquet.run.json").write_text(json.dumps({"profile": "research", "run": {
         "samples": {"tumour": "T", "normal": "N"}, "ancestry": "sas", "tumour_type": "x", "regions": "r.bed", "settings": settings}}))
     accepted = set(inspect.signature(pipeline.run).parameters)
     got = {}
+    monkeypatch.setattr(compare, "_run_takes", lambda: accepted)
     monkeypatch.setattr(pipeline, "run", lambda *a, **k: got.update(k))
     monkeypatch.setattr(compare, "diff", lambda a, b: {})
     compare.reanalyse(old, "s.vcf", tmp_path, tmp_path / "new.parquet")
