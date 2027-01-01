@@ -225,3 +225,10 @@ def test_report_uses_the_sex_check():
     v = _variant(row | {"sample_gt": "het", "sample_dp": 26, "sample_alt_reads": 8, "sample_vaf": 0.31}, "germline", None, male=True)
     assert "single X chromosome of a male" in v["call_caution"]
     assert _variant(row | {"sample_gt": "het", "sample_dp": 26, "sample_alt_reads": 8, "sample_vaf": 0.31}, "germline", None, male=False)["call_caution"] is None
+
+
+def test_report_says_when_no_splice_predictions_were_loaded():
+    from varanno.report import _splice_limits
+    assert _splice_limits([]) == []
+    assert "No splice predictions" in _splice_limits([{"chrom": "1"}, {"chrom": "2", "openspliceai_ds_max": None}])[0]
+    assert _splice_limits([{"chrom": "1"}, {"chrom": "2", "openspliceai_ds_max": 0.0}]) == []

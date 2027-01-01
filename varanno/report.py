@@ -324,6 +324,22 @@ def _sex_limits(sx: dict | None) -> list[str]:
     return []
 
 
+_SPLICE_COLUMNS = ("spliceai_ds_max", "openspliceai_ds_max")
+
+
+def _splice_limits(rows: list[dict]) -> list[str]:
+    """Say so when the run had no splice predictions: without them a variant
+    that disturbs splicing away from the two bases at an exon's edge is not
+    recognised, and silent or intronic variants get no benign evidence."""
+    if not rows:
+        return []
+    scored = sum(1 for r in rows if any(r.get(c) is not None for c in _SPLICE_COLUMNS))
+    if scored == 0:
+        return ["No splice predictions were loaded for this sample: variants that disturb splicing outside the two bases at each exon edge "
+                "are not recognised, and silent and intronic variants were classified without splice evidence either way."]
+    return []
+
+
 def _input_limits(meta: dict, covered: set | None) -> list[str]:
     i, out = _input_summary(meta, covered), []
     if i["records_failing_caller_filters"]:
@@ -456,7 +472,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             + "Symbolic records such as <DEL> are not interpreted. "
             "Each gene is read on its MANE Select transcript only: a change that is silent or intronic there can alter the protein of another transcript.",
             _patient_limit(run),
-        ] + _input_limits(meta, covered) + _sex_limits(sx),
+        ] + _input_limits(meta, covered) + _splice_limits(all_rows) + _sex_limits(sx),
     }
     # papers, open trials and drug labels for the listed variants, when `varanno evidence` has been run
     return _evidence.attach(rep, result_parquet)
