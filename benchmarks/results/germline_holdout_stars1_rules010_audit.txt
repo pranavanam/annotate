@@ -41,6 +41,11 @@
     "benign_calls_confirmed_counting_uncertain": 0.9738
   }
 }
+uncertain variants that would become likely pathogenic with added evidence (points added: pathogenic, benign):
+   +1 5884 78
+   +2 6889 168
+   +3 11607 448
+   +4 13347 2496
 by consequence (kind, truth, call):
    ('intron', 'B', 'B') 21707
    ('intron', 'B', 'VUS') 20643
@@ -98,7 +103,7 @@ uncertain in ClinVar, called by us (call, consequence, evidence), 40 most common
    ('P', 'loss of function', 'PM2_Supporting+PVS1') 161
    ('B', 'synonymous', 'BP4+BP7+PM2_Supporting') 62
    ('B', 'intron', 'BP4+BP7') 48
-   ('B', 'intron', 'BP4+BP7+PM2_Supporting') 20
+   ('B', 'intron', 'BP4+BP7+PM2_Supporting') 21
    ('P', 'missense', 'PM2_Supporting+PM5_Supporting+PP3') 19
    ('B', 'synonymous', 'BP4+BP7') 14
    ('P', 'missense', 'PM2_Supporting+PM5+PP3') 9
@@ -108,17 +113,17 @@ uncertain in ClinVar, called by us (call, consequence, evidence), 40 most common
    ('P', 'missense', 'PM1+PM2_Supporting+PM5+PP3') 5
    ('B', 'splice_region', 'BP4+BP7+PM2_Supporting') 5
    ('P', 'missense', 'PM2_Supporting+PP3+PS1_Moderate') 2
-   ('B', 'intron', 'BP4+BP4+BP7+PM2_Supporting') 1
    ('B', 'missense', 'BA1') 1
    ('P', 'missense', 'PM1_Supporting+PM2_Supporting+PM5+PP3') 1
 evidence codes by truth class:
    ('B', 'BA1') 1614
-   ('B', 'BP4') 134303
+   ('B', 'BP4') 134238
    ('B', 'BP7') 98918
    ('B', 'PM1') 54
    ('B', 'PM1_Supporting') 120
    ('B', 'PM1_not_counted') 3
    ('B', 'PM2_Supporting') 104794
+   ('B', 'PM4') 260
    ('B', 'PM5') 13
    ('B', 'PM5_Supporting') 37
    ('B', 'PP3') 3056
@@ -133,10 +138,11 @@ evidence codes by truth class:
    ('P', 'PM1') 766
    ('P', 'PM1_Supporting') 1257
    ('P', 'PM1_not_counted') 1287
-   ('P', 'PM2_Supporting') 52501
+   ('P', 'PM2_Supporting') 52511
+   ('P', 'PM4') 401
    ('P', 'PM5') 1083
    ('P', 'PM5_Supporting') 1482
-   ('P', 'PP3') 6751
+   ('P', 'PP3') 6749
    ('P', 'PS1') 94
    ('P', 'PS1_Moderate') 147
    ('P', 'PVS1') 36350
@@ -144,12 +150,13 @@ evidence codes by truth class:
    ('P', 'PVS1_Strong') 3508
    ('P', 'PVS1_Supporting') 228
    ('VUS', 'BA1') 1
-   ('VUS', 'BP4') 7277
+   ('VUS', 'BP4') 7250
    ('VUS', 'BP7') 150
    ('VUS', 'PM1') 112
    ('VUS', 'PM1_Supporting') 268
    ('VUS', 'PM1_not_counted') 83
    ('VUS', 'PM2_Supporting') 15554
+   ('VUS', 'PM4') 153
    ('VUS', 'PM5') 24
    ('VUS', 'PM5_Supporting') 86
    ('VUS', 'PP3') 3445

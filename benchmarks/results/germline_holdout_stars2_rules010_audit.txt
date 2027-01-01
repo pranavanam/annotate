@@ -29,6 +29,11 @@
   "precision_of_pathogenic_calls": 0.9958,
   "precision_of_benign_calls": 0.9963
 }
+uncertain variants that would become likely pathogenic with added evidence (points added: pathogenic, benign):
+   +1 513 1
+   +2 709 7
+   +3 1115 23
+   +4 1429 114
 by consequence (kind, truth, call):
    ('intron', 'B', 'B') 654
    ('intron', 'B', 'VUS') 702
@@ -68,11 +73,12 @@ pathogenic called benign, by consequence and evidence:
    ('synonymous', 'BP4+BP7') 1
 evidence codes by truth class:
    ('B', 'BA1') 213
-   ('B', 'BP4') 5427
+   ('B', 'BP4') 5424
    ('B', 'BP7') 3856
    ('B', 'PM1') 9
    ('B', 'PM1_Supporting') 23
    ('B', 'PM2_Supporting') 3016
+   ('B', 'PM4') 26
    ('B', 'PM5') 6
    ('B', 'PM5_Supporting') 10
    ('B', 'PP3') 147
@@ -87,10 +93,11 @@ evidence codes by truth class:
    ('P', 'PM1') 168
    ('P', 'PM1_Supporting') 252
    ('P', 'PM1_not_counted') 216
-   ('P', 'PM2_Supporting') 3159
+   ('P', 'PM2_Supporting') 3160
+   ('P', 'PM4') 32
    ('P', 'PM5') 230
    ('P', 'PM5_Supporting') 313
-   ('P', 'PP3') 1164
+   ('P', 'PP3') 1162
    ('P', 'PS1') 17
    ('P', 'PS1_Moderate') 24
    ('P', 'PVS1') 1356

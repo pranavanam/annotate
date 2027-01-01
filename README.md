@@ -206,8 +206,12 @@ Select transcript, and indels at exon edges that can be written two ways.
 pathogenic or benign in December 2026 and that was uncertain, conflicting or
 absent in December 2025. The engine sees no ClinVar classification of the
 variant, and PS1/PM5 only see the December 2025 release. Re-measured on
-1 January 2027 with germline rules 0.6 (after the audit fixes); the figures
-from before the audit are in `benchmarks/results/germline_holdout_stars*_splice.txt`.
+1 January 2027 after the audit fixes, on freshly rebuilt bundles, under rules
+0.6 and again under 0.10 with identical results (output in
+`benchmarks/results/germline_holdout_stars*_rules010_audit.txt`; before the
+audit: `*_splice.txt`). PP2 needs gene constraint data that was not loaded in
+this run; with it the pathogenic row is 70.9% and 49.4% (see "Patient
+phenotype and family evidence" below).
 
 | | One star or more | Two stars or more |
 |---|---|---|
