@@ -243,7 +243,9 @@ def test_common_variants_skip_the_full_text_search_and_drop_duplicate_preprints(
     hits.append(paper("PPR1", "BRAF V600E study 2", "Melanoma.", types=("Preprint",), source="PPR"))
     fx, web = fetcher([(["europepmc", "/search"], 200, {"hitCount": 9, "resultList": {"result": hits}})], tmp_path)
     r = literature.search(V600E, fx, ["melanoma"])
-    assert r["searched"]["full_text_query"] is None and len(web.calls) == 1
+    assert r["searched"]["full_text_query"] is None and len(web.calls) == 2                # the second is the residue-only search
+    assert 'TITLE_ABS:"codon 600"' in r["searched"]["residue_query"] and 'TITLE_ABS:"BRAFV600E"' in r["searched"]["title_abstract_query"]
+    assert r["residue"]["papers"] == []                                                    # the same papers are not listed twice
     assert len(r["papers"]) == 8 and all(p["names_tumour_type"] for p in r["papers"]) and r["counts"]["by_type"] == {"review": 1}
     assert all("preprint" not in p["types"] for p in r["papers"])
 
@@ -260,3 +262,46 @@ def test_evidence_sources_are_registered_with_their_licence():
     for s in ("europepmc", "clinicaltrials_gov", "openfda"):
         assert reg[s].allowed("commercial"), s
     assert not reg["litvar"].allowed("commercial") and reg["litvar"].allowed("research")
+
+
+def test_eu_indications_are_read_from_the_ema_table(tmp_path):
+    from fakes import medicine
+    from varanno.evidence import ema
+    rows = [medicine("EMEA/H/C/1", "osimertinib", "Tagrisso", "Tagrisso as monotherapy is indicated for:  the adjuvant treatment of adult patients with non-small cell lung cancer "
+                     "(NSCLC) whose tumours have EGFR exon 19 deletions or exon 21 (L858R) substitution mutations (see section 5.1). the treatment of EGFR T790M mutation-positive NSCLC."),
+            medicine("EMEA/H/C/2", "gefitinib", "Iressa", "Iressa is indicated for adults with non-small-cell lung cancer with activating mutations of epidermal-growth-factor-receptor tyrosine kinase."),
+            medicine("EMEA/H/C/3", "gefitinib", "Gefitinib Generic", "Adults with non-small-cell lung cancer with activating mutations of EGFR-TK.", generic="Yes"),
+            medicine("EMEA/H/C/4", "cemiplimab", "Libtayo", "First-line treatment of adult patients with non-small cell lung cancer expressing PD-L1, with no EGFR, ALK or ROS1 aberrations."),
+            medicine("EMEA/H/C/5", "oldinib", "Oldin", "Lung cancer with EGFR L858R mutation.", status="Withdrawn"),
+            medicine("EMEA/V/C/6", "dogdrug", "Dogdrug", "Dogs with EGFR L858R mutation.", category="Veterinary")]
+    fx, web = fetcher([("medicines_json", 200, {"data": rows})], tmp_path)
+    L858R = target("EGFR", aa_change="L858R", aliases={"EGFR": ["HER1"]})
+    r = ema.for_variant(L858R, fx, "lung adenocarcinoma", known_therapies=["Osimertinib"])
+    assert r["regulator"] == "EMA (European Union)" and len(web.calls) == 1 and "L858R" not in web.calls[0]      # the whole table is read; nothing about the variant is sent
+    got = {i["drug"]: i for i in r["indications"]}
+    assert list(got) == ["osimertinib", "gefitinib"]                                   # the exact variant first; withdrawn, veterinary and generic rows left out
+    assert got["osimertinib"]["match"]["level"] == "variant" and "L858R" in got["osimertinib"]["match"]["sentence"] and got["osimertinib"]["names_tumour_type"]
+    assert got["osimertinib"]["in_curated_evidence"] is True and got["gefitinib"]["in_curated_evidence"] is False
+    assert got["gefitinib"]["brand"] == "Iressa" and got["gefitinib"]["match"]["level"] == "gene_mutation"      # gene spelled out in full is still recognised
+    assert "epidermal-growth-factor-receptor tyrosine kinase" in got["gefitinib"]["match"]["sentence"]         # and quoted as published
+    assert got["osimertinib"]["approval"]["first_approved"] == "2020-02-01" and got["osimertinib"]["link"].startswith("https://www.ema.europa.eu/")
+    assert [i["drug"] for i in r["restrictions"]] == ["cemiplimab"]
+
+
+def test_eu_watch_lists_new_authorisations_and_opinions_naming_a_gene(tmp_path):
+    from fakes import medicine
+    from varanno.evidence import ema
+    rows = [medicine("EMEA/H/C/1", "newrafenib", "Newraf", "Melanoma with a BRAF V600 mutation.", authorised="15/11/2026"),
+            medicine("EMEA/H/C/2", "dabrafenib", "Tafinlar", "Melanoma with a BRAF V600 mutation.", authorised="26/08/2013"),
+            medicine("EMEA/H/C/3", "soonrafenib", "Soonraf", "Colorectal cancer with BRAF V600E mutation.", authorised="", status="Opinion", opinion="12/12/2026"),
+            medicine("EMEA/H/C/4", "statin", "Chol", "Hypercholesterolaemia.", authorised="20/11/2026")]
+    post = [{"category": "Human", "ema_product_number": "EMEA/H/C/2", "post_authorisation_opinion_status": "Positive", "post_authorisation_opinion_date": "10/12/2026",
+             "medicine_url": "https://www.ema.europa.eu/en/medicines/human/variation/tafinlar"}]
+    fx, _ = fetcher([("post_authorisation", 200, {"data": post}), ("medicines_json", 200, {"data": rows})], tmp_path)
+    r = ema.watch("2026-10-01", "2026-12-31", {"BRAF": ["B-RAF"]}, fx, known={"BRAF": {"dabrafenib"}})
+    assert r["searched"]["with_activity_in_period"] == 4
+    assert [(e["date"], e["drug"], e["kind"].split(",")[0]) for e in r["events"]] == [
+        ("2026-12-12", "soonrafenib", "positive opinion"), ("2026-12-10", "dabrafenib", "positive opinion on a change to the indication"),
+        ("2026-11-15", "newrafenib", "new authorisation")]
+    assert [e["biomarkers"][0]["new_to_knowledge_base"] for e in r["events"]] == [True, False, True]
+    assert r["events"][1]["link"].endswith("/variation/tafinlar")

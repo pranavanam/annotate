@@ -60,3 +60,11 @@ def paper(pid, title, abstract, licence=None, types=("Journal Article",), year=2
     if pmcid:
         r["pmcid"] = pmcid
     return r
+
+
+def medicine(number, inn, brand, indication, authorised="01/02/2020", status="Authorised", generic="No", opinion="", decision="", category="Human"):
+    return {"category": category, "name_of_medicine": brand, "ema_product_number": number, "medicine_status": status, "opinion_status": "Positive" if opinion else "",
+            "international_non_proprietary_name_common_name": inn, "therapeutic_indication": indication, "generic": generic, "biosimilar": "No",
+            "conditional_approval": "No", "marketing_authorisation_developer_applicant_holder": "Test Pharma", "marketing_authorisation_date": authorised,
+            "opinion_adopted_date": opinion, "european_commission_decision_date": decision, "last_updated_date": "10/09/2026", "first_published_date": "01/01/2020",
+            "medicine_url": f"https://www.ema.europa.eu/en/medicines/human/EPAR/{brand.lower()}"}

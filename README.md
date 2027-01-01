@@ -98,13 +98,13 @@ drops variants the named samples do not carry.
 
 `varanno evidence` looks up, for each reportable variant of a `run` table,
 what has been published, which open trials ask for it and which US drug labels
-name it. `varanno report` then shows the result under each variant in three
-labelled sections, with a list of every source, request and retrieval time at
+and EU authorised indications name it. `varanno report` then shows the result
+under each variant in four labelled sections, with a list of every source, request and retrieval time at
 the end of the report.
 
     varanno evidence sample.parquet --country India   # writes sample.parquet.evidence.json
     varanno report sample.parquet --out report.html   # picks the evidence file up
-    varanno approvals --since 2026-09-01              # FDA approvals and new indications naming a gene
+    varanno approvals --since 2026-09-01              # FDA and EMA approvals and new indications naming a gene
 
 Three rules hold throughout (`varanno/evidence/`):
 
@@ -126,6 +126,8 @@ Sources (licences recorded in `varanno/sources.yaml`):
 | Europe PMC | papers naming the variant; full text only of open-access articles; quotes only from CC BY and CC0 articles | metadata freely reusable, text under each article's licence |
 | ClinicalTrials.gov API v2 | open interventional trials by gene, variant and tumour type, with sites in the chosen country | free to use with credit and the retrieval date |
 | openFDA drug labels and Drugs@FDA | indications and restrictions naming the biomarker; first approval and latest indication change | CC0 |
+| EMA medicines tables | EU authorised indications and restrictions naming the biomarker; new authorisations and opinions | reuse allowed, commercial included, with EMA named as the source |
+| CDSCO (India) | not used | site not reachable from the build environment; PDF lists without a stated reuse licence, marked `confirm` |
 | LitVar / PubTator | not used | no explicit licence statement found, marked `confirm` |
 
 `varanno approvals` reads every application with an approval or efficacy
@@ -133,17 +135,23 @@ supplement in the period, opens the current label and lists those whose
 indication names a cancer gene, marking drugs the curated therapy evidence does
 not yet hold. That is how a new approval reaches the report before the curated
 knowledge base catches up. An `OPENFDA_API_KEY` in the environment lifts the
-public rate limit (without it a four-month window takes a few minutes).
+public rate limit (without it a four-month window takes a few minutes). For
+the European Union the same command reads the EMA tables: new authorisations,
+positive opinions on new medicines and positive opinions on changes to an
+indication (`--regulator fda,ema`).
 
 Measured against curation (`benchmarks/literature_recall.py`, 1 January 2027):
 of 208 papers that CIViC curators cite for ten well-known variants, the
-title-and-abstract search reaches 114 (54.8%) and 142 (68.3%) with open full
-text. The rest name the variant only in a table, a figure or full text that is
-not open access, which no openly licensed search can read. Those papers still
+title-and-abstract search reaches 121 (58.2%), 146 (70.2%) with open full text
+and 151 (72.6%) with papers that name only the residue ("KRAS codon 12"), which
+are listed apart. Of the 102 cited papers whose full text Europe PMC holds, 98
+are found. The rest name the variant only in a table, a figure or full text that
+is not open access, which no openly licensed search can read. Those papers still
 reach the report through the curated evidence rows, so the two lists complement
 each other; the literature section is not a complete bibliography.
 
-Limits: approvals are United States only (no EMA or CDSCO source yet). Matching
+Limits: approvals cover the United States and centrally authorised EU
+medicines; Indian (CDSCO) approvals are not covered yet. Matching
 is by text, which is why the matched sentence is always shown and eligibility
 must be confirmed in the trial record. Fusions and copy-number findings are not
 searched yet. Germline-only runs get literature only.

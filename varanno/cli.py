@@ -67,13 +67,14 @@ def main(argv=None) -> int:
     ev = sub.add_parser("evidence", help="search literature, open trials and FDA labels for the variants a report lists")
     ev.add_argument("result", help="table written by `run`; the searches are saved beside it as .evidence.json")
     ev.add_argument("--country", help="list trial sites in this country first, e.g. India")
-    ev.add_argument("--only", help="comma-separated: literature,trials,approvals")
+    ev.add_argument("--only", help="comma-separated: literature,trials,approvals,approvals_eu")
     ev.add_argument("--cache", help="folder for saved answers; default is beside the result")
     ev.add_argument("--offline", action="store_true", help="answer from the cache only")
     ev.add_argument("--max-variants", type=int, default=60)
     ev.add_argument("--bundles", help="bundles folder: with the Disease Ontology loaded, parent tumour types are searched too")
 
-    aw = sub.add_parser("approvals", help="FDA approvals and new indications in a date range whose label names a gene")
+    aw = sub.add_parser("approvals", help="FDA and EMA approvals and new indications in a date range whose indication names a gene")
+    aw.add_argument("--regulator", default="fda,ema", help="comma-separated: fda,ema")
     aw.add_argument("--since", required=True, help="YYYY-MM-DD")
     aw.add_argument("--until", help="YYYY-MM-DD; default today")
     aw.add_argument("--bundles", default="bundles", help="for the genes and therapies already in the knowledge base")
@@ -176,7 +177,7 @@ def main(argv=None) -> int:
                                  max_variants=args.max_variants, bundle_root=args.bundles), indent=2))
     elif args.cmd == "approvals":
         from .evidence.watch import run_watch
-        print(json.dumps(run_watch(args.since, args.until, args.bundles, args.out, args.cache), indent=2))
+        print(json.dumps(run_watch(args.since, args.until, args.bundles, args.out, args.cache, regulators=tuple(args.regulator.split(","))), indent=2))
     elif args.cmd == "reanalyse":
         from .compare import reanalyse, sweep
         if args.all:

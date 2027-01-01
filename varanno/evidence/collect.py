@@ -17,14 +17,14 @@ import pyarrow.parquet as pq
 
 from ..bundle import find_bundles
 from ..registry import load_registry
-from . import approvals, literature, trials
+from . import approvals, ema, literature, trials
 from .fetch import FetchError, Fetcher
 from .literature import WEEK
 from .mentions import from_row, load_aliases
 
 SCHEMA = 1
-KINDS = ("literature", "trials", "approvals")
-SOURCE_OF = {"literature": "europepmc", "trials": "clinicaltrials_gov", "approvals": "openfda"}
+KINDS = ("literature", "trials", "approvals", "approvals_eu")
+SOURCE_OF = {"literature": "europepmc", "trials": "clinicaltrials_gov", "approvals": "openfda", "approvals_eu": "ema"}
 P_LP = ("pathogenic", "likely_pathogenic")
 ONC = ("oncogenic", "likely_oncogenic")
 
@@ -102,6 +102,8 @@ def collect(result_parquet, out=None, country: str | None = None, cache_dir=None
                             lit_fx.max_age = old
                     elif k == "trials":
                         memo[key] = trials.match(t, tumour_type, fx, country, tumour_terms=tumour_terms)
+                    elif k == "approvals_eu":
+                        memo[key] = ema.for_variant(t, fx, tumour_type, tumour_terms, known_therapies=_therapies(r))
                     else:
                         memo[key] = approvals.for_variant(t, fx, tumour_type, tumour_terms, known_therapies=_therapies(r))
                 except FetchError as e:
@@ -135,6 +137,8 @@ def collect(result_parquet, out=None, country: str | None = None, cache_dir=None
             summary[k] = {"papers_naming_a_variant": sum(g["counts"]["named_in_title_or_abstract"] + (g["counts"].get("named_in_full_text_read_here") or 0) for g in got)}
         elif k == "trials":
             summary[k] = {"trials_asking_for_an_alteration": sum(g["counts"]["asks_for_alteration"] for g in got)}
+        elif k == "approvals_eu":
+            summary[k] = {"authorised_indications": sum(len(g["indications"]) for g in got)}
         else:
             summary[k] = {"labelled_indications": sum(len(g["indications"]) for g in got)}
     return summary

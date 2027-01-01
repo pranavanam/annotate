@@ -20,6 +20,8 @@ ATTRIBUTION = {
                           "they are current as of the search date shown, not today.",
     "openfda": "Drug label text and approval dates from openFDA (open.fda.gov), U.S. Food and Drug Administration. Data provided by the U.S. Food and Drug Administration. "
                "Labels are those in force in the United States on the search date.",
+    "ema": "Therapeutic indications and authorisation dates from the European Medicines Agency (ema.europa.eu), reproduced with EMA named as the source. "
+           "Centrally authorised medicines only, as published on the search date.",
 }
 LEVEL_WORDS = {"variant": "names this variant", "residue": "names this residue, any change", "exon_class": "names this exon and kind of change",
                "gene_mutation": "names mutations of the gene in general"}
@@ -72,7 +74,7 @@ def attach(rep: dict, result_parquet, papers: int = 6, trials: int = 8, labels: 
                 continue
             found += 1
             pub = {"names_searched": e.get("names_searched"), "gene_names_searched": e.get("gene_names_searched")}
-            for k in ("literature", "trials", "approvals"):
+            for k in ("literature", "trials", "approvals", "approvals_eu"):
                 if k in e:
                     pub[k] = _strip(e[k])
             lit, tr, ap = pub.get("literature"), pub.get("trials"), pub.get("approvals")
@@ -85,9 +87,10 @@ def attach(rep: dict, result_parquet, papers: int = 6, trials: int = 8, labels: 
                 tr["trials"] = tr["trials"][:trials]
                 tr["conflicting"] = tr.get("conflicting", [])[:3]
                 tr["excluding"] = tr.get("excluding", [])[:3]
-            if ap and "indications" in ap:
-                ap["indications_not_shown"] = max(0, len(ap["indications"]) - labels)
-                ap["indications"] = ap["indications"][:labels]
+            for ap in (ap, pub.get("approvals_eu")):
+                if ap and "indications" in ap:
+                    ap["indications_not_shown"] = max(0, len(ap["indications"]) - labels)
+                    ap["indications"] = ap["indications"][:labels]
             v["published_evidence"] = pub
     rep["evidence"] = {
         "searched_at": ev.get("generated_at"), "oldest_answer_used": ev.get("oldest_answer_used"), "age_days": age,
@@ -100,7 +103,7 @@ def attach(rep: dict, result_parquet, papers: int = 6, trials: int = 8, labels: 
     rep["limits"].append(
         "Papers, trials and drug labels are found by matching the names of the gene and variant in text. The lists are a starting point for "
         "the reviewer: a paper that names a variant may report it as harmless, a trial that asks for an alteration has other criteria, and a "
-        "United States label is not an approval elsewhere. No statement in those sections is a conclusion of this report.")
+        "label or authorisation in one region is not an approval elsewhere. No statement in those sections is a conclusion of this report.")
     if rep["evidence"]["stale"]:
         rep["limits"].append(f"The literature, trial and label searches are {age} days old. Trials open and close weekly: search again before use.")
     return rep
@@ -155,6 +158,11 @@ def _papers(lit: dict) -> str:
         out.append(f'<div class="sub">{more} more papers were returned by the index but the name could not be confirmed here (text not open for reuse, '
                    f'or named only in a table or supplement), for example: '
                    + "; ".join(f'{_link(p.get("link"), (p.get("authors") or "").split(",")[0] + " " + str(p.get("year") or ""))}' for p in idx) + ".</div>")
+    rs = lit.get("residue") or {}
+    if rs.get("papers"):
+        out.append(f'<div class="sub">Europe PMC lists {_e(rs.get("index_hits"))} further papers that name the residue ({_e(", ".join(rs.get("names") or []))}) '
+                   "in the title or abstract without naming this exact change, most cited first: "
+                   + "; ".join(f'{_link(p.get("link"), (p.get("authors") or "").split(",")[0] + " " + str(p.get("year") or ""))}' for p in rs["papers"]) + ".</div>")
     return "".join(out)
 
 
@@ -208,25 +216,33 @@ def _trials(tr: dict) -> str:
     return "".join(out)
 
 
-def _labels(ap: dict) -> str:
+def _labels(ap: dict, eu: bool = False) -> str:
+    title = ("EMA-authorised indications naming this biomarker (European Union)" if eu
+             else "FDA-labelled indications naming this biomarker (United States)")
     if "error" in ap:
-        return _failed(ap, "FDA-labelled indications naming this biomarker")
+        return _failed(ap, title.split(" (")[0])
     s = ap.get("searched") or {}
-    out = ["<h4>FDA-labelled indications naming this biomarker (United States)</h4>",
-           f'<div class="how">The Indications and Usage section of every current US drug label was searched for {_e(", ".join(s.get("gene_names") or []))} '
-           f'({s.get("labels_found", 0)} labels). Sentences are quoted from the label. A drug marked new is not among the curated therapy evidence above, '
-           "which is how a recent approval shows up. Not an approval outside the United States.</div>"]
+    names = _e(", ".join(s.get("gene_names") or []))
+    how = (f"The therapeutic indication of every medicine with a current central EU authorisation ({s.get('labels_found', 0)}) was read for {names}. "
+           "Sentences are quoted from the European Medicines Agency. Generics and biosimilars are listed under the original medicine. "
+           "Medicines authorised by one member state only are not covered." if eu else
+           f"The Indications and Usage section of every current US drug label was searched for {names} ({s.get('labels_found', 0)} labels). "
+           "Sentences are quoted from the label. Not an approval outside the United States.")
+    out = [f"<h4>{title}</h4>", f'<div class="how">{how} A drug marked new is not among the curated therapy evidence above, which is how a recent approval shows up.</div>']
     if not ap.get("indications") and not ap.get("restrictions"):
-        out.append('<div class="none">No current US label names this biomarker in its indications.</div>')
+        out.append(f'<div class="none">No current {"EU indication" if eu else "US label"} names this biomarker{"" if eu else " in its indications"}.</div>')
         return "".join(out)
     if ap.get("indications"):
-        out.append('<table class="ev"><tr><th>Drug</th><th>Label and approval</th><th>What the label says</th></tr>')
+        out.append('<table class="ev"><tr><th>Drug</th><th>' + ("Medicine and authorisation" if eu else "Label and approval") + "</th><th>What the "
+                   + ("indication" if eu else "label") + " says</th></tr>")
         for i in ap["indications"]:
             m, a = i.get("match") or {}, i.get("approval") or {}
             new = '<span class="new">new</span>' if i.get("in_curated_evidence") is False else ""
-            dates = f'label of {i.get("label_date")}'
+            dates = f'{"page updated" if eu else "label of"} {i.get("label_date")}'
             if a.get("first_approved"):
-                dates += f'; first approved {a["first_approved"]}'
+                dates += f'; {"authorised" if eu else "first approved"} {a["first_approved"]}'
+            if i.get("conditional"):
+                dates += "; conditional authorisation"
             if a.get("latest_efficacy_supplement"):
                 dates += f'; indications last changed {a["latest_efficacy_supplement"]}'
             tum = "names this tumour type" if i.get("names_tumour_type") else "other tumour type, or none named" if i.get("names_tumour_type") is False else ""
@@ -238,8 +254,8 @@ def _labels(ap: dict) -> str:
             out.append(f'<div class="sub">and {ap["indications_not_shown"]} more in the evidence file</div>')
     for i in ap.get("restrictions") or []:
         r = i.get("restriction") or {}
-        out.append(f'<div class="sub warn">{_e((i.get("drug") or "").title())} ({_link(i.get("link"), "label of " + str(i.get("label_date")))}) '
-                   f'is labelled for tumours without this alteration, or not for tumours with it: <q>{_e(r.get("sentence"))}</q></div>')
+        out.append(f'<div class="sub warn">{_e((i.get("drug") or "").title())} ({_link(i.get("link"), ("page updated " if eu else "label of ") + str(i.get("label_date")))}) '
+                   f'is {"authorised" if eu else "labelled"} for tumours without this alteration, or not for tumours with it: <q>{_e(r.get("sentence"))}</q></div>')
     return "".join(out)
 
 
@@ -250,6 +266,8 @@ def variant_html(v: dict) -> str:
     parts = []
     if pub.get("approvals"):
         parts.append(_labels(pub["approvals"]))
+    if pub.get("approvals_eu"):
+        parts.append(_labels(pub["approvals_eu"], eu=True))
     if pub.get("trials"):
         parts.append(_trials(pub["trials"]))
     if pub.get("literature"):
