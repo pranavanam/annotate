@@ -14,7 +14,7 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice", "doid", "mane", "phenotype", "phenotype-cases"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
@@ -89,6 +89,11 @@ def main(argv=None) -> int:
             if not args.cds:
                 ap.error("genemodels needs --cds")
             print(json.dumps(genemodels.ingest(args.file, args.bundles, args.cds, args.version, genome_fasta=args.genome), indent=2))
+            return 0
+        if args.source == "constraint":
+            if not args.version:
+                ap.error("constraint needs --version, e.g. v4.1")
+            print(json.dumps(genelevel.ingest_constraint(args.file, args.bundles, args.version), indent=2))
             return 0
         if args.source == "phenotype":
             from .ingest import phenotype

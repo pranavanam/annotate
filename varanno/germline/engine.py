@@ -310,6 +310,44 @@ def known_missense_evidence(row: Mapping, rules: dict, known: Optional[KnownMiss
     return []
 
 
+def constraint_evidence(row: Mapping, rules: dict, known: Optional[KnownMissense]) -> list[Evidence]:
+    """PP2: missense in a gene where missense changes are a known cause of
+    disease and benign ones are rare. Both halves are asked for: the gene
+    tolerates little missense variation in the population (gnomAD missense
+    Z), and ClinVar holds several pathogenic missense changes in it against
+    few benign ones."""
+    cfg = (rules.get("gene_level") or {}).get("pp2")
+    z = row.get("gnomad_constraint_mis_z")
+    if not cfg or known is None or z is None or row.get("csq_consequence") != "missense":
+        return []
+    gene = row.get("csq_gene")
+    n_path = len({k["protein_pos"] for k in known.by_gene.get(gene, [])})
+    n_benign = len(set(known.benign.get(gene, [])))
+    if z < cfg["min_missense_z"] or n_path < cfg["min_pathogenic_residues"] or n_benign > cfg["max_benign_fraction"] * (n_path + n_benign):
+        return []
+    return [Evidence("PP2", cfg["points"], "gnomad_constraint",
+                     f"{gene} tolerates little missense variation (gnomAD missense Z {z:.2f}); ClinVar has pathogenic missense "
+                     f"changes at {n_path} residues and benign ones at {n_benign}")]
+
+
+def length_evidence(row: Mapping, rules: dict) -> list[Evidence]:
+    """PM4: the protein's length changes, by an in-frame insertion or
+    deletion outside a repeat or by loss of the stop codon."""
+    cfg = (rules.get("gene_level") or {}).get("pm4")
+    csq = row.get("csq_consequence")
+    if not cfg or csq not in cfg["consequences"] or row.get("gencc_best_classification") not in cfg["gene_validity"]:
+        return []
+    if csq == "stop_lost":
+        return [Evidence("PM4", cfg["points"], "consequence", "the stop codon is lost, so the protein is extended")]
+    copies = row.get("csq_repeat_copies")
+    if copies is None:
+        return []          # a complex change, or no reference around it to look for a repeat
+    if copies > cfg["max_repeat_copies"]:
+        return []
+    return [Evidence("PM4", cfg["points"], "consequence",
+                     f"in-frame {'insertion' if csq == 'inframe_insertion' else 'deletion'} changes the protein's length, not in a repeat")]
+
+
 def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known: Optional[KnownMissense] = None) -> Result:
     """Classify one annotated variant row.
 
@@ -332,6 +370,7 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known
     if own is not None and rules["frequency"].get("patient_population", "include") == "include":
         max_af = float(own) if max_af is None else max(float(max_af), float(own))
     ev = (lof_evidence(row, rules) + known_missense_evidence(row, rules, known) + hotspot_evidence(row, rules, known)
+          + constraint_evidence(row, rules, known) + length_evidence(row, rules)
           + frequency_evidence(max_af, gene, rules, have_frequency_data, row)
           + splice_evidence(row, rules, predictor_evidence(row, rules)))
     return conclude(ev, rules)

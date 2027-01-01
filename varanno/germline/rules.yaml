@@ -154,6 +154,24 @@ known_missense:
     moderate: {min_residues: 4, points: 2}
     supporting: {min_residues: 2, points: 1}
 
+# Criteria that rest on the gene or on the kind of change.
+gene_level:
+  # PP2: missense where missense is a known mechanism and benign missense is
+  # rare. Z of 3.09 is the cut-off gnomAD and several ClinGen expert panels
+  # use; the ClinVar counts are draft numbers, measured on the hold-out (README).
+  pp2:
+    min_missense_z: 3.09
+    min_pathogenic_residues: 5
+    max_benign_fraction: 0.1
+    points: 1
+  # PM4: protein length change. A repeat is told from the reference: the
+  # inserted or deleted sequence already stands there in this many copies.
+  pm4:
+    consequences: [inframe_insertion, inframe_deletion, stop_lost]
+    gene_validity: [Definitive, Strong, Moderate]
+    max_repeat_copies: 1
+    points: 2
+
 # Evidence that depends on the patient and the family (varanno/germline/patient.py).
 # Used only when a case is given to `run`: phenotype as HPO terms, relatives
 # sequenced in the same VCF, who is affected. Point values in the three ClinGen

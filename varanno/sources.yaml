@@ -49,6 +49,12 @@ sources:
     commercial_use: "yes"
     url: https://gnomad.broadinstitute.org
     reviewed: 2026-12-31
+  gnomad_constraint:
+    layer: gene-constraint
+    licence: open (no restrictions stated)
+    commercial_use: "yes"
+    url: https://gnomad.broadinstitute.org/downloads#v4-constraint
+    reviewed: 2027-01-01
   alphamissense:
     layer: prediction
     licence: CC BY 4.0
