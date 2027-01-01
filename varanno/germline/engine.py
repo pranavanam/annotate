@@ -95,8 +95,63 @@ def ba1_exception(row: Mapping, rules: dict) -> Optional[dict]:
     return None
 
 
+def _gnomad_site_failed(row: Mapping, rules: dict) -> bool:
+    return row.get("gnomad_filter") not in (None, "", "PASS", ".") and rules["frequency"].get("ignore_failed_sites", True)
+
+
+def population_max(row: Mapping, rules: dict) -> tuple[Optional[float], Optional[str]]:
+    """The highest frequency of the variant in any population looked at, and
+    the name of the data set that gave it when that is not gnomAD's own
+    group maximum. None when no source has the variant.
+
+    A variant common anywhere is not a cause of rare disease, so every
+    loaded population source counts for every patient. Sources beside
+    gnomAD are listed under frequency.other_populations in the rules; a
+    source that the licence profile left out has no column in the row and
+    simply does not take part.
+    """
+    max_af = row.get("max_af")
+    if max_af is None and not _gnomad_site_failed(row, rules):
+        # gnomAD's group-maximum frequency; fall back to the overall frequency.
+        # A site gnomAD itself marks as unreliable is not read at all; another
+        # source that saw the variant can still speak.
+        max_af = row.get("gnomad_af_grpmax")
+        if max_af is None:
+            max_af = row.get("gnomad_af")
+    where = None
+    for src in rules["frequency"].get("other_populations") or []:
+        v = row.get(src["column"])
+        if v is not None and (max_af is None or float(v) > float(max_af)):
+            max_af, where = float(v), src.get("name") or src["column"]
+    # The patient's own population counts too. gnomAD's group maximum leaves
+    # out the Ashkenazi, Finnish and Middle Eastern groups, so for a patient
+    # from one of those the population's own frequency can be the higher one.
+    # It can only raise the frequency used, never lower it.
+    own = row.get("patient_population_af")
+    if own is not None and rules["frequency"].get("patient_population", "include") == "include":
+        if max_af is None or float(own) > float(max_af):
+            max_af, where = float(own), "the patient's population"
+    return (None if max_af is None else float(max_af)), where
+
+
+def patient_population_af(row: Mapping, ancestry: str, rules: dict) -> Optional[float]:
+    """Frequency of the variant in the patient's own population: gnomAD's
+    group for that ancestry, and any other loaded source that the rules list
+    for it, whichever is higher. None when none of them has the variant."""
+    pops = rules["frequency"].get("ancestries") or {}
+    group = (pops.get(ancestry) or {}).get("gnomad", ancestry)
+    got = [] if _gnomad_site_failed(row, rules) else [row.get(f"gnomad_af_{group}")]
+    for s in rules["frequency"].get("other_populations") or []:
+        if s.get("population_column"):
+            got.append(row.get(s["population_column"].format(group=group)))
+        if ancestry in (s.get("ancestries") or []):
+            got.append(row.get(s["column"]))
+    got = [float(v) for v in got if v is not None]
+    return max(got) if got else None
+
+
 def frequency_evidence(max_af: Optional[float], gene: Optional[str], rules: dict, have_frequency_data: bool,
-                       row: Optional[Mapping] = None) -> list[Evidence]:
+                       row: Optional[Mapping] = None, where: Optional[str] = None) -> list[Evidence]:
     """BA1, BS1, PM2 from the highest allele frequency across populations.
 
     max_af None means the variant was not found. That counts as absent only
@@ -110,24 +165,26 @@ def frequency_evidence(max_af: Optional[float], gene: Optional[str], rules: dict
     f = _gene_rules(rules, gene)
     row = row or {}
     flt = row.get("gnomad_filter")
-    if flt not in (None, "", "PASS", ".") and f.get("ignore_failed_sites", True):
-        # gnomAD marks the site as unreliable: its frequency proves neither rarity nor commonness
+    if flt not in (None, "", "PASS", ".") and f.get("ignore_failed_sites", True) and (where is None or max_af is None):
+        # gnomAD marks the site as unreliable: its frequency proves neither rarity nor commonness.
+        # (When another population source has the variant, `where` names it and its frequency is used.)
         return [Evidence("frequency_not_used", 0, "frequency", f"the population data marks this site as failing quality filters ({flt})")]
     af = 0.0 if max_af is None else float(max_af)
+    seen = f" (in {where})" if where else ""
     exc = ba1_exception(row, rules) if af >= min(f["ba1_min_af"], f.get("bs1_min_af") or f["ba1_min_af"]) else None
     if exc is not None:
         return [Evidence("BA1_not_applied", 0, "frequency",
-                         f"max population AF {af:.4g}, but the variant is on the ClinGen BA1 exception list ({exc.get('name') or exc.get('hgvs_c')}): frequency is not evidence here")]
+                         f"max population AF {af:.4g}{seen}, but the variant is on the ClinGen BA1 exception list ({exc.get('name') or exc.get('hgvs_c')}): frequency is not evidence here")]
     if af >= f["ba1_min_af"]:
-        return [Evidence("BA1", -8, "frequency", f"max population AF {af:.4g} >= {f['ba1_min_af']}", standalone=True)]
+        return [Evidence("BA1", -8, "frequency", f"max population AF {af:.4g}{seen} >= {f['ba1_min_af']}", standalone=True)]
     if f.get("bs1_min_af") is not None and af >= f["bs1_min_af"]:
-        return [Evidence("BS1", -4, "frequency", f"max population AF {af:.4g} >= gene threshold {f['bs1_min_af']}")]
+        return [Evidence("BS1", -4, "frequency", f"max population AF {af:.4g}{seen} >= gene threshold {f['bs1_min_af']}")]
     if af <= f["pm2_max_af"]:
         if max_af is None and not f.get("absent_counts_outside_coding", False) and row.get("csq_consequence") is not None \
                 and row.get("csq_consequence") not in _CODING:
             # exome frequency data does not look here, so not finding the variant says nothing
             return []
-        why = "absent from population data" if max_af is None else f"max population AF {af:.4g} <= {f['pm2_max_af']}"
+        why = "absent from population data" if max_af is None else f"max population AF {af:.4g}{seen} <= {f['pm2_max_af']}"
         return [Evidence("PM2_Supporting", 1, "frequency", why)]
     return []
 
@@ -422,22 +479,10 @@ def classify(row: Mapping, rules: dict, have_frequency_data: bool = False, known
         # the mitochondrial genome has its own specification of the guideline
         return conclude(mito_evidence(row, rules, have_frequency_data) + known_missense_evidence(row, rules, known), rules)
     gene = row.get("gene") or row.get("csq_gene") or row.get("clinvar_gene")
-    max_af = row.get("max_af")
-    if max_af is None:
-        # gnomAD's group-maximum frequency; fall back to the overall frequency.
-        max_af = row.get("gnomad_af_grpmax")
-        if max_af is None:
-            max_af = row.get("gnomad_af")
-    # The patient's own population counts too. gnomAD's group maximum leaves
-    # out the Ashkenazi, Finnish and Middle Eastern groups, so for a patient
-    # from one of those the population's own frequency can be the higher one.
-    # It can only raise the frequency used, never lower it.
-    own = row.get("patient_population_af")
-    if own is not None and rules["frequency"].get("patient_population", "include") == "include":
-        max_af = float(own) if max_af is None else max(float(max_af), float(own))
+    max_af, where = population_max(row, rules)
     ev = (lof_evidence(row, rules) + known_missense_evidence(row, rules, known) + hotspot_evidence(row, rules, known)
           + constraint_evidence(row, rules, known) + length_evidence(row, rules)
-          + frequency_evidence(max_af, gene, rules, have_frequency_data, row)
+          + frequency_evidence(max_af, gene, rules, have_frequency_data, row, where)
           + splice_evidence(row, rules, predictor_evidence(row, rules)))
     return conclude(ev, rules)
 

@@ -9,11 +9,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from ..bundle import rows_of, find_bundles, frequency_chromosomes
-from .engine import KnownMissense, classify, conclude, load_rules
+from .engine import KnownMissense, classify, conclude, load_rules, patient_population_af
 
 
 POPULATIONS = {"afr": "African / African American", "amr": "Admixed American", "asj": "Ashkenazi Jewish", "eas": "East Asian",
-               "fin": "Finnish", "mid": "Middle Eastern", "nfe": "European (non-Finnish)", "sas": "South Asian"}
+               "fin": "Finnish", "mid": "Middle Eastern", "nfe": "European (non-Finnish)", "sas": "South Asian",
+               # not a gnomAD group: read as South Asian there, plus any Indian data set the profile may use
+               "ind": "Indian"}
 
 
 _S: dict = {}
@@ -30,7 +32,7 @@ def _classify_rows(rows) -> tuple[list, list, list, list, list]:
     cls, pts, codes, why, own = [], [], [], [], []
     for row in rows:
         if ancestry:
-            row["patient_population_af"] = row.get(f"gnomad_af_{ancestry}")
+            row["patient_population_af"] = patient_population_af(row, ancestry, rules)
             own.append(row["patient_population_af"])
         r = classify(row, rules, have_frequency_data=have_freq and (covered is None or row.get("chrom") in covered), known=known)
         cls.append(r.classification)
@@ -47,7 +49,7 @@ def _classify_group(task) -> tuple[list, list, list, list, list]:
 
 def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path | None = None, bundle_root=None,
                   ancestry: str | None = None, case=None, vcf: str | Path | None = None, profile: str = "commercial") -> dict:
-    """ancestry is one of POPULATIONS (gnomAD's groups), from the request form.
+    """ancestry is one of POPULATIONS (gnomAD's groups, or "ind"), from the request form.
     It adds the frequency in the patient's population to the output and to
     the frequency evidence; see frequency.patient_population in the rules.
 
@@ -81,7 +83,7 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
         rows, results = list(rows_of(t)), []
         for row in rows:
             if ancestry:
-                row["patient_population_af"] = row.get(f"gnomad_af_{ancestry}")
+                row["patient_population_af"] = patient_population_af(row, ancestry, rules)
                 own.append(row["patient_population_af"])
             results.append(classify(row, rules, have_frequency_data=have_freq and (covered is None or row.get("chrom") in covered), known=known))
         model = PhenotypeModel.load(bundle_root, profile) if bundle_root and case.hpo else None
