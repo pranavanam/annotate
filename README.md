@@ -22,10 +22,12 @@ change them without touching code.
 | Somatic class | Oncogenicity points (ClinGen/CGC/VICC, Horak 2022; hotspots from TCGA, functional evidence and assertions from CIViC) and AMP/ASCO/CAP tier from matched CIViC evidence, with the tumour type taken into account. | `varanno/somatic/` |
 | Benchmarks | Hold-out test across two ClinVar releases; somatic test against ClinVar's somatic fields. | `benchmarks/` |
 
-An existing classification of the same variant (ClinVar, CIViC) is never used
-as evidence for our computed class. `run` shows it as the reported class,
-with ours beside it. That is what makes the
-benchmarks below honest.
+A ClinVar classification of the same variant is never used as evidence for
+our computed class. `run` shows it as the reported class, with ours beside
+it. One exception, which the somatic benchmark now switches off: a CIViC
+oncogenic record of the same protein change counts as OS1, as the standard
+allows, and CIViC records carry no coordinates, so that record can be the
+variant's own.
 
 ## Use
 
@@ -126,6 +128,23 @@ variant, and PS1/PM5 only see the December 2025 release.
 | Benign called pathogenic | 137 | 7 |
 | Opposite calls, share of all | 0.14% | 0.26% |
 
+**Rule changes after this table was measured (audit, germline rules 0.6).**
+The table has not been re-run, so read it as rules 0.5. Each change makes the
+engine more cautious:
+
+- The nine variants on ClinGen's BA1 exception list (Ghosh 2018; HFE
+  p.Cys282Tyr, GJB2 p.Val37Ile, BTD p.Asp444His and six more) are no longer
+  called benign on frequency.
+- A benign prediction (BP4) alone no longer gives likely benign when the
+  variant is also rare. Before, PM2 beside BP4 lifted the "prediction alone
+  stays uncertain" guard, so a rarer variant came out more benign than a
+  commoner one. Expect fewer likely benign missense calls than the table shows.
+- PP3 and PM1 together count for at most 4 points (Pejaver 2022).
+- No frequency evidence from a site gnomAD itself failed, none on a
+  chromosome whose frequency data is not loaded (including the mitochondrion),
+  and "absent from population data" counts only in coding sequence and at
+  splice sites while the frequency data is exome-only.
+
 Before the splice predictor the benign row was 4.8% and 4.9%, with 76 and 12
 pathogenic variants called benign (`benchmarks/results/holdout_1star.txt`).
 
@@ -176,8 +195,23 @@ hotspot rules were added) cuts pathogenic sensitivity from
 for the clinical geneticist to decide.
 
 **Somatic, against ClinVar's somatic fields.** Oncogenicity is leave-one-out
-(a variant's own record is never used). Tiers come from CIViC, an independent
-source, and compare the best tier in any tumour type.
+for ClinVar records. Tiers come from CIViC and compare the best tier in any
+tumour type.
+
+Read this table with three cautions found in the audit (somatic rules 0.4;
+the table was measured with 0.2 and has not been re-run):
+
+- When it was run, a CIViC oncogenic record of the same protein change still
+  scored the variant (OS1, 4 points). The benchmark script now leaves those
+  out, so the oncogenic rows will come out lower on the next run.
+- The truth is mostly two laboratories: one submitted 2,218 of ClinVar's 2,457
+  oncogenicity records and one paediatric laboratory 1,497 of its 1,752
+  clinical impact records (ClinVar submission summary, December 2026). CIViC
+  submitted 10 of the 1,752, so tiers are close to independent of our source.
+- Rules tightened since: a stop-loss counts (OM2) only in a tumour
+  suppressor; a silent variant is benign evidence (SBP2) only with a splice
+  prediction of no effect; frequency evidence is withheld where the
+  frequency data does not look or failed its own filters.
 
 | | Commercial profile | Research profile (adds MSK-MET counts and AlphaMissense) |
 |---|---|---|
@@ -202,12 +236,96 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Copy number changes and gene fusions, 1 January 2027
+
+A tumour run takes the callers' own files:
+
+```
+varanno run tumour.vcf --tumour T --normal N --tumour-type "lung adenocarcinoma" \
+    --cnv sample.call.cns --fusions fusions.tsv --out result.parquet
+```
+
+Copy number is read from CNVkit (`.cns`, `.call.cns`) or GATK ModelSegments
+(`.called.seg`, `.modelFinal.seg`); fusions from Arriba (`fusions.tsv`) or
+STAR-Fusion. Each reader turns its file into the same plain events, so another
+caller is one more small reader (`varanno/somatic/structural.py`). Segments
+become gene-level amplifications and deep deletions by the settings in
+`somatic/rules.yaml` (`copy_number`, `fusions`); events are matched to CIViC
+(1,120 usable records: 844 fusion, 182 amplification, 94 deletion, including
+partner-agnostic profiles such as `v::ALK Fusion`) and tiered with the tumour
+type like small variants. The report lists every fusion that passes the
+support settings, and copy number changes of genes with curated evidence or a
+matching cancer role.
+
+Limits: the readers follow the callers' documented formats and have not yet
+been run on real output from a production pipeline; tumour purity and ploidy
+are not modelled; structural-variant VCFs (Manta and others) are not read yet;
+profiles that combine a fusion with a point mutation (`BCR::ABL1 Fusion AND
+ABL1 T315I`) are not matched; CIViC's "loss" can mean lost expression, and the
+basis says so when such a record sets the tier.
+
+### ACMG secondary findings, 1 January 2027
+
+`varanno report ... --secondary-findings` adds a section for the ACMG SF v3.3
+list (84 genes; Lee et al., Genet Med 2025, doi:10.1016/j.gim.2025.101454).
+The list and its per-gene rules are data in `varanno/germline/acmg_sf.yaml`:
+any pathogenic or likely pathogenic variant in the dominant genes; two
+variants or a homozygote in the recessive genes; only truncating variants in
+TTN; only p.Cys282Tyr homozygotes in HFE; heterozygotes included for GLA and
+OTC but not for ABCD1. LMNA and RYR1 findings carry the note the list attaches
+to them, for the reviewer. Uncertain variants are never secondary findings.
+The section is off by default because returning these findings needs the
+patient's agreement; in a tumour run it reads the matched normal.
+
+### Left-alignment of insertions and deletions, 1 January 2027
+
+The sources store an insertion or deletion in a repeat at its left-most
+position. A caller or a hand-made file may write it elsewhere, and the look-up
+then finds nothing, silently. Every run now moves indels to the left-most
+position first: everywhere when `--genome GRCh38.fa` (indexed) is given, and
+otherwise wherever the gene models hold the reference (exons and 60 bases
+either side), with no extra file. The run record says which was used and how
+many indels moved.
+
+Measured on ClinVar insertions and deletions rewritten at their right-most
+position (`benchmarks/leftalign_rescue.py`): of 1,017, none can be found as
+written; 935 (91.9%) are found again with the gene models alone and 1,016
+(99.9%) with the genome file.
+
+### Tumour type and mutation burden, 1 January 2027
+
+`varanno ingest doid doid.obo` loads the Disease Ontology (CC0), the hierarchy
+CIViC names its diseases by. `--tumour-type` accepts a name, a common short
+form (NSCLC, AML, CRC, GIST, HCC) or a DOID. Evidence counts as the patient's
+tumour type when its disease is the reported type or a broader class of it:
+evidence in lung non-small cell carcinoma covers lung adenocarcinoma, and no
+longer matches on a shared word alone. When the reported type is the broader
+one, `tiers.broader_tumour_type_counts` decides (default yes, and the basis
+asks for the subtype to be confirmed). A type the hierarchy cannot place is
+matched by words as before, and the run record says how the type was read.
+4,931 of 5,307 CIViC records carry an id found in the hierarchy.
+
+A tumour run also gives mutation burden: somatic protein-changing mutations
+per megabase of coding sequence. For a panel pass the assay's target regions
+(`varanno run ... --regions panel.bed`); without them the territory is all
+MANE Select coding sequence (33.4 megabases), right only for an exome or
+genome. Settings are in `somatic/rules.yaml` under `tmb`. The number is not
+calibrated against a reference assay: the cut-off of 10 is a setting, and the
+run never calls a territory under 0.8 megabases high.
+
 ### Variant names (HGVS), 1 January 2027
 
 Every variant gets a coding name and, where it applies, a protein name on the
 MANE Select transcript (`csq_hgvs_c`, `csq_hgvs_p`), for example
 `c.5946del` and `p.Ser1982ArgfsTer22`. Insertions and deletions in a repeat are
 moved to the 3' end and named as duplications where they are one.
+
+`varanno ingest mane mane.json --version ensembl-116 --gff3 <the GFF3>` adds
+the RefSeq number of each transcript (`csq_refseq`, such as `NM_004333.6`) from
+Ensembl's MANE list (`tark.ensembl.org/api/transcript/manelist/`): 19,190 of
+19,229 transcripts are paired, none on a different Ensembl version. The report
+then writes `NM_004333.6(BRAF):c.1799T>A (p.Val600Glu)`. ClinVar names the
+variant on the same transcript and version for 293,338 of 295,021 (99.4%).
 
 Compared with the names ClinVar prints, on 300,000 variants drawn at random
 from the December 2025 release (`benchmarks/hgvs_vs_clinvar.py`, counts in
@@ -245,10 +363,10 @@ MANE Select. ClinVar writes 1,599 repeat changes in repeat-count form
 - Gene roles (tumour suppressor or oncogene) in the commercial profile come
   from provisional rules over ClinGen, GenCC and CIViC and cover about 130
   genes. A curated open list is needed.
-- Tumour type is matched to CIViC disease names by text, not by a disease
-  ontology. Fusions, copy number, structural variants, tumour mutational
-  burden and microsatellite status are not handled; 2,565 CIViC records of
-  those kinds are stored but not matched.
+- Microsatellite status, expression-based evidence and structural-variant
+  VCFs are not handled.
+  Tumour mutation burden is reported but not calibrated against a reference
+  assay.
 - Cohort protein numbering follows the cohort's transcripts, which for a few
   genes differ from MANE Select.
 - Gene-wide therapy evidence ("PALB2 mutation") is applied to any
@@ -264,8 +382,8 @@ MANE Select. ClinVar writes 1,599 repeat changes in repeat-count form
   there is one (ClinVar at two stars or more for germline; a CIViC assertion
   or ClinVar's somatic classification for tumours) and keeps our computed
   class beside it. Which records qualify is a policy choice to confirm.
-- Input VCFs are trimmed but not left-aligned against the reference. Tumour
-  and normal genotypes are not read; the VCF is treated as a list of sites.
+- Without a genome file, insertions and deletions more than 60 bases from an
+  exon are looked up as written, not left-aligned.
 - No comparison against a paid product has been run yet. The hold-out sets
   and scorers are ready for one.
 - Germline criteria not built: PS2/PM6 (de novo), PS3/BS3 (functional), PS4,

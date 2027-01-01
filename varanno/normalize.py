@@ -55,10 +55,11 @@ def normalize(
         if ref and alt and ref[-1] == alt[-1] and ref_fetch is not None and pos > 1:
             # One allele has length 1 and they share the last base: an indel
             # that can shift left. Drop the base and prepend the previous one.
-            ref, alt = ref[:-1], alt[:-1]
+            base = (ref_fetch(chrom, pos - 1) or "").upper()
+            if base not in ("A", "C", "G", "T"):
+                break                              # the reference is not known here: leave the indel where it is
+            ref, alt = base + ref[:-1], base + alt[:-1]
             pos -= 1
-            base = ref_fetch(chrom, pos).upper()
-            ref, alt = base + ref, base + alt
             continue
         break
     # 2. Left-trim while both alleles keep at least one base.

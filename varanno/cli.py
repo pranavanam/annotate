@@ -14,12 +14,13 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice", "phenotype", "phenotype-cases"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice", "doid", "mane", "phenotype", "phenotype-cases"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
     i.add_argument("--part", help="gnomad only: name of this chunk, e.g. chr21")
     i.add_argument("--cds", help="genemodels only: the Ensembl CDS FASTA matching the GFF3")
+    i.add_argument("--gff3", help="mane only: the GFF3 the gene models were built from, to check transcript versions")
     i.add_argument("--genome", help="genemodels only: GRCh38 FASTA, to resolve indels in repeats at exon edges")
     i.add_argument("--hpo-obo", help="phenotype only: hp.obo (FILE is phenotype.hpoa)")
     i.add_argument("--gencc", help="phenotype only: the GenCC submissions export")
@@ -42,6 +43,10 @@ def main(argv=None) -> int:
     r.add_argument("--ancestry", help="patient's population: afr amr asj eas fin mid nfe sas")
     r.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
     r.add_argument("--profile", choices=PROFILES, default="commercial")
+    r.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
+    r.add_argument("--cnv", help="tumour run: copy number segments from CNVkit (.cns) or GATK (.called.seg, .modelFinal.seg)")
+    r.add_argument("--fusions", help="tumour run: fusion calls from Arriba (fusions.tsv) or STAR-Fusion")
+    r.add_argument("--regions", help="tumour run: BED file of the assay's target regions, for mutation burden on a panel")
     r.add_argument("--case", help="germline run: case file (YAML, JSON or a phenopacket) with phenotype and family, see varanno/case.py")
     r.add_argument("--hpo", help="germline run: the patient's HPO terms, comma separated; adds to the case file")
     r.add_argument("--ped", help="germline run: pedigree (PED) file whose ids are the VCF sample names, instead of a case file")
@@ -59,6 +64,8 @@ def main(argv=None) -> int:
     rp.add_argument("--panel", help="file of gene symbols, one per line: only these genes are analysed")
     rp.add_argument("--panel-name")
     rp.add_argument("--patient-id")
+    rp.add_argument("--secondary-findings", action="store_true",
+                    help="add the ACMG secondary findings section (exome or genome, and only when the patient agreed to receive them)")
 
     k = sub.add_parser("build-knowledge", help="derive gene roles and known oncogenic changes from the bundles")
     k.add_argument("--bundles", default="bundles")
@@ -68,6 +75,7 @@ def main(argv=None) -> int:
     a.add_argument("vcf")
     a.add_argument("--bundles", default="bundles")
     a.add_argument("--out", required=True, help=".parquet or .tsv")
+    a.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
     a.add_argument("--profile", choices=PROFILES, default="commercial")
 
     args = ap.parse_args(argv)
@@ -91,6 +99,15 @@ def main(argv=None) -> int:
         if args.source == "phenotype-cases":
             from .ingest import phenotype
             print(json.dumps(phenotype.ingest_cases(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "mane":
+            if not args.version:
+                ap.error("mane needs --version, the gene model bundle to add RefSeq numbers to, e.g. ensembl-116")
+            print(json.dumps(genemodels.add_refseq(args.bundles, args.file, args.version, args.gff3), indent=2))
+            return 0
+        if args.source == "doid":
+            from .ingest import disease
+            print(json.dumps(disease.ingest(args.file, args.bundles, args.version), indent=2))
             return 0
         if args.source == "civic":
             from .ingest import civic
@@ -134,7 +151,7 @@ def main(argv=None) -> int:
         print(json.dumps(classify_file(args.annotated, args.out, args.rules, args.bundles, ancestry=args.ancestry), indent=2))
     elif args.cmd == "report":
         from .report import write
-        print(json.dumps(write(args.result, args.out, args.panel, args.panel_name, args.patient_id), indent=2))
+        print(json.dumps(write(args.result, args.out, args.panel, args.panel_name, args.patient_id, args.secondary_findings), indent=2))
     elif args.cmd == "run":
         from .pipeline import run
         case = None
@@ -145,10 +162,10 @@ def main(argv=None) -> int:
             case = Case.from_file(args.case) if args.case else Case.from_ped(args.ped, args.sample) if args.ped else Case()
             case.hpo += [t.strip() for t in (args.hpo or "").split(",") if t.strip()]
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile, case=case), indent=2))
+                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, case=case), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
-        print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile), indent=2))
+        print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome), indent=2))
     return 0
 
 

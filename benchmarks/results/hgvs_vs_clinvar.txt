@@ -1,11 +1,18 @@
 different gene 2136
 name not parsed 5
 repeat notation in ClinVar 1599
-('indel', 'c diff', 'deep intron') 756
-('indel', 'c diff', 'near') 229
+('c by transcript', 'no RefSeq pairing', 'same') 6
+('c by transcript', 'other transcript', 'diff') 392
+('c by transcript', 'other transcript', 'same') 36
+('c by transcript', 'same transcript and version', 'diff') 911
+('c by transcript', 'same transcript and version', 'same') 292425
+('c by transcript', 'same transcript, other version', 'diff') 16
+('c by transcript', 'same transcript, other version', 'same') 1227
+('indel', 'c diff', 'deep intron') 757
+('indel', 'c diff', 'near') 230
 ('indel', 'c none') 8
-('indel', 'c same') 18688
-('indel', 'p diff') 907
+('indel', 'c same') 18692
+('indel', 'p diff') 911
 ('indel', 'p none', 'frameshift') 5
 ('indel', 'p none', 'inframe_deletion') 2
 ('indel', 'p none', 'splice_donor') 1
@@ -13,12 +20,17 @@ repeat notation in ClinVar 1599
 ('indel', 'p none', 'stop_lost') 14
 ('indel', 'p none', 'utr') 20
 ('indel', 'p same (short fs form)') 10441
-('indel', 'p same') 2194
+('indel', 'p same') 2203
 ('snv', 'c diff', 'deep intron') 3
-('snv', 'c diff', 'near') 332
-('snv', 'c same') 275000
-('snv', 'p diff') 415
+('snv', 'c diff', 'near') 329
+('snv', 'c same') 275002
+('snv', 'p diff') 414
 ('snv', 'p none', 'missense') 24
 ('snv', 'p none', 'splice_region') 1
 ('snv', 'p none', 'synonymous') 17
-('snv', 'p same') 229440
+('snv', 'p same') 229451
+('transcript', 'no RefSeq pairing') 6
+('transcript', 'other transcript') 431
+('transcript', 'same transcript and version') 293338
+('transcript', 'same transcript, other version') 1246
+p diffs:

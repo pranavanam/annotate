@@ -8,7 +8,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ..bundle import find_bundles
+from ..bundle import find_bundles, frequency_chromosomes
 from .engine import KnownMissense, classify, conclude, load_rules
 
 
@@ -35,6 +35,8 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
         known = KnownMissense.load(p["pathogenic_aa"]) if "pathogenic_aa" in p else None
     t = pq.read_table(annotated)
     have_freq = any(c.startswith("gnomad_") for c in t.column_names)
+    # frequency evidence only on chromosomes whose frequency data is loaded
+    covered = frequency_chromosomes(bundle_root) if have_freq else None
     cls, pts, codes, why, own = [], [], [], [], []
     rows = t.to_pylist()
     results = []
@@ -42,7 +44,7 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
         if ancestry:
             row["patient_population_af"] = row.get(f"gnomad_af_{ancestry}")
             own.append(row["patient_population_af"])
-        results.append(classify(row, rules, have_frequency_data=have_freq, known=known))
+        results.append(classify(row, rules, have_frequency_data=have_freq and (covered is None or row.get("chrom") in covered), known=known))
     patient = None
     if case is not None:
         from ..phenotype import PhenotypeModel
@@ -76,7 +78,8 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
         t = (t.append_column("patient_population", pa.array([ancestry] * t.num_rows))
               .append_column("patient_population_af", pa.array(own, pa.float32())))
     pq.write_table(t, out, compression="zstd")
-    return {"variants": t.num_rows, "patient_population": POPULATIONS.get(ancestry), "rules_version": str(rules.get("version")), "frequency_data": have_freq, "known_missense_loaded": known is not None,
+    return {"variants": t.num_rows, "patient_population": POPULATIONS.get(ancestry), "rules_version": str(rules.get("version")), "frequency_data": have_freq,
+            "frequency_chromosomes": sorted(covered) if covered is not None else None, "known_missense_loaded": known is not None,
             "classes": dict(Counter(cls)),
             **({"patient": patient.summary | {"class_changed_by_patient_evidence": sum(a != b for a, b in zip(base_cls, cls))}}
                if patient is not None else {})}

@@ -1,5 +1,5 @@
 # Somatic rules as data. Draft, not clinically validated.
-version: 0.2-draft
+version: "0.4-draft"
 
 # Oncogenicity: ClinGen/CGC/VICC standard operating procedure
 # (Horak et al. 2022, Genet Med 24:986). Points as in that paper.
@@ -14,6 +14,11 @@ oncogenicity:
     sbvs1_min_af: 0.05      # stand-alone benign strength, -8
     sbs1_min_af: 0.01       # -4
     op4_max_af: 0.00001     # absent or extremely rare in population data, +1
+    # A variant simply not in the frequency data counts as absent only in
+    # coding sequence and at splice sites, because the loaded data is exome
+    # data. Set true once genome-wide frequency data is loaded. A site the
+    # population data itself failed gives no frequency evidence at all.
+    absent_counts_outside_coding: false
   null_variant:             # OVS1, in tumour suppressor genes only
     decay_predicted: 8
     escape_large: 4         # more than large_fraction of the protein affected
@@ -39,9 +44,9 @@ oncogenicity:
   # function or dominant negative in a tumour suppressor. One accepted item
   # counts as moderate, two or more as strong.
   functional: {one_item: 2, several_items: 4}
-  protein_length_change: 2  # OM2: in-frame indel or stop-loss in a known cancer gene
+  protein_length_change: 2  # OM2: in-frame indel in a known oncogene or tumour suppressor; stop-loss in a tumour suppressor only
   computational: 1          # OP1 / SBP1 from the calibrated predictor, one point either way
-  synonymous: -1            # SBP2
+  synonymous: -1            # SBP2: synonymous AND the splice predictor sees no effect (cut-off: germline rules, splice.benign_max)
   # A computational prediction alone never moves a variant out of uncertain.
   predictor_alone_is_uncertain: true
   # Not built yet: OM1 (functional domain), OP2, SBS2.
@@ -52,6 +57,13 @@ tiers:
   evidence_types: [PREDICTIVE, DIAGNOSTIC, PROGNOSTIC]
   same_tumour: {A: "I-A", B: "I-B", C: "II-C", D: "II-D"}
   other_tumour: {A: "II-C", B: "II-C", C: "II-C", D: "II-D"}
+  # Tumour type is matched through the Disease Ontology: evidence counts as
+  # the patient's tumour type when its disease is the reported type or a
+  # broader class of it (evidence in lung carcinoma covers lung adenocarcinoma).
+  # When the reported type is the broader one ("lung cancer" against evidence
+  # in lung adenocarcinoma) this setting decides; the basis then asks for the
+  # subtype to be confirmed.
+  broader_tumour_type_counts: true
   # Gene-wide and exon-wide CIViC profiles ("KRAS MUTATION") count only for
   # variants that change the protein.
   # When true, they count only for variants classified oncogenic or likely
@@ -72,3 +84,32 @@ origin:
   germline_min_normal_vaf: 0.25
   somatic_max_normal_vaf: 0.02
   somatic_max_normal_alt_reads: 1
+
+# Tumour mutation burden. Draft settings for review: assays differ in what
+# they count (some count synonymous changes, some leave out known drivers),
+# and a cut-off carries over from one assay to another only after calibration.
+tmb:
+  consequences: [missense, stop_gained, frameshift, inframe_insertion, inframe_deletion,
+                 start_lost, stop_lost, splice_donor, splice_acceptor]
+  count_synonymous: false
+  min_tumour_vaf: 0.05
+  min_tumour_depth: 25
+  tumour_only_max_population_af: 0.0     # without a normal: keep only variants never seen in the population data
+  min_megabases: 0.8                     # below this the number is reported with a warning and never called high
+  high_at: 10                            # mutations per megabase
+
+# Copy number changes, read from the caller's segment file. Draft settings for
+# review. Purity and ploidy are not modelled: in an impure tumour a true
+# amplification shows a smaller log2 ratio, so a laboratory should set these
+# for its assay.
+copy_number:
+  amplification_min_copies: 6          # used when the caller gives absolute copies
+  amplification_min_log2: 1.0          # used otherwise (about 4 copies in a pure diploid tumour)
+  deep_deletion_max_log2: -1.5         # used when the caller gives no absolute copies; with copies, 0 copies
+  amplification_min_gene_fraction: 0.5 # share of the gene the amplified segments must cover
+
+# Gene fusions, read from the caller's table.
+fusions:
+  min_supporting_reads: 3              # junction, split and spanning reads together
+  drop_confidence: [low]               # Arriba's own confidence levels to leave out
+  out_of_frame_counts: false           # a fusion the caller reads as out of frame gets no evidence applied
