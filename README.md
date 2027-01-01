@@ -236,6 +236,19 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### ACMG secondary findings, 1 January 2027
+
+`varanno report ... --secondary-findings` adds a section for the ACMG SF v3.3
+list (84 genes; Lee et al., Genet Med 2025, doi:10.1016/j.gim.2025.101454).
+The list and its per-gene rules are data in `varanno/germline/acmg_sf.yaml`:
+any pathogenic or likely pathogenic variant in the dominant genes; two
+variants or a homozygote in the recessive genes; only truncating variants in
+TTN; only p.Cys282Tyr homozygotes in HFE; heterozygotes included for GLA and
+OTC but not for ABCD1. LMNA and RYR1 findings carry the note the list attaches
+to them, for the reviewer. Uncertain variants are never secondary findings.
+The section is off by default because returning these findings needs the
+patient's agreement; in a tumour run it reads the matched normal.
+
 ### Left-alignment of insertions and deletions, 1 January 2027
 
 The sources store an insertion or deletion in a repeat at its left-most
