@@ -49,6 +49,8 @@ class Consequence:
     exon: Optional[str] = None          # "3/11", coding and non-coding exons counted
     intron_offset: Optional[int] = None  # intronic: +n bases after the donor exon, -n before the acceptor exon
     exon_edge: Optional[int] = None      # exonic: +n = n-th base from the donor end, -n = n-th from the acceptor end
+    hgvs_c: Optional[str] = None         # c.1799T>A, on `transcript`
+    hgvs_p: Optional[str] = None         # p.Val600Glu
     other_coding: Optional[bool] = None  # not coding here, but inside the coding sequence of another transcript
     note: Optional[str] = None
 
@@ -216,7 +218,7 @@ class GeneModels:
         while ref and alt and ref[-1] == alt[-1]:
             ref, alt = ref[:-1], alt[:-1]
         end = pos + len(ref) - 1 if ref else pos  # insertion sits between pos-1 and pos
-        best = Consequence()
+        best, best_t = Consequence(), None
         if not ref and not alt:
             return best                           # reference and alternate are the same: nothing changes
         for t in self.overlapping(chrom, pos - (0 if ref else 1), end):
@@ -232,7 +234,12 @@ class GeneModels:
                         c.note = (c.note + "; " if c.note else "") + "indel in a repeat, read at its mildest equivalent position"
             c.intron_offset, c.exon_edge = t.splice_position(pos - (0 if ref else 1), end)
             if SEVERITY.get(c.consequence, 0) > SEVERITY.get(best.consequence, -1):
-                best = c
+                best, best_t = c, t
+        if best_t is not None:
+            from .hgvs import coding_name, protein_name
+            best.hgvs_c = coding_name(best_t, pos, ref, alt)
+            if best.consequence not in ("splice_donor", "splice_acceptor"):
+                best.hgvs_p = protein_name(best_t, pos, ref, alt, translate)
         # asked only where this transcript is not coding; a shared coding exon
         # read in another frame by another transcript is not looked for
         if best.consequence in ("intergenic", "other", "intron", "utr") or (best.consequence == "splice_region" and best.intron_offset is not None):

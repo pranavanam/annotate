@@ -1,0 +1,24 @@
+different gene 2136
+name not parsed 5
+repeat notation in ClinVar 1599
+('indel', 'c diff', 'deep intron') 756
+('indel', 'c diff', 'near') 229
+('indel', 'c none') 8
+('indel', 'c same') 18688
+('indel', 'p diff') 907
+('indel', 'p none', 'frameshift') 5
+('indel', 'p none', 'inframe_deletion') 2
+('indel', 'p none', 'splice_donor') 1
+('indel', 'p none', 'start_lost') 13
+('indel', 'p none', 'stop_lost') 14
+('indel', 'p none', 'utr') 20
+('indel', 'p same (short fs form)') 10441
+('indel', 'p same') 2194
+('snv', 'c diff', 'deep intron') 3
+('snv', 'c diff', 'near') 332
+('snv', 'c same') 275000
+('snv', 'p diff') 415
+('snv', 'p none', 'missense') 24
+('snv', 'p none', 'splice_region') 1
+('snv', 'p none', 'synonymous') 17
+('snv', 'p same') 229440
