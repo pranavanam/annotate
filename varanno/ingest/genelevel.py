@@ -78,3 +78,17 @@ def ingest_gencc(tsv_path, bundle_root, version: str) -> dict:
              "diseases": "|".join(sorted(d for d in b["diseases"] if d))[:500] or None} for b in best.values()]
     schema = pa.schema([("gene", pa.string()), ("best_classification", pa.string()), ("moi", pa.string()), ("diseases", pa.string())])
     return _write(rows, schema, bundle_root, "gencc", version, tsv_path)
+
+
+def ingest_constraint(tsv_path, bundle_root, version: str) -> dict:
+    """gnomAD gene constraint metrics (v4.1 TSV). One row per gene, from its
+    MANE Select transcript: missense Z, LOEUF and pLI."""
+    rows = {}
+    num = lambda v: None if v in (None, "", "NA", "NaN", "nan") else float(v)
+    with open(tsv_path, encoding="utf-8", newline="") as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            if r.get("mane_select") != "true" or not r.get("gene") or not (r.get("transcript") or "").startswith("ENST"):
+                continue
+            rows[r["gene"]] = {"gene": r["gene"], "mis_z": num(r.get("mis.z_score")), "loeuf": num(r.get("lof.oe_ci.upper")), "pli": num(r.get("lof.pLI"))}
+    schema = pa.schema([("gene", pa.string()), ("mis_z", pa.float32()), ("loeuf", pa.float32()), ("pli", pa.float32())])
+    return _write(list(rows.values()), schema, bundle_root, "gnomad_constraint", version, tsv_path)

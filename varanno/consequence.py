@@ -112,6 +112,7 @@ class Consequence:
     hgvs_c: Optional[str] = None         # c.1799T>A, on `transcript`
     hgvs_p: Optional[str] = None         # p.Val600Glu
     other_coding: Optional[bool] = None  # not coding here, but inside the coding sequence of another transcript
+    repeat_copies: Optional[int] = None  # in-frame indel: tandem copies of the inserted or deleted sequence already in the reference
     note: Optional[str] = None
 
     def to_dict(self) -> dict:
@@ -344,6 +345,10 @@ class GeneModels:
             best.hgvs_c = coding_name(best_t, *best_spell)
             if best.consequence not in ("splice_donor", "splice_acceptor"):
                 best.hgvs_p = protein_name(best_t, *best_spell, translate)
+            if best.consequence in ("inframe_insertion", "inframe_deletion") and (not ref or not alt) and best_t.windows:
+                # every unit of length L the indel can slide by is one more copy beside it
+                L = len(ref) or len(alt)
+                best.repeat_copies = len(equivalents(best_t, pos, ref, alt)) // L + (1 if ref else 0)
         # asked only where this transcript is not coding; a shared coding exon
         # read in another frame by another transcript is not looked for
         if best.consequence in ("intergenic", "other", "intron", "utr") or (best.consequence == "splice_region" and best.intron_offset is not None):

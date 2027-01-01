@@ -90,6 +90,9 @@ def _variant(r: dict, mode: str) -> dict:
         "tier_caution": ("The tier rests on evidence for mutations of this gene in general, and this variant's own oncogenicity is "
                          f"{(r.get('reported_class') or 'uncertain').replace('_', ' ')}. Confirm that the evidence applies to it.")
         if somatic and records and records[0].get("match") != "exact" and r.get("reported_class") not in ONC else None,
+        "class_without_patient": r.get("germline_class_without_patient") if not somatic else None,
+        "patient_notes": json.loads(r.get("patient_notes") or "[]") if not somatic else [],
+        "phenotype_match": json.loads(r.get("phenotype_match") or "null") if not somatic else None,
         "conditions": None if somatic else (r.get("clinvar_condition") or "").replace("_", " ").replace("|", "; ") or None,
     }
 
@@ -123,6 +126,28 @@ def _tmb_line(t: dict | None) -> str | None:
         return None
     return (f"{t['per_megabase']} per megabase ({t['mutations']} mutations over {t['coding_megabases']} megabases of coding sequence), "
             + (f"at or above the setting of {t['high_at']}" if t.get("high") else f"below the setting of {t['high_at']}, or not judged"))
+
+
+def _case_summary(run: dict) -> dict | None:
+    """What was given about the patient and family, and what the run made of it."""
+    case, pat = run.get("case"), run.get("patient") or {}
+    if not case:
+        return None
+    rel = [f"{m['relation']}{'' if m.get('sample') else ' (not sequenced)'}, "
+           f"{'affected' if m.get('affected') else 'unaffected' if m.get('affected') is False else 'status not given'}" for m in case.get("members", [])]
+    par = [f"{k}: {v.get('verdict', v) if isinstance(v, dict) else v}" for k, v in (pat.get("parentage") or {}).items()]
+    return {"phenotype_terms": case.get("hpo") or [], "excluded_terms": case.get("excluded_hpo") or [],
+            "terms_not_recognised": pat.get("phenotype_terms_not_recognised") or [], "relatives": rel, "parentage_check": par,
+            "relatives_missing_from_vcf": pat.get("relatives_missing_from_vcf") or [], "phenotype_sources": pat.get("phenotype_sources") or [],
+            "evidence_items": pat.get("evidence_items") or {}}
+
+
+def _patient_limit(run: dict) -> str:
+    if not run.get("case"):
+        return "Evidence from the patient and family (phenotype, segregation, de novo status) is not used and can change a classification."
+    return ("Patient and family evidence (PS2/PM6, PM3, BP2, PP1, BS4, PP4) is computed from the phenotype terms and the relatives given, "
+            "with draft thresholds. A de novo call rests on the parents' reads at that position and should be confirmed by a second method; "
+            "phenotype evidence is only as good as the terms supplied; functional studies and case counts from the literature are not used.")
 
 
 def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str | None = None, patient_id: str | None = None,
@@ -208,7 +233,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         "secondary_findings": sf_summary,
         "title": "Tumour variant report" if mode == "tumour" else "Germline variant report",
         "status": DISCLAIMER,
-        "patient_id": patient_id, "mode": mode, "samples": run.get("samples"),
+        "patient_id": patient_id, "mode": mode, "samples": run.get("samples"), "case": _case_summary(run),
         "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"), "tumour_type_read_as": _read_as(run.get("tumour_type_read_as")), "tmb": run.get("tmb"),
         "panel": {"name": panel_name, "genes": len(panel_genes), "variants_outside_panel": total - len(rows)} if panel_genes is not None else None,
         "variants_analysed": len(rows), "counts": counts, "sections": sections,
@@ -224,7 +249,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             "Regions the sequencing did not cover are not known to this report: absence of a finding is not a negative result for those regions.",
             "Mitochondrial variants are not interpreted (the gene models hold no mitochondrial genes), nor are symbolic records such as <DEL>. "
             "Each gene is read on its MANE Select transcript only: a change that is silent or intronic there can alter the protein of another transcript.",
-            "Evidence from the patient and family (phenotype, segregation, de novo status) is not used and can change a classification.",
+            _patient_limit(run),
         ],
     }
     # papers, open trials and drug labels for the listed variants, when `varanno evidence` has been run
@@ -306,8 +331,17 @@ def _variant_html(v: dict) -> str:
     out.append(f'<div class="sub">{line}</div>')
     if v.get("conditions"):
         out.append(f'<div class="sub">Conditions in ClinVar: {_e(v["conditions"][:300])}</div>')
+    if v.get("class_without_patient") and v.get("computed_class") and v["class_without_patient"] != v["computed_class"]:
+        out.append(f'<div class="sub">Patient and family evidence moved the computed class from '
+                   f'{_e(v["class_without_patient"].replace("_", " "))} to {_e(v["computed_class"].replace("_", " "))}</div>')
+    m = v.get("phenotype_match")
+    if m:
+        out.append(f'<div class="sub">Phenotype: gene ranks {_e(m.get("rank"))} of {_e(m.get("genes"))} for the patient\'s findings'
+                   f' (estimated share {100 * (m.get("share") or 0):.0f}%; {_e(m.get("disease"))})</div>')
     if v.get("evidence"):
         out.append("<ul>" + "".join(f"<li>{_e(x)}</li>" for x in v["evidence"]) + "</ul>")
+    if v.get("patient_notes"):
+        out.append('<div class="sub">Considered and not counted: ' + _e("; ".join(v["patient_notes"])) + "</div>")
     if v.get("tier_caution"):
         out.append(f'<div class="status">{_e(v["tier_caution"])}</div>')
     out.append(_evidence_table(v))
@@ -318,6 +352,9 @@ def _variant_html(v: dict) -> str:
 
 def to_html(rep: dict) -> str:
     rows = [("Patient", rep.get("patient_id")), ("Samples", ", ".join(f"{k}: {v}" for k, v in (rep.get("samples") or {}).items()) or None),
+            ("Phenotype given", ", ".join((rep.get("case") or {}).get("phenotype_terms") or []) or None),
+            ("Relatives", "; ".join((rep.get("case") or {}).get("relatives") or []) or None),
+            ("Parentage check", "; ".join((rep.get("case") or {}).get("parentage_check") or []) or None),
             ("Ancestry given", rep.get("ancestry")), ("Tumour type", rep.get("tumour_type")), ("Tumour type read as", rep.get("tumour_type_read_as")),
             ("Tumour mutation burden (draft)", _tmb_line(rep.get("tmb"))),
             ("Panel", f'{rep["panel"]["name"] or "gene list"} ({rep["panel"]["genes"]} genes; {rep["panel"]["variants_outside_panel"]} variants outside it not analysed)'

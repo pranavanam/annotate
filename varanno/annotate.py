@@ -81,7 +81,7 @@ def add_consequences(variants: pa.Table, models) -> pa.Table:
     gm = models if isinstance(models, GeneModels) else GeneModels.load(models)
     global _GM
     fields = list(Consequence().to_dict())
-    types = {"cds_pos": pa.int32(), "protein_pos": pa.int32(), "protein_len": pa.int32(), "intron_offset": pa.int32(), "exon_edge": pa.int32(), "other_coding": pa.bool_(), "frac_lost": pa.float32()}
+    types = {"cds_pos": pa.int32(), "protein_pos": pa.int32(), "protein_len": pa.int32(), "intron_offset": pa.int32(), "exon_edge": pa.int32(), "repeat_copies": pa.int32(), "other_coding": pa.bool_(), "frac_lost": pa.float32()}
     # a batch at a time: only the finished, compact columns are kept. Large inputs
     # are shared between the processor cores (VARANNO_WORKERS sets how many).
     batches = variants.select(KEY).to_batches(max_chunksize=50000)

@@ -65,8 +65,16 @@ def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
 def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = None, normal: str | None = None,
         ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None,
         genome: str | None = None, cnv: str | None = None, fusions: str | None = None,
-        purity: float | None = None, ploidy: float = 2.0) -> dict:
+        purity: float | None = None, ploidy: float = 2.0, case=None) -> dict:
+    """case (varanno.case.Case): the patient's phenotype and family, for a
+    germline run. Its proband is the sample classified."""
     names = sample_names(vcf)
+    if case is not None:
+        if tumour:
+            raise ValueError("a case (phenotype and family) applies to a germline run, not to a tumour run")
+        if sample and case.proband and sample != case.proband:
+            raise ValueError(f"sample {sample!r} and the case's proband {case.proband!r} differ")
+        sample = sample or case.proband
     if normal and not tumour:
         raise ValueError("a normal sample needs a tumour sample")
     if tumour:
@@ -75,10 +83,14 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         if sample is None and len(names) > 1:
             raise ValueError(f"the VCF has several samples {names}: name one with sample=, or tumour= and normal=")
         roles = {"sample": sample or names[0]} if names else {}
+        if case is not None:
+            if not roles:
+                raise ValueError("a case needs a VCF with sample columns")
+            case.proband = roles["sample"]
     out = Path(out)
     summary = {"mode": "tumour" if tumour else "germline", "samples": roles}
     summary["annotation"] = annotate(vcf, bundle_root, out, profile, roles, genome)
-    summary["germline"] = classify_file(out, out, bundle_root=bundle_root, ancestry=ancestry)
+    summary["germline"] = classify_file(out, out, bundle_root=bundle_root, ancestry=ancestry, case=case, vcf=vcf, profile=profile)
     kb = None
     if tumour:
         summary["somatic"] = somatic_file(out, out, bundle_root, tumour_type, profile=profile)
@@ -127,6 +139,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
     meta = Path(str(out) + ".run.json")
     rec = json.loads(meta.read_text())
     rec["run"] = {"mode": summary["mode"], "samples": roles, "ancestry": ancestry, "tumour_type": tumour_type,
+                  "case": case.to_dict() if case is not None else None, "patient": summary["germline"].get("patient"),
                   "germline_rules": summary["germline"]["rules_version"],
                   "somatic_rules": summary["somatic"]["rules_version"] if tumour else None,
                   "tumour_type_read_as": summary["somatic"].get("tumour_type_read_as") if tumour else None,
