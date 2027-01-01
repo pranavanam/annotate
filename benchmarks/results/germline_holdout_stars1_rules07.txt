@@ -1,0 +1,151 @@
+{
+  "truth_set": {
+    "truth_rows": 512166,
+    "by_move": {
+      "ABSENT->B": 149237,
+      "ABSENT->P": 51267,
+      "ABSENT->VUS": 303661,
+      "CONFLICT->B": 2783,
+      "CONFLICT->P": 1305,
+      "VUS->B": 2446,
+      "VUS->P": 1467
+    },
+    "serious_flips_p_b": 34,
+    "min_stars": 1
+  },
+  "scored": 208329,
+  "splice_scores": true,
+  "chromosomes": "all",
+  "pathogenic": 53868,
+  "benign": 154461,
+  "pathogenic_called_pathogenic": 38170,
+  "pathogenic_left_uncertain": 15586,
+  "pathogenic_called_benign": 112,
+  "benign_called_benign": 100532,
+  "benign_left_uncertain": 53793,
+  "benign_called_pathogenic": 136,
+  "sensitivity": 0.7086,
+  "specificity": 0.6509,
+  "serious_discordance": 0.00119,
+  "precision_of_pathogenic_calls": 0.9964,
+  "precision_of_benign_calls": 0.9989,
+  "uncertain_in_clinvar": {
+    "n": 303623,
+    "called_pathogenic": 4416,
+    "called_benign": 6,
+    "left_uncertain": 299201,
+    "share_called": 0.0146,
+    "pathogenic_calls_confirmed_counting_uncertain": 0.8935,
+    "benign_calls_confirmed_counting_uncertain": 0.9988
+  }
+}
+uncertain variants that would become likely pathogenic with added evidence (points added: pathogenic, benign):
+   +1 5697 81
+   +2 6697 173
+   +3 11390 453
+   +4 13111 2505
+by consequence (kind, truth, call):
+   ('intron', 'B', 'B') 21707
+   ('intron', 'B', 'VUS') 20643
+   ('intron', 'P', 'B') 90
+   ('intron', 'P', 'VUS') 253
+   ('intron', 'VUS', 'VUS') 4579
+   ('loss of function', 'B', 'B') 22
+   ('loss of function', 'B', 'P') 132
+   ('loss of function', 'B', 'VUS') 180
+   ('loss of function', 'P', 'P') 36351
+   ('loss of function', 'P', 'VUS') 7520
+   ('loss of function', 'VUS', 'P') 3134
+   ('loss of function', 'VUS', 'VUS') 7184
+   ('missense', 'B', 'B') 220
+   ('missense', 'B', 'P') 4
+   ('missense', 'B', 'VUS') 15092
+   ('missense', 'P', 'B') 1
+   ('missense', 'P', 'P') 1819
+   ('missense', 'P', 'VUS') 6305
+   ('missense', 'VUS', 'B') 3
+   ('missense', 'VUS', 'P') 1282
+   ('missense', 'VUS', 'VUS') 271337
+   ('other', 'B', 'B') 89
+   ('other', 'B', 'VUS') 2092
+   ('other', 'P', 'B') 1
+   ('other', 'P', 'VUS') 868
+   ('other', 'VUS', 'B') 2
+   ('other', 'VUS', 'VUS') 6277
+   ('splice_region', 'B', 'B') 2344
+   ('splice_region', 'B', 'VUS') 9144
+   ('splice_region', 'P', 'B') 2
+   ('splice_region', 'P', 'VUS') 573
+   ('splice_region', 'VUS', 'B') 1
+   ('splice_region', 'VUS', 'VUS') 6734
+   ('synonymous', 'B', 'B') 75936
+   ('synonymous', 'B', 'VUS') 3384
+   ('synonymous', 'P', 'B') 18
+   ('synonymous', 'P', 'VUS') 19
+   ('synonymous', 'VUS', 'VUS') 1644
+   ('utr', 'B', 'B') 214
+   ('utr', 'B', 'VUS') 3258
+   ('utr', 'P', 'VUS') 48
+   ('utr', 'VUS', 'VUS') 1446
+pathogenic called benign, by consequence and evidence:
+   ('intron', 'BA1') 1
+   ('intron', 'BP4+BP7') 73
+   ('intron', 'BP4+BP7+PM2_Supporting') 16
+   ('missense', 'BA1') 1
+   ('other', 'BA1') 1
+   ('splice_region', 'BP4+BP7+PM2_Supporting') 2
+   ('synonymous', 'BP4+BP7') 3
+   ('synonymous', 'BP4+BP7+PM2_Supporting') 15
+evidence codes by truth class:
+   ('B', 'BA1') 1614
+   ('B', 'BP4') 134303
+   ('B', 'BP7') 98918
+   ('B', 'PM1') 54
+   ('B', 'PM1_Supporting') 120
+   ('B', 'PM1_not_counted') 3
+   ('B', 'PM2_Supporting') 104794
+   ('B', 'PM4') 260
+   ('B', 'PM5') 13
+   ('B', 'PM5_Supporting') 37
+   ('B', 'PP2') 65
+   ('B', 'PP3') 3056
+   ('B', 'PVS1') 132
+   ('B', 'PVS1_Moderate') 33
+   ('B', 'PVS1_Strong') 24
+   ('B', 'PVS1_Supporting') 4
+   ('P', 'BA1') 3
+   ('P', 'BA1_not_applied') 1
+   ('P', 'BP4') 386
+   ('P', 'BP7') 109
+   ('P', 'PM1') 766
+   ('P', 'PM1_Supporting') 1257
+   ('P', 'PM1_not_counted') 1287
+   ('P', 'PM2_Supporting') 52501
+   ('P', 'PM4') 401
+   ('P', 'PM5') 1083
+   ('P', 'PM5_Supporting') 1482
+   ('P', 'PP2') 771
+   ('P', 'PP3') 6751
+   ('P', 'PS1') 94
+   ('P', 'PS1_Moderate') 147
+   ('P', 'PVS1') 36350
+   ('P', 'PVS1_Moderate') 3210
+   ('P', 'PVS1_Strong') 3508
+   ('P', 'PVS1_Supporting') 228
+   ('VUS', 'BA1') 6
+   ('VUS', 'BP4') 119378
+   ('VUS', 'PM1') 1867
+   ('VUS', 'PM1_Supporting') 4386
+   ('VUS', 'PM1_not_counted') 1463
+   ('VUS', 'PM2_Supporting') 266772
+   ('VUS', 'PM4') 2891
+   ('VUS', 'PM5') 621
+   ('VUS', 'PM5_Supporting') 1557
+   ('VUS', 'PP2') 2890
+   ('VUS', 'PP3') 48692
+   ('VUS', 'PS1') 8
+   ('VUS', 'PS1_Moderate') 45
+   ('VUS', 'PVS1') 3134
+   ('VUS', 'PVS1_Moderate') 2068
+   ('VUS', 'PVS1_Strong') 1043
+   ('VUS', 'PVS1_Supporting') 231

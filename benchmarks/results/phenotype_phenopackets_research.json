@@ -1,0 +1,419 @@
+{
+  "profile": "research",
+  "sources": [
+    "pheno_omim",
+    "pheno_orphanet",
+    "pheno_cases (other publications only)"
+  ],
+  "hpo_version": "2026-12-09",
+  "phenopacket_store": "0.1.28",
+  "model_genes": [
+    4803,
+    4809,
+    4805,
+    4810,
+    4808
+  ],
+  "cases_with_one_causal_gene": 11367,
+  "genes_in_cases": 790,
+  "cases_whose_gene_has_no_profile": 748,
+  "calibration_table_from_training_half": [
+    [
+      0.0001,
+      9e-05
+    ],
+    [
+      0.0138,
+      0.03376
+    ],
+    [
+      0.0301,
+      0.07431
+    ],
+    [
+      0.069,
+      0.15556
+    ],
+    [
+      0.122,
+      0.24513
+    ],
+    [
+      0.1726,
+      0.36941
+    ],
+    [
+      0.2445,
+      0.38852
+    ],
+    [
+      0.3432,
+      0.47826
+    ],
+    [
+      0.4592,
+      0.59058
+    ],
+    [
+      0.5496,
+      0.68212
+    ],
+    [
+      0.6498,
+      0.73077
+    ],
+    [
+      0.7501,
+      0.825
+    ],
+    [
+      0.8563,
+      0.85806
+    ],
+    [
+      0.928,
+      0.92308
+    ],
+    [
+      0.9738,
+      0.95775
+    ],
+    [
+      0.9978,
+      0.99327
+    ]
+  ],
+  "parameters": {
+    "unexplained_lr": 0.4,
+    "relative_penalty": 0.1,
+    "max_frequency": 0.98,
+    "min_frequency": 0.01,
+    "excluded_floor": 0.05,
+    "temperature": 4.0
+  },
+  "held_out_half": {
+    "cases_scored": 4928,
+    "genes": 358,
+    "top1_per_case": 0.5367,
+    "top1_per_gene": 0.5722,
+    "top5_per_case": 0.6879,
+    "top5_per_gene": 0.7071,
+    "top10_per_case": 0.7358,
+    "top10_per_gene": 0.7506,
+    "top50_per_case": 0.8466,
+    "top50_per_gene": 0.8513,
+    "mean_log_share_per_gene": -3.3609
+  },
+  "held_out_half_reliability_raw_share": [
+    {
+      "from": 0.0,
+      "to": 0.01,
+      "gene_case_pairs": 23666896,
+      "mean_estimate": 0.0001,
+      "causal": 1948,
+      "observed_rate": 0.0001
+    },
+    {
+      "from": 0.01,
+      "to": 0.02,
+      "gene_case_pairs": 10083,
+      "mean_estimate": 0.0138,
+      "causal": 296,
+      "observed_rate": 0.0294
+    },
+    {
+      "from": 0.02,
+      "to": 0.05,
+      "gene_case_pairs": 5737,
+      "mean_estimate": 0.0304,
+      "causal": 411,
+      "observed_rate": 0.0716
+    },
+    {
+      "from": 0.05,
+      "to": 0.1,
+      "gene_case_pairs": 2056,
+      "mean_estimate": 0.0696,
+      "causal": 290,
+      "observed_rate": 0.1411
+    },
+    {
+      "from": 0.1,
+      "to": 0.15,
+      "gene_case_pairs": 748,
+      "mean_estimate": 0.1199,
+      "causal": 149,
+      "observed_rate": 0.1992
+    },
+    {
+      "from": 0.15,
+      "to": 0.2,
+      "gene_case_pairs": 368,
+      "mean_estimate": 0.1734,
+      "causal": 111,
+      "observed_rate": 0.3016
+    },
+    {
+      "from": 0.2,
+      "to": 0.3,
+      "gene_case_pairs": 437,
+      "mean_estimate": 0.2465,
+      "causal": 166,
+      "observed_rate": 0.3799
+    },
+    {
+      "from": 0.3,
+      "to": 0.4,
+      "gene_case_pairs": 309,
+      "mean_estimate": 0.3485,
+      "causal": 139,
+      "observed_rate": 0.4498
+    },
+    {
+      "from": 0.4,
+      "to": 0.5,
+      "gene_case_pairs": 210,
+      "mean_estimate": 0.4544,
+      "causal": 123,
+      "observed_rate": 0.5857
+    },
+    {
+      "from": 0.5,
+      "to": 0.6,
+      "gene_case_pairs": 156,
+      "mean_estimate": 0.5494,
+      "causal": 90,
+      "observed_rate": 0.5769
+    },
+    {
+      "from": 0.6,
+      "to": 0.7,
+      "gene_case_pairs": 162,
+      "mean_estimate": 0.6471,
+      "causal": 117,
+      "observed_rate": 0.7222
+    },
+    {
+      "from": 0.7,
+      "to": 0.8,
+      "gene_case_pairs": 157,
+      "mean_estimate": 0.7472,
+      "causal": 115,
+      "observed_rate": 0.7325
+    },
+    {
+      "from": 0.8,
+      "to": 0.9,
+      "gene_case_pairs": 174,
+      "mean_estimate": 0.8555,
+      "causal": 146,
+      "observed_rate": 0.8391
+    },
+    {
+      "from": 0.9,
+      "to": 0.95,
+      "gene_case_pairs": 125,
+      "mean_estimate": 0.929,
+      "causal": 105,
+      "observed_rate": 0.84
+    },
+    {
+      "from": 0.95,
+      "to": 0.99,
+      "gene_case_pairs": 203,
+      "mean_estimate": 0.9732,
+      "causal": 192,
+      "observed_rate": 0.9458
+    },
+    {
+      "from": 0.99,
+      "to": 1.0,
+      "gene_case_pairs": 540,
+      "mean_estimate": 0.9985,
+      "causal": 530,
+      "observed_rate": 0.9815
+    }
+  ],
+  "held_out_half_reliability_calibrated": [
+    {
+      "from": 0.0,
+      "to": 0.01,
+      "gene_case_pairs": 23631253,
+      "mean_estimate": 0.0002,
+      "causal": 1481,
+      "observed_rate": 0.0001
+    },
+    {
+      "from": 0.01,
+      "to": 0.02,
+      "gene_case_pairs": 31138,
+      "mean_estimate": 0.0139,
+      "causal": 382,
+      "observed_rate": 0.0123
+    },
+    {
+      "from": 0.02,
+      "to": 0.05,
+      "gene_case_pairs": 14738,
+      "mean_estimate": 0.0303,
+      "causal": 383,
+      "observed_rate": 0.026
+    },
+    {
+      "from": 0.05,
+      "to": 0.1,
+      "gene_case_pairs": 4926,
+      "mean_estimate": 0.0698,
+      "causal": 349,
+      "observed_rate": 0.0708
+    },
+    {
+      "from": 0.1,
+      "to": 0.15,
+      "gene_case_pairs": 1655,
+      "mean_estimate": 0.1224,
+      "causal": 179,
+      "observed_rate": 0.1082
+    },
+    {
+      "from": 0.15,
+      "to": 0.2,
+      "gene_case_pairs": 973,
+      "mean_estimate": 0.1726,
+      "causal": 151,
+      "observed_rate": 0.1552
+    },
+    {
+      "from": 0.2,
+      "to": 0.3,
+      "gene_case_pairs": 790,
+      "mean_estimate": 0.2372,
+      "causal": 156,
+      "observed_rate": 0.1975
+    },
+    {
+      "from": 0.3,
+      "to": 0.4,
+      "gene_case_pairs": 696,
+      "mean_estimate": 0.3648,
+      "causal": 229,
+      "observed_rate": 0.329
+    },
+    {
+      "from": 0.4,
+      "to": 0.5,
+      "gene_case_pairs": 359,
+      "mean_estimate": 0.4471,
+      "causal": 154,
+      "observed_rate": 0.429
+    },
+    {
+      "from": 0.5,
+      "to": 0.6,
+      "gene_case_pairs": 238,
+      "mean_estimate": 0.5438,
+      "causal": 124,
+      "observed_rate": 0.521
+    },
+    {
+      "from": 0.6,
+      "to": 0.7,
+      "gene_case_pairs": 210,
+      "mean_estimate": 0.6518,
+      "causal": 120,
+      "observed_rate": 0.5714
+    },
+    {
+      "from": 0.7,
+      "to": 0.8,
+      "gene_case_pairs": 221,
+      "mean_estimate": 0.7392,
+      "causal": 159,
+      "observed_rate": 0.7195
+    },
+    {
+      "from": 0.8,
+      "to": 0.9,
+      "gene_case_pairs": 299,
+      "mean_estimate": 0.8482,
+      "causal": 236,
+      "observed_rate": 0.7893
+    },
+    {
+      "from": 0.9,
+      "to": 0.95,
+      "gene_case_pairs": 175,
+      "mean_estimate": 0.9301,
+      "causal": 150,
+      "observed_rate": 0.8571
+    },
+    {
+      "from": 0.95,
+      "to": 0.99,
+      "gene_case_pairs": 223,
+      "mean_estimate": 0.9729,
+      "causal": 216,
+      "observed_rate": 0.9686
+    },
+    {
+      "from": 0.99,
+      "to": 1.0,
+      "gene_case_pairs": 467,
+      "mean_estimate": 0.9931,
+      "causal": 459,
+      "observed_rate": 0.9829
+    }
+  ],
+  "held_out_half_tiers": {
+    "cases": 4928,
+    "share>=0.191": {
+      "causal_gene_reaches_it": 0.4105,
+      "other_genes_per_case": 0.361
+    },
+    "share>=0.33": {
+      "causal_gene_reaches_it": 0.3679,
+      "other_genes_per_case": 0.196
+    },
+    "share>=0.48": {
+      "causal_gene_reaches_it": 0.3024,
+      "other_genes_per_case": 0.0806
+    },
+    "share>=0.5": {
+      "causal_gene_reaches_it": 0.2971,
+      "other_genes_per_case": 0.0749
+    },
+    "share>=0.83": {
+      "causal_gene_reaches_it": 0.205,
+      "other_genes_per_case": 0.0164
+    },
+    "rank_in_top_1%_of_genes": {
+      "causal_gene_reaches_it": 0.8421,
+      "other_genes_reach_it": 0.01
+    },
+    "rank_in_top_2%_of_genes": {
+      "causal_gene_reaches_it": 0.886,
+      "other_genes_reach_it": 0.02
+    },
+    "rank_in_top_5%_of_genes": {
+      "causal_gene_reaches_it": 0.9292,
+      "other_genes_reach_it": 0.05
+    },
+    "rank_in_top_10%_of_genes": {
+      "causal_gene_reaches_it": 0.9478,
+      "other_genes_reach_it": 0.1
+    }
+  },
+  "held_out_half_with_excluded_findings": {
+    "cases_scored": 4928,
+    "genes": 358,
+    "top1_per_case": 0.4882,
+    "top1_per_gene": 0.5469,
+    "top5_per_case": 0.6313,
+    "top5_per_gene": 0.6748,
+    "top10_per_case": 0.6828,
+    "top10_per_gene": 0.722,
+    "top50_per_case": 0.7995,
+    "top50_per_gene": 0.8331,
+    "mean_log_share_per_gene": -3.5426
+  }
+}

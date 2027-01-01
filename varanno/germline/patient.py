@@ -388,7 +388,8 @@ def _pairing(x: _Ctx, i, notes) -> list[Evidence]:
     recessive = "AR" in inheritance(row) and x.validity(i, "gene_validity")
     tier, _ = x.tier(gene)
     fits = tier in ("specific", "consistent", "heterogeneous") or (tier == "unknown" and cfg["in_trans"]["without_phenotype"])
-    usable = recessive and x.case.affected and x.rare(i) and fits and x.good_call(i)
+    # not for a variant the engine already calls benign, or whose consequence gives no reason to suspect it
+    usable = recessive and x.case.affected and x.rare(i) and fits and x.good_call(i) and x.candidate(i)
     if recessive and not fits and (others or x.gt(i) == "hom") and x.rare(i) and x.case.affected:
         notes.append("recessive gene, no in trans or homozygous evidence: "
                      + ("the phenotype given does not fit the gene" if tier == "inconsistent" else
