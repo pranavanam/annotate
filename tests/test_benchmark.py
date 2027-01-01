@@ -47,3 +47,19 @@ def test_score(truth, tmp_path):
     r = temporal.score(out, tmp_path / "calls.parquet")
     assert r == {"n": 4, "pathogenic_sensitivity": 0.5, "benign_specificity": 0.5,
                  "left_uncertain": 0.25, "serious_discordance": 0.25}
+
+
+def test_uncertain_variants_can_be_scored_as_over_calls(tmp_path):
+    """The default truth set holds only variants ClinVar resolved, so a call
+    on a variant laboratories still hold uncertain never counts against us."""
+    old = [("1", 1, "A", "G", "G1", "Uncertain_significance", 1)]
+    new = [("1", 1, "A", "G", "G1", "Pathogenic", 2),                    # VUS -> P
+           ("1", 2, "A", "G", "G1", "Uncertain_significance", 1),        # newly submitted, uncertain
+           ("1", 3, "A", "G", "G1", "Uncertain_significance", 0),        # too few stars
+           ("1", 4, "A", "G", "G1", "Benign", 1)]                        # ABSENT -> B
+    _write(tmp_path / "old.parquet", old)
+    _write(tmp_path / "new.parquet", new)
+    out = tmp_path / "truth.parquet"
+    assert temporal.build(tmp_path / "old.parquet", tmp_path / "new.parquet", out, min_stars=1)["truth_rows"] == 2
+    s = temporal.build(tmp_path / "old.parquet", tmp_path / "new.parquet", out, min_stars=1, new_classes=("P", "B", "VUS"))
+    assert s["by_move"] == {"ABSENT->B": 1, "ABSENT->VUS": 1, "VUS->P": 1}

@@ -126,6 +126,24 @@ variant, and PS1/PM5 only see the December 2025 release.
 | Of our benign calls, share that ClinVar agrees with | 99.86% | 99.55% |
 | Pathogenic called benign | 153 | 19 |
 | Benign called pathogenic | 137 | 7 |
+
+**How to read the hold-out numbers (audit, 1 January 2027).** Four things make
+these figures look better than a laboratory should expect in use:
+
+- The share of our calls "that ClinVar agrees with" is counted only among
+  variants that ClinVar resolved to pathogenic or benign during the year. A
+  confident call on a variant that laboratories still hold uncertain is not
+  counted at all. `benchmarks/germline_holdout.py ... vus` now scores those
+  variants too; it has not been run on the full data yet.
+- The rule settings (the PM1 window, the splice cut-offs, the PVS1 default)
+  were chosen while looking at this same hold-out. There is no untouched test
+  set, so expect somewhat lower figures on new data.
+- ClinVar's classes come from laboratories applying the same guideline to
+  much the same public data. High agreement shows that the engine applies the
+  rulebook as they do; it is not agreement with an independent clinical truth.
+  At one star a few large submitters dominate.
+- ClinVar is frozen at December 2025 for the engine, but ClinGen, GenCC,
+  gnomAD and the predictors are the current copies.
 | Opposite calls, share of all | 0.14% | 0.26% |
 
 **Rule changes after this table was measured (audit, germline rules 0.6).**
@@ -414,6 +432,12 @@ MANE Select. ClinVar writes 1,599 repeat changes in repeat-count form
   oncogenicity. The report marks those for the reviewer. Restricting it to
   oncogenic variants is a switch (`tiers.category_needs_oncogenic`), off by
   default because it removes 357 of 460 correct Tier I calls against ClinVar.
+- CIViC records that still cannot reach a small variant: internal tandem
+  duplications (FLT3, BCOR), domain-wide profiles (FLT3 TKD, ABL1 TKD, TP53
+  DNA binding domain), star alleles, profiles that combine two alterations,
+  and an insertion that CIViC names one way and HGVS another. A variant just
+  before a transcript is called `upstream` and named for the gene, but no
+  rule scores it; mitochondrial variants are not interpreted.
 - Panels are given as a gene list by the user. Gene lists of the common
   commercial panels are not shipped.
 - Somatic callers that write read counts in their own fields (Strelka's

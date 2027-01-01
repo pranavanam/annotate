@@ -22,9 +22,14 @@ sources:
     reviewed: 2026-12-31
   openspliceai:
     layer: prediction
-    licence: GPL-3.0 (code and the MANE-trained weights in the same repository)
+    licence: GPL-3.0 (code; the MANE-trained weights sit in the same repository with no licence statement of their own)
     commercial_use: "yes"
     note: >-
+      Audit 2027-01-01: the repository's licence file is GPL-3.0 and nothing
+      separate is said about the weights, so "yes" rests on reading the
+      repository licence as covering them. Ask the authors or counsel to
+      confirm, and ask counsel whether Illumina's SpliceAI patents reach a
+      reimplementation of the method.
       GPL allows commercial use. The scorer runs as a separate tool
       (tools/splice_openspliceai.py) and is never imported by varanno, so
       varanno keeps its own licence. Shipping the scorer itself to customers
@@ -47,12 +52,18 @@ sources:
     layer: population-frequency
     licence: open (no restrictions stated)
     commercial_use: "yes"
+    note: >-
+      Audit 2027-01-01: the terms page could not be fetched from the build
+      environment, so this tag was not re-verified. Read
+      https://gnomad.broadinstitute.org/policies before launch and replace
+      "open" with the licence it names.
     url: https://gnomad.broadinstitute.org
     reviewed: 2026-12-31
   alphamissense:
     layer: prediction
     licence: CC BY 4.0
     commercial_use: "yes"
+    note: CC BY requires attribution, so reports and product pages that use the scores must credit AlphaMissense (Cheng 2023).
     url: https://zenodo.org/records/10813168
     reviewed: 2026-12-31
   doid:
