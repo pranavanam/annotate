@@ -106,3 +106,20 @@ def test_purity_turns_a_diluted_ratio_back_into_tumour_copies():
     assert sv.apply_purity([called], 0.3)[0]["cn"] == 3                    # the caller's own copies are kept
     with pytest.raises(ValueError):
         sv.apply_purity([seg], 0.01)
+
+
+def test_a_male_x_chromosome_is_not_a_deleted_chromosome():
+    """CNVkit shows a male's single X at about log2 -1. With a purity of 0.5
+    the purity arithmetic turned that into zero copies, and every tumour
+    suppressor on X was listed as deleted (audit, January 2027)."""
+    rules = load_rules()
+    spans = {"KDM6A": ("X", 1000, 2000), "PTEN": ("10", 1000, 2000)}
+    segs = [{"chrom": "X", "start": 1, "end": 5000, "log2": -1.0, "cn": None},
+            {"chrom": "10", "start": 1, "end": 5000, "log2": -1.0, "cn": None}]
+    ev = sv.copy_number_events(sv.apply_purity(segs, 0.5), spans, rules)
+    assert [(e["gene"], e["type"]) for e in ev] == [("PTEN", "deletion")]
+    # a very low ratio on X without purity: still not called, the sex is unknown
+    assert sv.copy_number_events([{"chrom": "X", "start": 1, "end": 5000, "log2": -3.0, "cn": None}], spans, rules) == []
+    # the caller's own zero copies are trusted
+    ev = sv.copy_number_events([{"chrom": "X", "start": 1, "end": 5000, "log2": -3.0, "cn": 0}], spans, rules)
+    assert [(e["gene"], e["type"]) for e in ev] == [("KDM6A", "deletion")]

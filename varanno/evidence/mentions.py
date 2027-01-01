@@ -247,6 +247,11 @@ _DRUG_AFTER = re.compile(r"^(?:\s[A-Z]\d+[A-Z*]?(?:/[A-Z])*)?(?:\s?/\s?[A-Za-z0-
 _DRUG_BEFORE = re.compile(r"(?:targeting|against|inhibitors? of|inhibition of|anti-|directed (?:at|against)|targets)\s?(?:the\s)?$", re.I)
 
 
+# "any KRAS mutation other than G12C", "KRAS mutations except G12C", "but not G12C": the named change is the one left out
+_EXCEPT_BEFORE = re.compile(r"(?:(?:\bother than\b|\bexcept(?: for)?\b|\bexcluding\b|\bapart from\b|\baside from\b)\s(?:the\s|an?\s)?(?:[A-Za-z0-9-]+\s){0,2}"
+                            r"|\bnot\s(?:the\s|an?\s)?)[(\s]*$", re.I)
+
+
 def _list_negated(s: str, start: int) -> bool:
     """True when a negator earlier in the sentence governs a list that the
     gene mention at `start` belongs to."""
@@ -445,6 +450,8 @@ def read_sentence(sentence: str, t: Target) -> Mention | None:
                 negated = True
             if negated:
                 break
+        if not negated and level == "variant" and m_exact and _EXCEPT_BEFORE.search(s[max(0, m_exact.start() - 45): m_exact.start() + (len(m_exact[0]) - len(m_exact[0].lstrip("( ")))]):
+            negated = True
     return Mention(level, negated, s if len(s) <= 400 else _excerpt(s, genes[0].start()), detail, status_word)
 
 

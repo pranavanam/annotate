@@ -101,6 +101,11 @@ def copy_number_events(segments: list[dict], spans: dict, rules: dict) -> list[d
     for s in segments:
         amp = s["cn"] >= cfg["amplification_min_copies"] if s["cn"] is not None else s["log2"] >= cfg["amplification_min_log2"]
         dele = s["cn"] == 0 if s["cn"] is not None else s["log2"] <= cfg["deep_deletion_max_log2"]
+        if dele and s["chrom"] in ("X", "Y") and (s["cn"] is None or s.get("cn_from_purity")):
+            # One X and one Y are normal in a male, and no Y in a female: a low
+            # ratio there says nothing about a deletion unless the caller, who
+            # knows the sex, gives the copies itself.
+            dele = False
         if amp or dele:
             by.setdefault(s["chrom"], []).append(s | {"kind": "amplification" if amp else "deletion"})
     events = []
@@ -281,7 +286,8 @@ def annotate_events(kb: Knowledge, civic_parquet, rules: dict, tumour_type: Opti
                              if purity is not None else
                              "Copy number: no tumour purity was given, so the thresholds apply to the caller's values as written and a true "
                              "amplification or deletion in an impure sample can be missed. ")
-                            + "Only genes with curated evidence or a matching cancer role are listed.")
+                            + "Only genes with curated evidence or a matching cancer role are listed. Deletions on chromosomes X and Y "
+                              "are listed only when the caller itself gives the copies, because the expected number depends on the patient's sex.")
     if fusion_path:
         caller, fus = read_fusions(fusion_path)
         events, dropped = fusion_events(fus, rules)

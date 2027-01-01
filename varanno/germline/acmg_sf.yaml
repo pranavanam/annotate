@@ -12,7 +12,8 @@ version: "3.3"
 citation: "Lee K, et al. ACMG SF v3.3 list for reporting of secondary findings in clinical exome and genome sequencing. Genet Med 2025;27(8):101454. doi:10.1016/j.gim.2025.101454"
 groups:
   - {category: cancer, disease: Familial adenomatous polyposis, rule: any, genes: [APC]}
-  - {category: cancer, disease: Familial medullary thyroid cancer / multiple endocrine neoplasia 2, rule: any, genes: [RET]}
+  - {category: cancer, disease: Familial medullary thyroid cancer / multiple endocrine neoplasia 2, rule: any, genes: [RET],
+     reviewer_note: "Reportable for multiple endocrine neoplasia 2, which is caused by activating variants: check which disease the variant's classification is for. Loss-of-function RET variants cause Hirschsprung disease."}
   - {category: cancer, disease: Hereditary breast and/or ovarian cancer, rule: any, genes: [BRCA1, BRCA2, PALB2]}
   - {category: cancer, disease: Hereditary paraganglioma-pheochromocytoma syndrome, rule: any, genes: [SDHD, SDHAF2, SDHC, SDHB, MAX, TMEM127]}
   - {category: cancer, disease: Juvenile polyposis syndrome, rule: any, genes: [BMPR1A]}
@@ -37,7 +38,9 @@ groups:
      reviewer_note: "Report only when the variant has case evidence of cardiac disease, or is a new loss-of-function variant; a missense variant never associated with cardiac disease is not reported."}
   - {category: cardiovascular, disease: Dilated cardiomyopathy, rule: truncating, genes: [TTN]}
   - {category: cardiovascular, disease: "Ehlers-Danlos syndrome, vascular type", rule: any, genes: [COL3A1]}
-  - {category: cardiovascular, disease: Familial hypercholesterolemia, rule: any, genes: [LDLR, APOB, PCSK9]}
+  - {category: cardiovascular, disease: Familial hypercholesterolemia, rule: any, genes: [LDLR]}
+  - {category: cardiovascular, disease: Familial hypercholesterolemia, rule: any, genes: [APOB, PCSK9],
+     reviewer_note: "Reportable for familial hypercholesterolemia: check which disease the variant's classification is for. Loss-of-function variants in this gene lower cholesterol and are not a secondary finding."}
   - {category: cardiovascular, disease: Hypertrophic cardiomyopathy, rule: any, genes: [MYH7, MYBPC3, TNNI3, TPM1, MYL3, ACTC1, PRKAG2, MYL2]}
   - {category: cardiovascular, disease: Long QT syndrome types 1 and 2, rule: any, genes: [KCNQ1, KCNH2]}
   - {category: cardiovascular, disease: Long QT syndrome 3; Brugada syndrome, rule: any, genes: [SCN5A]}
