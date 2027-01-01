@@ -332,6 +332,37 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Built-in gene lists of widely sold tumour tests, 1 January 2027
+
+`varanno panels` lists them; `varanno report RESULT --panel f1cdx` restricts
+a report to one (a file of gene symbols still works). Every list was read
+from the maker's own FDA document on accessdata.fda.gov, and the number of
+genes matches the number the document states. Older gene symbols in the
+documents were moved to current ones (41 renames, kept in the data file).
+
+| Id | Test | Genes | FDA document |
+|---|---|---|---|
+| `f1cdx` | FoundationOne CDx | 324 | P170019/S048 technical information, Tables 2 and 3 |
+| `f1liquidcdx` | FoundationOne Liquid CDx | 311 | P190032 summary, Table 2 |
+| `msk_impact_468` | MSK-IMPACT, 468 gene version | 467 | DEN170058 decision summary, Appendix 1b |
+| `guardant360cdx` | Guardant360 CDx | 55 | P200010 summary, Table 2 |
+| `tso_comprehensive` | TruSight Oncology Comprehensive | 517 | P230011 package insert, Table 2 |
+| `tempus_xt_cdx` | Tempus xT CDx | 648 | P210011 technical information, Table 1 |
+| `mi_cancer_seek` | MI Cancer Seek | 228 | P240010 summary, Table 2 |
+| `oncomine_dx_target` | Oncomine Dx Target Test | 24 | P160045 summary and labelling |
+
+These are gene lists only. They say which genes a test covers, not how it
+captures, calls or reports them, and a report restricted to one is this
+pipeline's analysis of those genes, not the maker's test; the report says so.
+The test names are trade marks of their makers. "Widely sold" here means
+FDA approved or authorised tests with a public gene list: no sales figures
+were used. Not included, because no public regulatory gene list was found:
+the 505 gene MSK-IMPACT, the research-use TruSight Oncology 500, and the
+inherited cancer panels of commercial laboratories (ACMG secondary findings
+v3.3 is built in separately). Six genes across the lists are not in the MANE
+gene models (TERC, H19, RYBP, STK19 and two HLA pseudogenes), so variants in
+them are not annotated; each list names its own under `not_in_gene_models`.
+
 ### Speed and memory on exome and genome sized files, 1 January 2027
 
 Measured on 4 cores with every source loaded (full gnomAD v4.1 exomes,

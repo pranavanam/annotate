@@ -322,6 +322,8 @@ def to_html(rep: dict) -> str:
             ("Tumour mutation burden (draft)", _tmb_line(rep.get("tmb"))),
             ("Panel", f'{rep["panel"]["name"] or "gene list"} ({rep["panel"]["genes"]} genes; {rep["panel"]["variants_outside_panel"]} variants outside it not analysed)'
              if rep.get("panel") else None),
+            ("Gene list taken from", f'{rep["panel"]["source"]["document"]}, {rep["panel"]["source"]["where"]}. {rep["panel"]["note"]}'
+             if (rep.get("panel") or {}).get("source") else None),
             ("Variants analysed", rep.get("variants_analysed")),
             ("Not listed below", ", ".join(f'{v} {k.replace("_", " ")}' for k, v in rep["counts"].items() if "not_listed" in k) or None)]
     out = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">', f"<title>{_e(rep['title'])}</title><style>{_CSS}{_evidence.CSS}</style></head><body>",
@@ -348,8 +350,16 @@ def to_html(rep: dict) -> str:
 
 def write(result_parquet, out_html, panel: str | None = None, panel_name: str | None = None, patient_id: str | None = None,
           secondary_findings: bool = False) -> dict:
-    genes = read_panel(panel) if panel else None
-    rep = build(result_parquet, genes, panel_name or (Path(panel).stem if panel else None), patient_id, secondary_findings)
+    genes = name = source = None
+    if panel:
+        from .panels import resolve
+        genes, name, source = resolve(panel)
+    rep = build(result_parquet, genes, panel_name or name, patient_id, secondary_findings)
+    if source and rep.get("panel"):
+        # a built-in list: say where it came from, and that it is the gene content only
+        rep["panel"]["source"] = source
+        rep["panel"]["note"] = ("Gene content as published in the maker's FDA document; the variants were called and interpreted by this "
+                                "pipeline, not by the maker's test.")
     out_html = Path(out_html)
     out_html.write_text(to_html(rep), encoding="utf-8")
     out_html.with_suffix(".json").write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")
