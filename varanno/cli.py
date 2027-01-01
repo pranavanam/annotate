@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 from .registry import PROFILES, load_registry
 
@@ -45,6 +46,8 @@ def main(argv=None) -> int:
     r.add_argument("--profile", choices=PROFILES, default="commercial")
     r.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
     r.add_argument("--cnv", help="tumour run: copy number segments from CNVkit (.cns) or GATK (.called.seg, .modelFinal.seg)")
+    r.add_argument("--purity", type=float, help="tumour run: fraction of tumour cells in the sample (0.1 to 1), for copy number")
+    r.add_argument("--ploidy", type=float, default=2.0, help="tumour run: average tumour ploidy, used with --purity (default 2)")
     r.add_argument("--fusions", help="tumour run: fusion calls from Arriba (fusions.tsv) or STAR-Fusion")
     r.add_argument("--regions", help="tumour run: BED file of the assay's target regions, for mutation burden on a panel")
     r.add_argument("--case", help="germline run: case file (YAML, JSON or a phenopacket) with phenotype and family, see varanno/case.py")
@@ -61,11 +64,45 @@ def main(argv=None) -> int:
     rp = sub.add_parser("report", help="report draft (HTML and JSON) from a table written by `run`")
     rp.add_argument("result")
     rp.add_argument("--out", required=True, help=".html; the same content is written beside it as .json")
-    rp.add_argument("--panel", help="file of gene symbols, one per line: only these genes are analysed")
+    rp.add_argument("--panel", help="only these genes are analysed: a file of gene symbols, one per line, or a built-in list (see `varanno panels`)")
     rp.add_argument("--panel-name")
     rp.add_argument("--patient-id")
     rp.add_argument("--secondary-findings", action="store_true",
                     help="add the ACMG secondary findings section (exome or genome, and only when the patient agreed to receive them)")
+
+    pn = sub.add_parser("panels", help="built-in gene lists of widely sold tumour tests, with the public document each came from")
+    pn.add_argument("id", nargs="?", help="print the genes of this list, one per line")
+    ev = sub.add_parser("evidence", help="search literature, open trials and FDA labels for the variants a report lists")
+    ev.add_argument("result", help="table written by `run`; the searches are saved beside it as .evidence.json")
+    ev.add_argument("--country", help="list trial sites in this country first, e.g. India")
+    ev.add_argument("--only", help="comma-separated: literature,trials,approvals,approvals_eu")
+    ev.add_argument("--cache", help="folder for saved answers; default is beside the result")
+    ev.add_argument("--offline", action="store_true", help="answer from the cache only")
+    ev.add_argument("--max-variants", type=int, default=60)
+    ev.add_argument("--biomarker", help="comma-separated tumour-wide findings from other tests to search as well: msi-high, tmb-high "
+                                        "(a high mutation burden found by the run itself is searched without asking)")
+    ev.add_argument("--bundles", default="bundles", help="bundles folder: the Disease Ontology adds parent tumour types to the trial search, and the "
+                                                         "curated evidence adds the papers it cites to the literature list")
+
+    aw = sub.add_parser("approvals", help="FDA and EMA approvals and new indications in a date range whose indication names a gene")
+    aw.add_argument("--regulator", default="fda,ema", help="comma-separated: fda,ema")
+    aw.add_argument("--since", required=True, help="YYYY-MM-DD")
+    aw.add_argument("--until", help="YYYY-MM-DD; default today")
+    aw.add_argument("--bundles", default="bundles", help="for the genes and therapies already in the knowledge base")
+    aw.add_argument("--out", help=".json; default prints a summary only")
+    aw.add_argument("--cache", default=".evidence-cache")
+    df = sub.add_parser("diff", help="what changed between two runs of the same sample, e.g. after new ClinVar or CIViC bundles")
+    df.add_argument("old")
+    df.add_argument("new")
+    df.add_argument("--out", help="write the full list of changes here as JSON")
+
+    ra = sub.add_parser("reanalyse", help="rerun with the old run's settings against the current sources, and list what changed")
+    ra.add_argument("old", help="result table of the earlier run, or with --all the folder of stored runs")
+    ra.add_argument("--vcf", help="the sample's VCF")
+    ra.add_argument("--out", help="new result table (.parquet)")
+    ra.add_argument("--bundles", default="bundles")
+    ra.add_argument("--all", action="store_true", help="sweep a service's run folder: rerun every stored run whose sources have moved")
+    ra.add_argument("--check-only", action="store_true", help="with --all: say which runs are behind, rerun nothing")
 
     k = sub.add_parser("build-knowledge", help="derive gene roles and known oncogenic changes from the bundles")
     k.add_argument("--bundles", default="bundles")
@@ -145,6 +182,14 @@ def main(argv=None) -> int:
                 ap.error("gnomad needs --version, e.g. v4.1-exomes")
             kw["part"] = args.part or "all"
         print(json.dumps(mod.ingest(args.file, args.bundles, **kw), indent=2))
+    elif args.cmd == "panels":
+        from . import panels as pn
+        if args.id:
+            print("\n".join(pn.get(args.id)["genes"]))
+        else:
+            print(pn.about() + "\n")
+            for q in pn.panels():
+                print(f"{q['id']:<20} {q['genes_listed']:>4} genes  {q['name']} ({q['maker']}; {q['kind']})\n{'':<20} from {q['source']['document']}, {q['source']['where']}: {q['source']['url']}")
     elif args.cmd == "somatic":
         from .somatic.run import classify_file as somatic_file
         print(json.dumps(somatic_file(args.annotated, args.out, args.bundles, args.tumour_type, profile=args.profile), indent=2))
@@ -157,6 +202,34 @@ def main(argv=None) -> int:
     elif args.cmd == "report":
         from .report import write
         print(json.dumps(write(args.result, args.out, args.panel, args.panel_name, args.patient_id, args.secondary_findings), indent=2))
+    elif args.cmd == "evidence":
+        from .evidence.collect import KINDS, collect
+        kinds = tuple(k for k in (args.only.split(",") if args.only else KINDS))
+        if bad := [k for k in kinds if k not in KINDS]:
+            ap.error(f"unknown evidence kind {bad}; expected {KINDS}")
+        print(json.dumps(collect(args.result, country=args.country, cache_dir=args.cache, offline=args.offline, kinds=kinds,
+                                 max_variants=args.max_variants, bundle_root=args.bundles,
+                                 biomarkers=[b for b in (args.biomarker or "").split(",") if b]), indent=2))
+    elif args.cmd == "approvals":
+        from .evidence.watch import run_watch
+        print(json.dumps(run_watch(args.since, args.until, args.bundles, args.out, args.cache, regulators=tuple(args.regulator.split(","))), indent=2))
+    elif args.cmd == "reanalyse":
+        from .compare import reanalyse, sweep
+        if args.all:
+            print(json.dumps(sweep(args.old, args.bundles, rerun=not args.check_only), indent=2))
+        else:
+            if not args.vcf or not args.out:
+                ap.error("reanalyse needs --vcf and --out (or --all for a folder of stored runs)")
+            d = reanalyse(args.old, args.vcf, args.bundles, args.out)
+            Path(args.out + ".changes.json").write_text(json.dumps(d, indent=2) + "\n")
+            print(json.dumps(d | {"changes": f"{d['changed']} written to {args.out}.changes.json"}, indent=2))
+    elif args.cmd == "diff":
+        from .compare import diff
+        d = diff(args.old, args.new)
+        if args.out:
+            Path(args.out).write_text(json.dumps(d, indent=2) + "\n")
+            d = d | {"changes": f"{d['changed']} written to {args.out}"}
+        print(json.dumps(d, indent=2))
     elif args.cmd == "run":
         from .pipeline import run
         case = None
@@ -167,7 +240,7 @@ def main(argv=None) -> int:
             case = Case.from_file(args.case) if args.case else Case.from_ped(args.ped, args.sample) if args.ped else Case()
             case.hpo += [t.strip() for t in (args.hpo or "").split(",") if t.strip()]
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, case=case), indent=2))
+                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy, case=case), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
         print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome), indent=2))

@@ -56,8 +56,10 @@ def read_segments(path) -> tuple[str, list[dict]]:
     col = lambda *names: next((low.index(n) for n in names if n in low), None)
     if "contig" in low and col("mean_log2_copy_ratio", "log2_copy_ratio_posterior_50") is not None:
         caller, c, s, e, l2, cn = "GATK ModelSegments", col("contig"), col("start"), col("end"), col("mean_log2_copy_ratio", "log2_copy_ratio_posterior_50"), None
+        named = None
     elif "chromosome" in low and "log2" in low:
         caller, c, s, e, l2, cn = "CNVkit", col("chromosome"), col("start"), col("end"), col("log2"), col("cn")
+        named = col("gene")
     else:
         raise ValueError(f"{Path(path).name}: not a CNVkit or GATK segment file (columns: {', '.join(h[:8])})")
     out = []
@@ -67,13 +69,58 @@ def read_segments(path) -> tuple[str, list[dict]]:
             continue
         copies = _num(f[cn]) if cn is not None and cn < len(f) else None
         out.append({"chrom": _chrom(f[c]), "start": int(float(f[s])), "end": int(float(f[e])), "log2": v,
-                    "cn": int(copies) if copies is not None else None})
+                    "cn": int(copies) if copies is not None else None,
+                    # the genes the caller itself places in the segment, used to check the genome build
+                    "genes": [g for g in f[named].split(",") if g and g != "-"] if named is not None and named < len(f) else []})
     return caller, out
+
+
+def build_check(segments: list[dict], spans: dict) -> tuple[int, int]:
+    """(genes checked, genes that agree). The first and the last gene the caller
+    names in each segment are compared with where this genome build (GRCh38)
+    puts them. Genes in the middle of a long segment agree on any build, so only
+    the ones at the edges are telling: on the right build they all touch the
+    segment, on another build (GRCh37) many have moved out of it."""
+    checked = agree = 0
+    for s in segments:
+        known = [spans[g] for g in s.get("genes") or [] if g in spans and spans[g][0] == s["chrom"]]
+        for span in (known[:1] + known[-1:] if len(known) > 1 else known):
+            checked += 1
+            agree += span[1] <= s["end"] and span[2] >= s["start"]
+    return checked, agree
+
+
+def _same_build(segments: list[dict], spans: dict, name: str, rules: dict) -> Optional[str]:
+    """None if the file cannot be checked, otherwise a sentence for the notes. Raises when the file is on another build."""
+    cfg = rules["copy_number"].get("build_check", {})
+    checked, agree = build_check(segments, spans)
+    if checked < cfg.get("min_genes", 20):
+        return None
+    if agree / checked < cfg.get("min_agreement", 0.95):
+        raise ValueError(f"{name}: only {agree} of {checked} genes named in the file lie where GRCh38 puts them, so the file "
+                         "looks to be on another genome build (GRCh37/hg19?). Copy number is read by position: re-run the caller on GRCh38.")
+    return f"Genome build check: {agree} of {checked} genes named by the caller lie where GRCh38 puts them."
 
 
 def gene_spans(genemodels_parquet) -> dict[str, tuple[str, int, int]]:
     t = pq.read_table(genemodels_parquet, columns=["gene", "chrom", "tx_start", "tx_end"]).to_pylist()
     return {r["gene"]: (_chrom(r["chrom"]), r["tx_start"], r["tx_end"]) for r in t}
+
+
+def tumour_copies(log2: float, purity: float, ploidy: float = 2.0) -> float:
+    """Copies in the tumour cells behind a measured log2 ratio, for a sample
+    that is `purity` tumour and the rest normal diploid cells. The ratio is
+    taken against a diploid reference, as CNVkit and GATK centre it, with the
+    tumour's average ploidy moving that centre."""
+    mix = purity * ploidy + (1 - purity) * 2
+    return max(0.0, (2 ** log2 * mix - (1 - purity) * 2) / purity)
+
+
+def apply_purity(segments: list[dict], purity: float, ploidy: float = 2.0) -> list[dict]:
+    """Give each segment the tumour's own copies where the caller gave none."""
+    if not 0.1 <= purity <= 1:
+        raise ValueError("purity must be between 0.1 and 1")
+    return [s if s["cn"] is not None else s | {"cn": int(round(tumour_copies(s["log2"], purity, ploidy))), "cn_from_purity": True} for s in segments]
 
 
 def copy_number_events(segments: list[dict], spans: dict, rules: dict) -> list[dict]:
@@ -85,6 +132,11 @@ def copy_number_events(segments: list[dict], spans: dict, rules: dict) -> list[d
     for s in segments:
         amp = s["cn"] >= cfg["amplification_min_copies"] if s["cn"] is not None else s["log2"] >= cfg["amplification_min_log2"]
         dele = s["cn"] == 0 if s["cn"] is not None else s["log2"] <= cfg["deep_deletion_max_log2"]
+        if dele and s["chrom"] in ("X", "Y") and (s["cn"] is None or s.get("cn_from_purity")):
+            # One X and one Y are normal in a male, and no Y in a female: a low
+            # ratio there says nothing about a deletion unless the caller, who
+            # knows the sex, gives the copies itself.
+            dele = False
         if amp or dele:
             by.setdefault(s["chrom"], []).append(s | {"kind": "amplification" if amp else "deletion"})
     events = []
@@ -236,8 +288,29 @@ def tier_event(event: dict, evidence: Iterable[dict], kb: Knowledge, rules: dict
     return TierResult(best["tier"], basis, [s[3] for s in scored[:25]])
 
 
+def breakpoints_off_gene(fusions: list[dict], spans: dict, slack: int = 100000) -> tuple[int, int]:
+    """(breakpoints checked, breakpoints outside their gene). A breakpoint is
+    checked when its gene is known and on the same chromosome; slack allows for
+    breaks a little way up or downstream of the gene."""
+    checked = off = 0
+    for f in fusions:
+        for gene, bp in ((f["gene5"], f.get("breakpoint5")), (f["gene3"], f.get("breakpoint3"))):
+            span = spans.get(gene)
+            try:
+                chrom, pos = str(bp).split(":")[:2]
+                pos = int(pos)
+            except (ValueError, AttributeError):
+                continue
+            if span is None or _chrom(chrom) != span[0]:
+                continue
+            checked += 1
+            off += not (span[1] - slack <= pos <= span[2] + slack)
+    return checked, off
+
+
 def annotate_events(kb: Knowledge, civic_parquet, rules: dict, tumour_type: Optional[str], genemodels_parquet=None,
-                    cnv_path=None, fusion_path=None, roles: Optional[dict] = None) -> dict:
+                    cnv_path=None, fusion_path=None, roles: Optional[dict] = None,
+                    purity: Optional[float] = None, ploidy: float = 2.0) -> dict:
     """Events worth a reviewer's eye: every fusion that passes, and copy number
     changes of genes that have evidence or a matching cancer role."""
     evidence = load_structural_evidence(civic_parquet) if civic_parquet else []
@@ -245,7 +318,12 @@ def annotate_events(kb: Knowledge, civic_parquet, rules: dict, tumour_type: Opti
     out: dict = {"events": [], "notes": []}
     if cnv_path:
         caller, segs = read_segments(cnv_path)
-        events = copy_number_events(segs, gene_spans(genemodels_parquet), rules)
+        if purity is not None:
+            segs = apply_purity(segs, purity, ploidy)
+        spans = gene_spans(genemodels_parquet)
+        build_note = _same_build(segs, spans, Path(cnv_path).name, rules)
+        out["notes"].append(build_note or "Genome build check: the copy number file names no genes, so it could not be checked that it is on GRCh38.")
+        events = copy_number_events(segs, spans, rules)
         kept = 0
         for e in events:
             t = tier_event(e, evidence, kb, rules, tumour_type)
@@ -257,8 +335,13 @@ def annotate_events(kb: Knowledge, civic_parquet, rules: dict, tumour_type: Opti
                 out["events"].append(e)
                 kept += 1
         out["copy_number"] = {"caller": caller, "file": Path(cnv_path).name, "segments": len(segs), "genes_amplified_or_deleted": len(events), "listed": kept}
-        out["notes"].append("Copy number: tumour purity and ploidy are not modelled, so the thresholds apply to the caller's values as written; "
-                            "only genes with curated evidence or a matching cancer role are listed.")
+        out["copy_number"] |= {"purity": purity, "ploidy": ploidy if purity is not None else None}
+        out["notes"].append((f"Copy number: copies were worked out for a tumour fraction of {purity} and ploidy {ploidy} where the caller gave none. "
+                             if purity is not None else
+                             "Copy number: no tumour purity was given, so the thresholds apply to the caller's values as written and a true "
+                             "amplification or deletion in an impure sample can be missed. ")
+                            + "Only genes with curated evidence or a matching cancer role are listed. Deletions on chromosomes X and Y "
+                              "are listed only when the caller itself gives the copies, because the expected number depends on the patient's sex.")
     if fusion_path:
         caller, fus = read_fusions(fusion_path)
         events, dropped = fusion_events(fus, rules)
@@ -267,6 +350,11 @@ def annotate_events(kb: Knowledge, civic_parquet, rules: dict, tumour_type: Opti
             e |= {"tier": t.tier, "tier_basis": t.basis, "records": t.records}
             out["events"].append(e)
         out["fusions"] = {"caller": caller, "file": Path(fusion_path).name, "called": len(fus), "left_out_low_support": dropped, "listed": len(events)}
+        off = breakpoints_off_gene(fus, gene_spans(genemodels_parquet)) if genemodels_parquet else (0, 0)
+        if off[1]:
+            out["fusions"]["breakpoints_outside_their_gene_on_GRCh38"] = f"{off[1]} of {off[0]}"
+            out["notes"].append(f"Fusions: {off[1]} of {off[0]} breakpoints do not lie in their gene on GRCh38, so the file may be on another "
+                                "genome build (GRCh37/hg19?). Fusions are matched by gene name, so the evidence is unaffected, but the positions shown are the file's.")
     order = {t: i for i, t in enumerate(_ORDER + ["III"])}
     out["events"].sort(key=lambda e: (order.get(e["tier"], 9), e["type"], e.get("gene") or e.get("gene5")))
     return out

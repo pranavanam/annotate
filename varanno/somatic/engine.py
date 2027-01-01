@@ -22,6 +22,7 @@ from typing import Mapping, Optional
 import pyarrow.parquet as pq
 import yaml
 
+from ..ingest.civic import short_protein_name
 from ..germline.engine import _CODING, Evidence, class_for, predictor_evidence, splice_score
 
 
@@ -219,6 +220,14 @@ def matches(row: Mapping, kb: Knowledge, rules: dict) -> list[tuple[dict, str]]:
             ok = csq == "inframe_deletion" and exon == r["exon"]
         elif mt == "exon_insertion":
             ok = csq == "inframe_insertion" and exon == r["exon"]
+        elif mt == "exon_skipping":
+            ok = csq in ("splice_donor", "splice_acceptor") and exon == r["exon"]
+        elif mt == "p_indel":
+            ok = csq in ("inframe_deletion", "inframe_insertion") and short_protein_name(row.get("csq_hgvs_p")) == r["aa_change"]
+        elif mt == "hgvs_c":
+            ok = row.get("csq_hgvs_c") is not None and row.get("csq_hgvs_c") == r["aa_change"]
+        elif mt == "promoter":
+            ok = csq == "upstream"
         elif mt == "gene":
             ok = altering
         elif mt == "lof":
@@ -226,7 +235,7 @@ def matches(row: Mapping, kb: Knowledge, rules: dict) -> list[tuple[dict, str]]:
         else:
             ok = False
         if ok:
-            out.append((r, "exact" if mt in ("aa_sub", "frameshift") else "category"))
+            out.append((r, "exact" if mt in ("aa_sub", "frameshift", "p_indel", "hgvs_c") else "category"))
     return out
 
 

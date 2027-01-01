@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .annotate import annotate
+from .bundle import rows_of
 from .germline.run import classify_file
 from .ingest.clinvar import stars_for
 from .somatic.run import classify_file as somatic_file
@@ -63,7 +64,8 @@ def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
 
 def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = None, normal: str | None = None,
         ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None,
-        genome: str | None = None, cnv: str | None = None, fusions: str | None = None, case=None) -> dict:
+        genome: str | None = None, cnv: str | None = None, fusions: str | None = None,
+        purity: float | None = None, ploidy: float = 2.0, case=None) -> dict:
     """case (varanno.case.Case): the patient's phenotype and family, for a
     germline run. Its proband is the sample classified."""
     names = sample_names(vcf)
@@ -94,9 +96,9 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         summary["somatic"] = somatic_file(out, out, bundle_root, tumour_type, profile=profile)
         kb = load_knowledge(bundle_root, profile)
     t = pq.read_table(out)
-    rows = t.to_pylist()
+    rows = lambda: rows_of(t)          # a fresh pass each time: the rows are never all held at once
     as_, cls, basis, known = [], [], [], 0
-    for r in rows:
+    for r in rows():
         somatic = tumour is not None and r.get("origin") != "germline"
         as_.append("somatic" if somatic else "germline")
         k, why = known_somatic(r, kb) if somatic else known_germline(r)
@@ -122,7 +124,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         models = next((b["path"] for b in ok if "/genemodels/" in str(b["path"])), None)
         if cnv and not models:
             raise ValueError("copy number needs the gene models bundle, to place segments on genes")
-        summary["structural"] = structural.annotate_events(kb, path.get("civic"), load_rules(), tumour_type, models, cnv, fusions, roles)
+        summary["structural"] = structural.annotate_events(kb, path.get("civic"), load_rules(), tumour_type, models, cnv, fusions, roles, purity, ploidy)
     if tumour:
         from .bundle import find_bundles
         from .somatic import burden as tmb
@@ -132,7 +134,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
             territory = tmb.coding_territory(gm)
             if regions:
                 territory = tmb.intersect(territory, tmb.read_bed(regions))
-            summary["tmb"] = tmb.burden(rows, load_rules(), territory, has_normal=normal is not None, whole_coding=regions is None)
+            summary["tmb"] = tmb.burden(rows(), load_rules(), territory, has_normal=normal is not None, whole_coding=regions is None)
     # keep the run's settings beside the table, for the report and for audit
     meta = Path(str(out) + ".run.json")
     rec = json.loads(meta.read_text())
@@ -141,6 +143,9 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
                   "germline_rules": summary["germline"]["rules_version"],
                   "somatic_rules": summary["somatic"]["rules_version"] if tumour else None,
                   "tumour_type_read_as": summary["somatic"].get("tumour_type_read_as") if tumour else None,
-                  "regions": str(regions) if regions else None, "tmb": summary.get("tmb"), "structural": summary.get("structural")}
+                  "regions": str(regions) if regions else None, "tmb": summary.get("tmb"), "structural": summary.get("structural"),
+                  # what a later re-analysis needs to repeat this run exactly
+                  "settings": {"profile": profile, "genome": str(genome) if genome else None, "cnv": str(cnv) if cnv else None,
+                               "fusions": str(fusions) if fusions else None, "purity": purity, "ploidy": ploidy}}
     meta.write_text(json.dumps(rec, indent=2) + "\n")
     return summary

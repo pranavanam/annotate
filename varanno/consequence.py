@@ -12,6 +12,7 @@ effects; those come out as "other".
 from __future__ import annotations
 
 from bisect import bisect_right
+from functools import lru_cache
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
@@ -39,8 +40,33 @@ def _aa(codon: str) -> str:
     return "U" if codon == "tga" else CODON.get(codon.upper(), "X")
 
 
+def _translate(seq: str) -> str:
+    get = CODON.get
+    out = [get(seq[i:i + 3]) for i in range(0, len(seq) - len(seq) % 3, 3)]
+    if None in out:                                   # lower case or an unknown base: the careful path
+        return "".join(_aa(seq[i:i + 3]) for i in range(0, len(seq) - len(seq) % 3, 3))
+    return "".join(out)
+
+
+_translate_cached = lru_cache(maxsize=4096)(_translate)
+
+
 def translate(seq: str) -> str:
-    return "".join(_aa(seq[i:i + 3]) for i in range(0, len(seq) - len(seq) % 3, 3))
+    # whole coding sequences are translated again for every variant in the
+    # gene, so those are remembered; short pieces are not worth the look-up
+    return _translate_cached(seq) if len(seq) > 60 else _translate(seq)
+
+
+def translate_changed(seq: str, mut: str, at: int, del_len: int, new_len: int) -> str:
+    """Protein of `mut`, which is `seq` with del_len bases at `at` replaced by
+    new_len bases. The part before the change is taken from the reference
+    protein, and for an equal-length change the part after it as well."""
+    ref = translate(seq)
+    k = at // 3
+    if new_len == del_len:
+        k2 = (at + del_len + 2) // 3
+        return ref[:k] + _translate(mut[3 * k:3 * k2]) + ref[k2:]
+    return ref[:k] + _translate(mut[3 * k:])
 
 
 def mark_selenocysteine(cds: str) -> str:
@@ -57,6 +83,14 @@ def mark_selenocysteine(cds: str) -> str:
         c = cds[i:i + 3]
         out.append(c.lower() if c == "TGA" and i < last else c)
     return "".join(out)
+
+
+# How far before a transcript's first base a variant is still given that gene,
+# as "upstream". Covers core promoters (the TERT promoter hotspots are 66 and
+# 88 bases out); nothing is predicted about the effect.
+UPSTREAM_WINDOW = 500
+_SITE = ("splice_donor", "splice_acceptor")
+_COMP = str.maketrans("ACGT", "TGCA")
 
 
 @dataclass
@@ -199,6 +233,7 @@ class GeneModels:
 
     def __init__(self, rows: list[dict], other_cds: Optional[list[dict]] = None):
         self.refseq: dict[str, str] = {}
+        self.path: Optional[str] = None
         # merged coding regions of the transcripts that are not loaded, per chromosome
         self._other: Optional[dict[str, tuple[list[int], list[int]]]] = None
         if other_cds is not None:
@@ -223,6 +258,7 @@ class GeneModels:
         pairs = Path(parquet_path).with_name("refseq.parquet")
         if pairs.exists():                          # MANE RefSeq transcript for each Ensembl one
             gm.refseq = {r["transcript"]: r["refseq"] for r in pq.read_table(pairs).to_pylist()}
+        gm.path = str(parquet_path)                 # lets worker processes load their own copy
         return gm
 
     def in_other_coding(self, chrom: str, lo: int, hi: int) -> Optional[bool]:
@@ -241,6 +277,17 @@ class GeneModels:
         hi = bisect_right(starts, end)
         lo = bisect_right(starts, start - self._maxlen[chrom] - 1)
         return [t for t in ts[lo:hi] if t.end >= start]
+
+    def upstream_of(self, chrom: str, start: int, end: int) -> Optional[tuple[Transcript, int]]:
+        """The transcript whose start lies within UPSTREAM_WINDOW bases after
+        this stretch on its own strand, with the distance to it. Only asked for
+        variants that no transcript overlaps."""
+        best = None
+        for t in self.overlapping(chrom, start - UPSTREAM_WINDOW, end + UPSTREAM_WINDOW):
+            dist = t.start - end if t.strand == "+" else start - t.end
+            if 0 < dist <= UPSTREAM_WINDOW and (best is None or dist < best[1]):
+                best = (t, dist)
+        return best
 
     def annotate(self, chrom: str, pos: int, ref: str, alt: str) -> Consequence:
         """Most severe consequence across the overlapping transcripts."""
@@ -263,25 +310,41 @@ class GeneModels:
             best.note = "symbolic or ambiguous allele: not interpreted"
             return best
         for t in self.overlapping(chrom, pos - (0 if ref else 1), end):
-            c = _one(t, pos, ref, alt)
+            c, spell = _one(t, pos, ref, alt), (pos, ref, alt)
             if (not ref or not alt) and SEVERITY[c.consequence] >= SEVERITY["splice_region"]:
                 # An indel in a repeat has several equivalent spellings. If one
                 # of them leaves the exon and its splice site untouched, the
                 # sequence is untouched there, so the mildest spelling is right.
+                # A spelling that leaves the splice site alone shows its two
+                # bases are still there, so a splice-site reading of the same
+                # change is never kept, even when the other reading (a
+                # frameshift in the exon) ranks as more severe.
                 for p2, r2, a2 in equivalents(t, pos, ref, alt):
                     c2 = _one(t, p2, r2, a2)
-                    if SEVERITY[c2.consequence] < SEVERITY[c.consequence]:
-                        c = c2
-                        c.note = (c.note + "; " if c.note else "") + "indel in a repeat, read at its mildest equivalent position"
+                    was_site, is_site = c.consequence in _SITE, c2.consequence in _SITE
+                    if (was_site and not is_site) or (was_site == is_site and SEVERITY[c2.consequence] < SEVERITY[c.consequence]):
+                        why = ("indel in a repeat beside a splice site: the site's two bases are kept, so it is read inside the exon"
+                               if was_site and not is_site else "indel in a repeat, read at its mildest equivalent position")
+                        c, spell = c2, (p2, r2, a2)
+                        c.note = (c.note + "; " if c.note else "") + why
             c.intron_offset, c.exon_edge = t.splice_position(pos - (0 if ref else 1), end)
             if SEVERITY.get(c.consequence, 0) > SEVERITY.get(best.consequence, -1):
-                best, best_t = c, t
+                best, best_t, best_spell = c, t, spell
+        if best_t is None and best.consequence == "intergenic":
+            up = self.upstream_of(chrom, pos - (0 if ref else 1), end)
+            if up is not None:
+                t, dist = up
+                best = Consequence(gene=t.gene, transcript=t.id, consequence="upstream", refseq=self.refseq.get(t.id),
+                                   note=f"{dist} bases before the start of the transcript: promoter region, effect not predicted")
+                if len(ref) == 1 and len(alt) == 1:
+                    comp = (lambda b: b) if t.strand == "+" else (lambda b: b.translate(_COMP))
+                    best.hgvs_c = f"c.-{t._utr5 + dist}{comp(ref)}>{comp(alt)}"
         if best_t is not None:
             from .hgvs import coding_name, protein_name
             best.refseq = self.refseq.get(best_t.id)
-            best.hgvs_c = coding_name(best_t, pos, ref, alt)
+            best.hgvs_c = coding_name(best_t, *best_spell)
             if best.consequence not in ("splice_donor", "splice_acceptor"):
-                best.hgvs_p = protein_name(best_t, pos, ref, alt, translate)
+                best.hgvs_p = protein_name(best_t, *best_spell, translate)
             if best.consequence in ("inframe_insertion", "inframe_deletion") and (not ref or not alt) and best_t.windows:
                 # every unit of length L the indel can slide by is one more copy beside it
                 L = len(ref) or len(alt)
@@ -328,7 +391,7 @@ def equivalents(t: "Transcript", pos: int, ref: str, alt: str) -> list[tuple[int
 
 
 SEVERITY = {k: n for n, k in enumerate(
-    ["intergenic", "other", "intron", "utr", "synonymous", "splice_region", "inframe_insertion", "inframe_deletion",
+    ["intergenic", "upstream", "other", "intron", "utr", "synonymous", "splice_region", "inframe_insertion", "inframe_deletion",
      "missense", "stop_lost", "start_lost", "splice_acceptor", "splice_donor", "frameshift", "stop_gained"])}
 
 
@@ -405,6 +468,15 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
         if (left_coding and not right_exonic) or (right_coding and not left_exonic):
             a, b = t.cds_index(pos - 1), t.cds_index(pos)
             at0 = (b if b is not None else a + 1) if t.strand == "+" else (a if a is not None else b + 1)
+            kind = "right" if t.exon_number(pos - 1) is not None else "left"      # which side of the exon the intron is on
+            canon = _CANON_SITE[(kind, t.strand)]
+            if (alt[:2] if kind == "right" else alt[-2:]) == canon:
+                # the inserted bases themselves begin (or end) with the splice
+                # dinucleotide, so a site sits where it always did and the
+                # old one a few bases further: which is used needs RNA data
+                c.consequence = "splice_region"
+                c.note = "insertion at the exon edge that itself carries the splice-site bases: effect on splicing uncertain"
+                return c
             if 0 < at0 < len(t.seq):
                 touches_cds, edge_note = True, "insertion at the exon edge, read as lengthening the exon"
             else:
@@ -461,6 +533,15 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
         c.note = f"next in-frame methionine at codon {nxt + 1}" if nxt > 0 else "no downstream in-frame methionine"
         return c
 
+    if len(new) != del_len:
+        # An insertion or deletion in or beside the stop codon can leave the
+        # protein exactly as it was (p.Ter=). That is not a truncation.
+        new_prot = translate_changed(seq, mut, at, del_len, len(new))
+        k = new_prot.find("*")
+        if k >= 0 and new_prot[:k + 1] == translate(seq):
+            c.consequence, c.note = "synonymous", "the protein is unchanged: the stop codon is kept"
+            return c
+
     if (len(new) - del_len) % 3 != 0:
         c.consequence, c.lof_type = "frameshift", "frameshift"
         if translate(mut[at - at % 3:at - at % 3 + 3]) == "*":
@@ -468,7 +549,7 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
         _truncation(t, mut, at, c, None if junction is None else junction + len(new) - del_len)
         return c
 
-    old_p, new_p = translate(seq), translate(mut)
+    old_p, new_p = translate(seq), translate_changed(seq, mut, at, del_len, len(new))
     if len(new) == del_len:  # substitution
         first = at // 3
         last = (at + del_len - 1) // 3

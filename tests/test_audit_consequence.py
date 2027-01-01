@@ -105,3 +105,74 @@ def test_btd_exception_is_named_on_mane_select():
     from varanno.germline.engine import load_rules
     btd = next(x for x in load_rules()["frequency"]["ba1_exceptions"] if x["gene"] == "BTD")
     assert btd["hgvs_c"] == "c.1270G>C" and btd["clinvar"] == 1900
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_insertion_in_the_stop_codon_that_keeps_the_protein_is_not_a_truncation(strand):
+    """TAA with an A inserted after the first A is still TAA: p.Ter=. It was
+    called stop-gained, which counts as loss of function."""
+    from varanno.consequence import GeneModels, revcomp
+    gm, g, row = build(strand)
+    gm = GeneModels([dict(row, exon_window_seqs=None)])        # no reference windows: no equivalent spelling to fall back on
+    p2, p3 = gpos(row, len(row["cds_seq"]) - 2), gpos(row, len(row["cds_seq"]) - 1)      # the two A of TAA
+    anchor = min(p2, p3)
+    c = gm.annotate("1", anchor, g[anchor - 1], g[anchor - 1] + ("A" if strand == "+" else "T"))
+    assert c.consequence == "synonymous" and c.lof_type is None and "unchanged" in c.note, c
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_edge_insertion_that_brings_its_own_splice_bases_is_uncertain(strand):
+    from varanno.consequence import revcomp
+    gm, g, row = build(strand)
+    s2, e2 = row["exon_starts"][1], row["exon_ends"][1]
+    # right edge of exon 2: donor on the plus strand (GT), acceptor on the minus strand (CT on the forward strand)
+    ins = "GTCCCC" if strand == "+" else "CTCCCC"
+    c = gm.annotate("1", e2, g[e2 - 1], g[e2 - 1] + ins)
+    assert c.consequence == "splice_region" and c.lof_type is None and "uncertain" in c.note
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_variant_just_before_the_transcript_is_given_the_gene(strand):
+    """Promoter hotspots (TERT) used to come out intergenic with no gene, so
+    no evidence could ever attach to them."""
+    gm, g, row = build(strand)
+    p = row["tx_start"] - 20 if strand == "+" else row["tx_end"] + 20
+    ref = g[p - 1]
+    alt = "A" if ref != "A" else "C"
+    c = gm.annotate("1", p, ref, alt)
+    assert (c.gene, c.consequence, c.lof_type) == ("GENE1", "upstream", None)
+    comp = {"A": "T", "C": "G", "G": "C", "T": "A"}
+    # 5 untranslated bases in the toy transcript, then 20 more
+    assert c.hgvs_c == (f"c.-25{ref}>{alt}" if strand == "+" else f"c.-25{comp[ref]}>{comp[alt]}")
+    # the other side of the gene is not a promoter
+    q = row["tx_end"] + 20 if strand == "+" else row["tx_start"] - 20
+    assert gm.annotate("1", q, g[q - 1], "A" if g[q - 1] != "A" else "C").consequence == "intergenic"
+    # beyond the window
+    far = row["tx_start"] - 500 if strand == "+" else row["tx_end"] + 501
+    assert gm.annotate("1", far - (1 if strand == "+" else 0), g[far - 2], "A" if g[far - 2] != "A" else "C").consequence in ("intergenic",)
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_repeat_indel_beside_a_splice_site_is_read_in_the_exon(strand):
+    """Deleting one copy of a base repeated across the intron-exon boundary can
+    be written as removing the splice-site base or the exon's base. The
+    sequence keeps its splice site either way, so it is a frameshift, as its
+    c. name says. It used to be called a splice-site variant."""
+    from varanno.consequence import GeneModels
+    gm, g, row = build(strand)
+    s2, e2 = row["exon_starts"][1], row["exon_ends"][1]
+    # make the first base of the exon the same as the last base of the intron (left edge), on the genome
+    g2 = g[:s2 - 1] + g[s2 - 2] + g[s2:]
+    import test_consequence as tc
+    row2 = dict(row)
+    row2["exon_window_seqs"] = [g2[s - 1 - tc.FL:e + tc.FL] for s, e in zip(row["exon_starts"], row["exon_ends"])]
+    # the coding sequence changes with the genome base
+    base = g2[s2 - 1]
+    idx = next(i for i in range(len(row["cds_seq"])) if gpos(row, i) == s2)
+    cds = list(row["cds_seq"]); cds[idx] = base if strand == "+" else {"A": "T", "C": "G", "G": "C", "T": "A"}[base]
+    row2["cds_seq"] = "".join(cds)
+    gm2 = GeneModels([row2])
+    # written as a deletion of the last intron base (the splice-site base)
+    c = gm2.annotate("1", s2 - 2, g2[s2 - 3:s2 - 1], g2[s2 - 3])
+    assert c.consequence in ("frameshift", "stop_gained"), c
+    assert "splice site" in c.note and "del" in c.hgvs_c and "+" not in c.hgvs_c and "-" not in c.hgvs_c

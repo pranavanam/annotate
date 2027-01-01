@@ -66,18 +66,28 @@ def _shift_3prime(t, pos: int, ref: str, alt: str) -> tuple[int, str, str]:
     if (ref and alt) or not t.windows:
         return pos, ref, alt
     right = t.strand == "+"
+    exonic = lambda g: t.exon_number(g) is not None
+    inside = lambda lo, hi: exonic(lo) and t.exon_number(lo) == t.exon_number(hi)
     if ref:
         L = len(ref)
         while True:
             a, b = (_ref_at(t, pos), _ref_at(t, pos + L)) if right else (_ref_at(t, pos - 1), _ref_at(t, pos + L - 1))
             if a is None or b is None or a != b:
                 break
-            pos += 1 if right else -1
+            # HGVS exception to the 3' rule: a change that can be written in
+            # the exon is not moved across the boundary into the intron
+            n_pos = pos + (1 if right else -1)
+            if inside(pos, pos + L - 1) and not inside(n_pos, n_pos + L - 1):
+                break
+            pos = n_pos
             ref = ref[1:] + ref[0] if right else ref[-1] + ref[:-1]
     else:
         while True:
             nxt = _ref_at(t, pos) if right else _ref_at(t, pos - 1)
             if nxt is None or nxt != (alt[0] if right else alt[-1]):
+                break
+            # the base before the insertion (on the transcript) stays exonic
+            if exonic(pos - 1 if right else pos) and not exonic(pos if right else pos - 1):
                 break
             pos += 1 if right else -1
             alt = alt[1:] + alt[0] if right else alt[-1] + alt[:-1]
@@ -142,15 +152,17 @@ def protein_name(t, pos: int, ref: str, alt: str, translate) -> Optional[str]:
             at, del_len = (b if plus else a), 0
     new = alt if plus else _rc(alt)
     mut = seq[:at] + new + seq[at + del_len:]
+    from .consequence import translate_changed
     old_p = translate(seq)
-    new_p = translate(mut[:len(mut) - len(mut) % 3])
+    new_p = translate_changed(seq, mut, at, del_len, len(new))
     stop = new_p.find("*")
     new_t = new_p if stop < 0 else new_p[:stop + 1]
     if new_t == old_p:
         k = at // 3
         return f"p.{_three(old_p[k])}{k + 1}="
-    i = 0
-    while i < min(len(old_p), len(new_t)) and old_p[i] == new_t[i]:
+    # everything before the changed codon is the reference protein by construction
+    i, lim = min(at // 3, len(old_p), len(new_t)), min(len(old_p), len(new_t))
+    while i < lim and old_p[i] == new_t[i]:
         i += 1
     if i == 0:
         return "p.Met1?"
@@ -167,8 +179,10 @@ def protein_name(t, pos: int, ref: str, alt: str, translate) -> Optional[str]:
             return f"p.{_three(old_p[i])}{i + 1}fs"
         length = f"{stop - i + 1}" if stop >= 0 else "?"
         return f"p.{_three(old_p[i])}{i + 1}{_three(new_t[i])}fsTer{length}"
-    s = 0
-    while s < min(len(old_p), len(new_t)) - i and old_p[-1 - s] == new_t[-1 - s]:
+    s, lim = 0, min(len(old_p), len(new_t)) - i
+    if len(new) == del_len and len(new_t) == len(old_p):
+        s = max(0, min(lim, len(old_p) - (at + del_len + 2) // 3))      # an equal-length change leaves the rest as it was
+    while s < lim and old_p[-1 - s] == new_t[-1 - s]:
         s += 1
     o, n = old_p[i:len(old_p) - s], new_t[i:len(new_t) - s]
     if n.startswith("*"):

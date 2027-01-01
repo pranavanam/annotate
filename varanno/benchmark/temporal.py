@@ -3,7 +3,19 @@
 Idea: classify with data frozen at the OLD release, then score against what
 ClinVar says in the NEW release. Variants that moved from uncertain to a
 confident class are the cases where foresight can be measured, and because
-the answer was not in the old data, it cannot leak into the inputs.
+the answer was not in the old data, it cannot leak through ClinVar itself.
+
+What this does not control, and a reader of the numbers should know:
+  - Only variants that ClinVar resolved to pathogenic or benign are scored by
+    default. A call on a variant that laboratories still hold uncertain is
+    not counted as wrong, so "precision" here is an upper bound. Pass
+    new_classes=("P", "B", "VUS") to include the variants first submitted as
+    uncertain and count how many of those the engine calls anyway.
+  - The other inputs (ClinGen, GenCC, gnomAD, predictors) are whatever is
+    loaded, usually current, not frozen at the old release.
+  - ClinVar's classes come from laboratories applying the same guideline to
+    much the same public data, so agreement is agreement with peers, not
+    with an independent clinical truth.
 """
 from __future__ import annotations
 
@@ -27,12 +39,19 @@ END
 """
 
 
-def build(old_parquet: str | Path, new_parquet: str | Path, out_parquet: str | Path, min_stars: int = 2) -> dict:
+def build(old_parquet: str | Path, new_parquet: str | Path, out_parquet: str | Path, min_stars: int = 2,
+          new_classes: tuple = ("P", "B")) -> dict:
     """Write the truth set and return summary counts.
 
     A truth row is a variant that is P or B in the new release at min_stars or
-    more, and was VUS, CONFLICT or ABSENT in the old release.
+    more, and was VUS, CONFLICT or ABSENT in the old release. With "VUS" in
+    new_classes, variants absent from the old release and uncertain in the new
+    one are added: nobody has resolved them, so a confident call on one is an
+    over-call, not a success.
     """
+    assert set(new_classes) <= {"P", "B", "VUS"}
+    classes = ", ".join(f"'{c}'" for c in new_classes if c != "VUS")
+    vus = f"OR (new_class = 'VUS' AND old_class = 'ABSENT' AND new_stars >= {int(min_stars)})" if "VUS" in new_classes else ""
     o, n, out = (str(p).replace("'", "''") for p in (old_parquet, new_parquet, out_parquet))
     con = duckdb.connect()
     con.execute(
@@ -49,8 +68,8 @@ def build(old_parquet: str | Path, new_parquet: str | Path, out_parquet: str | P
         f"""
         COPY (
           SELECT * FROM moves
-          WHERE new_class IN ('P', 'B') AND new_stars >= {int(min_stars)}
-            AND old_class IN ('VUS', 'CONFLICT', 'ABSENT')
+          WHERE (new_class IN ({classes}) AND new_stars >= {int(min_stars)}
+                 AND old_class IN ('VUS', 'CONFLICT', 'ABSENT')) {vus}
           ORDER BY chrom, pos
         ) TO '{out}' (FORMAT PARQUET, COMPRESSION ZSTD)
         """

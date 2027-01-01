@@ -1,4 +1,6 @@
 """Copy number and fusion events: readers, thresholds, CIViC matching."""
+from pathlib import Path
+
 import pytest
 
 from varanno.somatic import structural as sv
@@ -12,11 +14,11 @@ def test_cnvkit_and_gatk_files_are_read(tmp_path):
     a = tmp_path / "t.call.cns"
     a.write_text("chromosome\tstart\tend\tgene\tlog2\tcn\tdepth\tprobes\tweight\nchr17\t900\t2100\tERBB2\t2.4\t11\t900\t40\t30\n9\t400\t600\tCDKN2A\t-3.1\t0\t12\t20\t15\n")
     caller, segs = sv.read_segments(a)
-    assert caller == "CNVkit" and segs[0] == {"chrom": "17", "start": 900, "end": 2100, "log2": 2.4, "cn": 11}
+    assert caller == "CNVkit" and {k: v for k, v in segs[0].items() if k != "genes"} == {"chrom": "17", "start": 900, "end": 2100, "log2": 2.4, "cn": 11}
     b = tmp_path / "t.called.seg"
     b.write_text("@HD\tVN:1.6\n@SQ\tSN:chr17\tLN:83257441\nCONTIG\tSTART\tEND\tNUM_POINTS_COPY_RATIO\tMEAN_LOG2_COPY_RATIO\tCALL\nchr17\t900\t2100\t40\t1.8\t+\n")
     caller, segs = sv.read_segments(b)
-    assert caller == "GATK ModelSegments" and segs == [{"chrom": "17", "start": 900, "end": 2100, "log2": 1.8, "cn": None}]
+    assert caller == "GATK ModelSegments" and segs == [{"chrom": "17", "start": 900, "end": 2100, "log2": 1.8, "cn": None, "genes": []}]
     c = tmp_path / "other.tsv"
     c.write_text("a\tb\n1\t2\n")
     with pytest.raises(ValueError):
@@ -85,3 +87,73 @@ def test_events_are_tiered_from_matching_evidence():
     assert sv.tier_event({"type": "deletion", "gene": "ERBB2"}, ev, kb, RULES, None).tier == "III"      # a deletion is not an amplification
     loss = sv.tier_event({"type": "deletion", "gene": "PTEN"}, ev, kb, RULES, "melanoma")
     assert loss.tier == "II-C" and "confirm" in loss.basis
+
+
+def test_purity_turns_a_diluted_ratio_back_into_tumour_copies():
+    import math
+    # 10 copies in a 30% pure diploid tumour: the sample averages 0.3*10 + 0.7*2 = 4.4 copies
+    log2 = math.log2(4.4 / 2)
+    assert round(sv.tumour_copies(log2, 0.3), 6) == 10
+    assert sv.tumour_copies(math.log2(0.7), 0.3) == 0                     # both copies lost in 30% of the cells
+    assert round(sv.tumour_copies(1.0, 1.0), 6) == 4
+    seg = {"chrom": "17", "start": 900, "end": 2100, "log2": log2, "cn": None}
+    faint = seg | {"log2": math.log2((0.3 * 7 + 0.7 * 2) / 2)}             # 7 copies at 30% purity: log2 0.81
+    assert sv.copy_number_events([faint], SPANS, RULES) == []              # missed without purity
+    ev = sv.copy_number_events(sv.apply_purity([faint], 0.3), SPANS, RULES)
+    assert [(e["gene"], e["type"], e["copies"]) for e in ev] == [("ERBB2", "amplification", 7)]
+    deep = {"chrom": "9", "start": 400, "end": 600, "log2": math.log2(0.7), "cn": None}     # log2 -0.51
+    assert sv.copy_number_events([deep], SPANS, RULES) == []
+    assert [e["type"] for e in sv.copy_number_events(sv.apply_purity([deep], 0.3), SPANS, RULES)] == ["deletion"]
+    called = seg | {"cn": 3}
+    assert sv.apply_purity([called], 0.3)[0]["cn"] == 3                    # the caller's own copies are kept
+    with pytest.raises(ValueError):
+        sv.apply_purity([seg], 0.01)
+
+
+def test_a_male_x_chromosome_is_not_a_deleted_chromosome():
+    """CNVkit shows a male's single X at about log2 -1. With a purity of 0.5
+    the purity arithmetic turned that into zero copies, and every tumour
+    suppressor on X was listed as deleted (audit, January 2027)."""
+    rules = load_rules()
+    spans = {"KDM6A": ("X", 1000, 2000), "PTEN": ("10", 1000, 2000)}
+    segs = [{"chrom": "X", "start": 1, "end": 5000, "log2": -1.0, "cn": None},
+            {"chrom": "10", "start": 1, "end": 5000, "log2": -1.0, "cn": None}]
+    ev = sv.copy_number_events(sv.apply_purity(segs, 0.5), spans, rules)
+    assert [(e["gene"], e["type"]) for e in ev] == [("PTEN", "deletion")]
+    # a very low ratio on X without purity: still not called, the sex is unknown
+    assert sv.copy_number_events([{"chrom": "X", "start": 1, "end": 5000, "log2": -3.0, "cn": None}], spans, rules) == []
+    # the caller's own zero copies are trusted
+    ev = sv.copy_number_events([{"chrom": "X", "start": 1, "end": 5000, "log2": -3.0, "cn": 0}], spans, rules)
+    assert [(e["gene"], e["type"]) for e in ev] == [("KDM6A", "deletion")]
+
+
+PUBLIC = Path(__file__).parent / "data" / "public"
+
+
+def test_readers_take_the_callers_own_example_files():
+    caller, segs = sv.read_segments(PUBLIC / "cnvkit_tr95t.cns")
+    assert caller == "CNVkit" and len(segs) == 124 and segs[0]["genes"] == ["SSU72", "PLCH2"]
+    caller, segs = sv.read_segments(PUBLIC / "gatk_segments.seg")
+    assert caller == "GATK ModelSegments" and len(segs) == 4 and segs[0]["log2"] == 1.0
+    caller, fus = sv.read_fusions(PUBLIC / "arriba_fusions.tsv")
+    assert caller == "Arriba" and [(f["gene5"], f["gene3"], f["reads"], f["in_frame"]) for f in fus] == [("BCR", "ABL1", 11, True)]
+
+
+def test_a_file_on_another_genome_build_is_refused():
+    spans = {f"G{i}": ("1", i * 1000, i * 1000 + 500) for i in range(60)}
+    right = [{"chrom": "1", "start": i * 10000, "end": i * 10000 + 9999, "genes": [f"G{i * 10}", f"G{i * 10 + 5}", f"G{i * 10 + 9}"]} for i in range(6)]
+    assert sv.build_check(right, spans) == (12, 12)
+    rules = {"copy_number": {"build_check": {"min_genes": 10, "min_agreement": 0.97}}}
+    assert "12 of 12" in sv._same_build(right, spans, "x.cns", rules)
+    moved = [s | {"start": s["start"] + 3000, "end": s["end"] + 3000} for s in right]
+    with pytest.raises(ValueError, match="another genome build"):
+        sv._same_build(moved, spans, "x.cns", rules)
+    assert sv._same_build(right[:1], spans, "x.cns", rules) is None          # too few genes to judge
+
+
+def test_breakpoints_outside_their_gene_are_counted():
+    spans = {"BCR": ("22", 23180000, 23320000), "ABL1": ("9", 130710000, 130890000)}
+    _, fus = sv.read_fusions(PUBLIC / "arriba_fusions.tsv")          # GRCh37 positions
+    assert sv.breakpoints_off_gene(fus, spans) == (2, 2)
+    here = [{"gene5": "BCR", "gene3": "ABL1", "breakpoint5": "chr22:23290000", "breakpoint3": "chr9:130720000"}]
+    assert sv.breakpoints_off_gene(here, spans) == (2, 0)

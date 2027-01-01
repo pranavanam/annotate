@@ -1,11 +1,18 @@
 """Germline engine on a temporal hold-out.
 
-Usage: python benchmarks/germline_holdout.py BUNDLES OLD_CLINVAR.parquet [min_stars] [chroms|all] [rules.yaml]
+Usage: python benchmarks/germline_holdout.py BUNDLES OLD_CLINVAR.parquet [min_stars] [chroms|all] [rules.yaml|-] [vus]
 
 Truth: variants that ClinVar classifies pathogenic or benign in the newest
 release at min_stars or more, and that were uncertain, conflicting or absent
-in the old release. The engine sees no ClinVar data at all, and every other
-input predates the new classifications, so the answers cannot have leaked.
+in the old release. The engine sees no ClinVar classification of the variant
+itself, and PS1/PM5/PM1 see only the old release. The other inputs (ClinGen,
+GenCC, gnomAD, predictors) are the loaded, current ones, not frozen copies.
+
+Precision here counts only variants that ClinVar resolved. With a sixth
+argument "vus", variants first submitted in the new release as uncertain are
+scored too and reported under "uncertain_in_clinvar": the share of those the
+engine calls pathogenic or benign is its over-call rate against laboratories.
+(Added by the January 2027 audit; not yet run on the full data.)
 "chroms" (comma separated) limits the run to chromosomes whose frequency
 data is loaded.
 """
@@ -27,7 +34,8 @@ min_stars = int(sys.argv[3]) if len(sys.argv) > 3 else 2
 chroms = sys.argv[4].split(",") if len(sys.argv) > 4 and sys.argv[4] != "all" else None
 p = {b["source"]: b["path"] for b in find_bundles(root)}
 truth = tempfile.mktemp(suffix=".parquet")
-summary = temporal.build(old, p["clinvar"], truth, min_stars=min_stars)
+with_vus = len(sys.argv) > 6 and sys.argv[6] == "vus"
+summary = temporal.build(old, p["clinvar"], truth, min_stars=min_stars, new_classes=("P", "B", "VUS") if with_vus else ("P", "B"))
 con = duckdb.connect()
 where = "" if not chroms else " WHERE t.chrom IN (" + ",".join(f"'{c}'" for c in chroms) + ")"
 gn = ", g.af_grpmax, g.af, g.chrom IS NOT NULL AS in_gnomad" if "gnomad" in p else ""
@@ -45,7 +53,7 @@ cols = [d[0] for d in con.description]
 gm = GeneModels.load(p["ensembl"])
 hi = dict(con.execute(f"SELECT gene,hi_score FROM read_parquet('{p['clingen']}')").fetchall())
 gc = dict(con.execute(f"SELECT gene,best_classification FROM read_parquet('{p['gencc']}')").fetchall())
-R = load_rules(sys.argv[5]) if len(sys.argv) > 5 else load_rules()
+R = load_rules(sys.argv[5]) if len(sys.argv) > 5 and sys.argv[5] != "-" else load_rules()
 # PS1 and PM5 may only know what ClinVar knew at the old release
 # (built once and kept beside the old release: it takes several minutes)
 import os
@@ -89,6 +97,17 @@ out = {
     "precision_of_pathogenic_calls": round(g("P", "P") / (g("P", "P") + g("B", "P")), 4) if g("P", "P") + g("B", "P") else None,
     "precision_of_benign_calls": round(g("B", "B") / (g("B", "B") + g("P", "B")), 4) if g("B", "B") + g("P", "B") else None,
 }
+if with_vus:
+    V = sum(g("VUS", x) for x in ("P", "B", "VUS"))
+    out["uncertain_in_clinvar"] = {
+        "n": V, "called_pathogenic": g("VUS", "P"), "called_benign": g("VUS", "B"), "left_uncertain": g("VUS", "VUS"),
+        "share_called": round((g("VUS", "P") + g("VUS", "B")) / V, 4) if V else None,
+        # of all our pathogenic calls on hold-out variants, the share a laboratory also called pathogenic
+        "pathogenic_calls_confirmed_counting_uncertain": round(g("P", "P") / (g("P", "P") + g("B", "P") + g("VUS", "P")), 4)
+        if g("P", "P") + g("B", "P") + g("VUS", "P") else None,
+        "benign_calls_confirmed_counting_uncertain": round(g("B", "B") / (g("B", "B") + g("P", "B") + g("VUS", "B")), 4)
+        if g("B", "B") + g("P", "B") + g("VUS", "B") else None,
+    }
 print(json.dumps(out, indent=2))
 # What further evidence of a given strength would change: variants left
 # uncertain that would reach likely pathogenic (6 points) with +1, +2, +4.

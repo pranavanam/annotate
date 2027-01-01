@@ -8,7 +8,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ..bundle import find_bundles, frequency_chromosomes
+from ..bundle import rows_of, find_bundles, frequency_chromosomes
 from .engine import KnownMissense, classify, conclude, load_rules
 
 
@@ -38,13 +38,25 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
     # frequency evidence only on chromosomes whose frequency data is loaded
     covered = frequency_chromosomes(bundle_root) if have_freq else None
     cls, pts, codes, why, own = [], [], [], [], []
-    rows = t.to_pylist()
+    def emit(r):
+        cls.append(r.classification)
+        pts.append(r.points)
+        codes.append(",".join(f"{e.code}({e.points:+d})" for e in r.evidence))
+        why.append(json.dumps([{"code": e.code, "points": e.points, "source": e.source, "detail": e.detail} for e in r.evidence]))
+
+    # Patient evidence looks across all of a gene's variants, so with a case the
+    # rows are held together; without one they pass through a batch at a time.
+    rows = list(rows_of(t)) if case is not None else None
     results = []
-    for row in rows:
+    for row in (rows if rows is not None else rows_of(t)):
         if ancestry:
             row["patient_population_af"] = row.get(f"gnomad_af_{ancestry}")
             own.append(row["patient_population_af"])
-        results.append(classify(row, rules, have_frequency_data=have_freq and (covered is None or row.get("chrom") in covered), known=known))
+        r = classify(row, rules, have_frequency_data=have_freq and (covered is None or row.get("chrom") in covered), known=known)
+        if case is None:
+            emit(r)
+        else:
+            results.append(r)
     patient = None
     if case is not None:
         from ..phenotype import PhenotypeModel
@@ -55,12 +67,8 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
             family = read_family(vcf, case, case.proband, {(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in rows}, rules)
         patient = patient_evidence(rows, results, case, family, rules, model, proband=case.proband or "")
         base_cls = [r.classification for r in results]
-        results = [conclude(r.evidence + e, rules) if e else r for r, e in zip(results, patient.evidence)]
-    for r in results:
-        cls.append(r.classification)
-        pts.append(r.points)
-        codes.append(",".join(f"{e.code}({e.points:+d})" for e in r.evidence))
-        why.append(json.dumps([{"code": e.code, "points": e.points, "source": e.source, "detail": e.detail} for e in r.evidence]))
+        for r, e in zip(results, patient.evidence):
+            emit(conclude(r.evidence + e, rules) if e else r)
     t = (t.append_column("germline_class", pa.array(cls)).append_column("germline_points", pa.array(pts, pa.int16()))
           .append_column("germline_codes", pa.array(codes)).append_column("germline_evidence", pa.array(why)))
     if patient is not None:

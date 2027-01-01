@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+from .evidence import render as _evidence
 from .germline.run import POPULATIONS
 
 DISCLAIMER = ("Draft for research use. The classification rules are not clinically validated. "
@@ -228,7 +229,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         sf_summary = {"list_version": sf["list_version"], "reportable_genes": [f["gene"] for f in sf["findings"]],
                       "not_reportable": sf["not_reportable"]}
         counts["secondary_findings_genes"] = len(sf["findings"])
-    return {
+    rep = {
         "secondary_findings": sf_summary,
         "title": "Tumour variant report" if mode == "tumour" else "Germline variant report",
         "status": DISCLAIMER,
@@ -251,6 +252,8 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             _patient_limit(run),
         ],
     }
+    # papers, open trials and drug labels for the listed variants, when `varanno evidence` has been run
+    return _evidence.attach(rep, result_parquet)
 
 
 # --- HTML ------------------------------------------------------------------
@@ -317,7 +320,7 @@ def _variant_html(v: dict) -> str:
     if v.get("event"):
         out[0] = out[0].replace('<span class="tag "></span>', "")
         out.append(f'<div class="sub">Tier from: {_e(v.get("tier_basis") or "")}</div>')
-        return "".join(out) + _evidence_table(v) + "</div>"
+        return "".join(out) + _evidence_table(v) + _evidence.variant_html(v) + "</div>"
     if reads:
         out.append(f'<div class="sub">{_e(" · ".join(reads))}</div>')
     out.append(f'<div class="sub">Population frequency: {_e(", ".join(freq) if freq else "not found in gnomAD")}</div>')
@@ -342,6 +345,7 @@ def _variant_html(v: dict) -> str:
     if v.get("tier_caution"):
         out.append(f'<div class="status">{_e(v["tier_caution"])}</div>')
     out.append(_evidence_table(v))
+    out.append(_evidence.variant_html(v))
     out.append("</div>")
     return "".join(out)
 
@@ -355,9 +359,11 @@ def to_html(rep: dict) -> str:
             ("Tumour mutation burden (draft)", _tmb_line(rep.get("tmb"))),
             ("Panel", f'{rep["panel"]["name"] or "gene list"} ({rep["panel"]["genes"]} genes; {rep["panel"]["variants_outside_panel"]} variants outside it not analysed)'
              if rep.get("panel") else None),
+            ("Gene list taken from", f'{rep["panel"]["source"]["document"]}, {rep["panel"]["source"]["where"]}. {rep["panel"]["note"]}'
+             if (rep.get("panel") or {}).get("source") else None),
             ("Variants analysed", rep.get("variants_analysed")),
             ("Not listed below", ", ".join(f'{v} {k.replace("_", " ")}' for k, v in rep["counts"].items() if "not_listed" in k) or None)]
-    out = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">', f"<title>{_e(rep['title'])}</title><style>{_CSS}</style></head><body>",
+    out = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">', f"<title>{_e(rep['title'])}</title><style>{_CSS}{_evidence.CSS}</style></head><body>",
            f"<h1>{_e(rep['title'])}</h1>", f'<div class="status">{_e(rep["status"])}</div>', '<table class="meta">']
     out += [f"<tr><td>{_e(k)}</td><td>{_e(v)}</td></tr>" for k, v in rows if v not in (None, "")]
     out.append("</table>")
@@ -366,6 +372,7 @@ def to_html(rep: dict) -> str:
         out += [_variant_html(v) for v in s["variants"]] or ['<div class="none">None found.</div>']
     m = rep["methods"]
     out.append("<h2>Limits of this analysis</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in rep["limits"] + [f"Mutation burden: {n}" for n in (rep.get("tmb") or {}).get("notes", [])]) + "</ul>")
+    out.append(_evidence.footer_html(rep))
     out.append("<h2>Methods and data versions</h2>")
     out.append(f'<div class="note">varanno {_e(m.get("varanno_version"))}, {_e(m.get("profile"))} licence profile, run {_e(m.get("run_at"))}. '
                f'Germline rules {_e(m.get("germline_rules"))}' + (f', somatic rules {_e(m.get("somatic_rules"))}' if m.get("somatic_rules") else "") + ".</div>")
@@ -380,8 +387,16 @@ def to_html(rep: dict) -> str:
 
 def write(result_parquet, out_html, panel: str | None = None, panel_name: str | None = None, patient_id: str | None = None,
           secondary_findings: bool = False) -> dict:
-    genes = read_panel(panel) if panel else None
-    rep = build(result_parquet, genes, panel_name or (Path(panel).stem if panel else None), patient_id, secondary_findings)
+    genes = name = source = None
+    if panel:
+        from .panels import resolve
+        genes, name, source = resolve(panel)
+    rep = build(result_parquet, genes, panel_name or name, patient_id, secondary_findings)
+    if source and rep.get("panel"):
+        # a built-in list: say where it came from, and that it is the gene content only
+        rep["panel"]["source"] = source
+        rep["panel"]["note"] = ("Gene content as published in the maker's FDA document; the variants were called and interpreted by this "
+                                "pipeline, not by the maker's test.")
     out_html = Path(out_html)
     out_html.write_text(to_html(rep), encoding="utf-8")
     out_html.with_suffix(".json").write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")
