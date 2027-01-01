@@ -129,6 +129,8 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     target = str(out_path).replace("'", "''")
+    # spill files go beside the output, not into the working directory, which a service may not be able to write to
+    con.execute("SET temp_directory = '" + str(out_path.parent / ".duckdb_tmp").replace("'", "''") + "'")
     fmt = "(FORMAT PARQUET, COMPRESSION ZSTD)" if out_path.suffix == ".parquet" else "(FORMAT CSV, DELIMITER '\t', HEADER)"
     # A source with two rows for one variant would silently multiply the output.
     n_out = con.execute(f"SELECT count(*) FROM ({sql})").fetchone()[0]

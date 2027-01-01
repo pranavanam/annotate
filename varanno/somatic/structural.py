@@ -76,6 +76,22 @@ def gene_spans(genemodels_parquet) -> dict[str, tuple[str, int, int]]:
     return {r["gene"]: (_chrom(r["chrom"]), r["tx_start"], r["tx_end"]) for r in t}
 
 
+def tumour_copies(log2: float, purity: float, ploidy: float = 2.0) -> float:
+    """Copies in the tumour cells behind a measured log2 ratio, for a sample
+    that is `purity` tumour and the rest normal diploid cells. The ratio is
+    taken against a diploid reference, as CNVkit and GATK centre it, with the
+    tumour's average ploidy moving that centre."""
+    mix = purity * ploidy + (1 - purity) * 2
+    return max(0.0, (2 ** log2 * mix - (1 - purity) * 2) / purity)
+
+
+def apply_purity(segments: list[dict], purity: float, ploidy: float = 2.0) -> list[dict]:
+    """Give each segment the tumour's own copies where the caller gave none."""
+    if not 0.1 <= purity <= 1:
+        raise ValueError("purity must be between 0.1 and 1")
+    return [s if s["cn"] is not None else s | {"cn": int(round(tumour_copies(s["log2"], purity, ploidy))), "cn_from_purity": True} for s in segments]
+
+
 def copy_number_events(segments: list[dict], spans: dict, rules: dict) -> list[dict]:
     """Gene-level amplifications and deep deletions. A gene is amplified when
     amplified segments cover at least the set fraction of it, and deleted when
@@ -237,7 +253,8 @@ def tier_event(event: dict, evidence: Iterable[dict], kb: Knowledge, rules: dict
 
 
 def annotate_events(kb: Knowledge, civic_parquet, rules: dict, tumour_type: Optional[str], genemodels_parquet=None,
-                    cnv_path=None, fusion_path=None, roles: Optional[dict] = None) -> dict:
+                    cnv_path=None, fusion_path=None, roles: Optional[dict] = None,
+                    purity: Optional[float] = None, ploidy: float = 2.0) -> dict:
     """Events worth a reviewer's eye: every fusion that passes, and copy number
     changes of genes that have evidence or a matching cancer role."""
     evidence = load_structural_evidence(civic_parquet) if civic_parquet else []
@@ -245,6 +262,8 @@ def annotate_events(kb: Knowledge, civic_parquet, rules: dict, tumour_type: Opti
     out: dict = {"events": [], "notes": []}
     if cnv_path:
         caller, segs = read_segments(cnv_path)
+        if purity is not None:
+            segs = apply_purity(segs, purity, ploidy)
         events = copy_number_events(segs, gene_spans(genemodels_parquet), rules)
         kept = 0
         for e in events:
@@ -257,8 +276,12 @@ def annotate_events(kb: Knowledge, civic_parquet, rules: dict, tumour_type: Opti
                 out["events"].append(e)
                 kept += 1
         out["copy_number"] = {"caller": caller, "file": Path(cnv_path).name, "segments": len(segs), "genes_amplified_or_deleted": len(events), "listed": kept}
-        out["notes"].append("Copy number: tumour purity and ploidy are not modelled, so the thresholds apply to the caller's values as written; "
-                            "only genes with curated evidence or a matching cancer role are listed.")
+        out["copy_number"] |= {"purity": purity, "ploidy": ploidy if purity is not None else None}
+        out["notes"].append((f"Copy number: copies were worked out for a tumour fraction of {purity} and ploidy {ploidy} where the caller gave none. "
+                             if purity is not None else
+                             "Copy number: no tumour purity was given, so the thresholds apply to the caller's values as written and a true "
+                             "amplification or deletion in an impure sample can be missed. ")
+                            + "Only genes with curated evidence or a matching cancer role are listed.")
     if fusion_path:
         caller, fus = read_fusions(fusion_path)
         events, dropped = fusion_events(fus, rules)
