@@ -8,7 +8,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ..bundle import find_bundles, frequency_chromosomes
+from ..bundle import rows_of, find_bundles, frequency_chromosomes
 from .engine import KnownMissense, classify, load_rules
 
 
@@ -33,7 +33,7 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
     # frequency evidence only on chromosomes whose frequency data is loaded
     covered = frequency_chromosomes(bundle_root) if have_freq else None
     cls, pts, codes, why, own = [], [], [], [], []
-    for row in t.to_pylist():
+    for row in rows_of(t):
         if ancestry:
             row["patient_population_af"] = row.get(f"gnomad_af_{ancestry}")
             own.append(row["patient_population_af"])

@@ -75,3 +75,9 @@ def frequency_chromosomes(root: str | Path | None) -> set[str] | None:
     import duckdb
     path = b["path"].replace("'", "''")
     return {r[0] for r in duckdb.sql(f"SELECT DISTINCT chrom FROM read_parquet('{path}')").fetchall()}
+
+
+def rows_of(table, batch: int = 20000):
+    """The table's rows as dicts, a batch at a time, so a genome-sized table is never held as Python objects all at once."""
+    for b in table.to_batches(max_chunksize=batch):
+        yield from b.to_pylist()
