@@ -20,6 +20,8 @@ def main(argv=None) -> int:
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
     i.add_argument("--part", help="gnomad only: name of this chunk, e.g. chr21")
+    i.add_argument("--licence-record", choices=["zenodo"], help="alphamissense only: take the licence (CC BY 4.0) from the Zenodo record instead of the "
+                   "non-commercial line inside the file; refused unless the file's checksum is the one Zenodo publishes")
     i.add_argument("--cds", help="genemodels only: the Ensembl CDS FASTA matching the GFF3")
     i.add_argument("--gff3", help="mane only: the GFF3 the gene models were built from, to check transcript versions")
     i.add_argument("--genome", help="genemodels only: GRCh38 FASTA, to resolve indels in repeats at exon edges")
@@ -195,6 +197,8 @@ def main(argv=None) -> int:
             return 0
         mod = {"clinvar": clinvar, "alphamissense": alphamissense, "gnomad": gnomad}[args.source]
         kw = {"version": args.version} if args.version else {}
+        if args.source == "alphamissense" and args.licence_record:
+            kw["licence_record"] = args.licence_record
         if args.source == "gnomad":
             if not args.version:
                 ap.error("gnomad needs --version, e.g. v4.1-exomes")
