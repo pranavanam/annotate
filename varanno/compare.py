@@ -81,7 +81,7 @@ def reanalyse(old_parquet, vcf, bundle_root, out_parquet) -> dict:
     roles, st = r.get("samples") or {}, r.get("settings") or {}
     run(vcf, out_parquet, bundle_root, sample=roles.get("sample"), tumour=roles.get("tumour"), normal=roles.get("normal"),
         ancestry=r.get("ancestry"), tumour_type=r.get("tumour_type"), profile=st.get("profile") or m.get("profile", "commercial"),
-        regions=r.get("regions"), genome=st.get("genome"), cnv=st.get("cnv"), fusions=st.get("fusions"),
+        regions=r.get("regions"), genome=st.get("genome"), include_filtered=bool(st.get("include_filtered", True)),   # a run from before the switch kept them cnv=st.get("cnv"), fusions=st.get("fusions"),
         purity=st.get("purity"), ploidy=st.get("ploidy") or 2.0, germline_cnv=st.get("germline_cnv"))
     return diff(old_parquet, out_parquet)
 

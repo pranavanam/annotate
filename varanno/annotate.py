@@ -19,17 +19,27 @@ KEY = ("chrom", "pos", "ref", "alt")
 CALL_FIELDS = (("gt", pa.string()), ("dp", pa.int32()), ("alt_reads", pa.int32()), ("vaf", pa.float32()))
 
 
-def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None, ref_fetch=None, moved: list | None = None) -> tuple[pa.Table, int]:
+def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None, ref_fetch=None, moved: list | None = None,
+                 include_filtered: bool = False, failed: dict | None = None) -> tuple[pa.Table, int]:
     """Variants of the VCF. roles maps a role (sample, tumour, normal) to a
     sample name; each role then gets <role>_gt, _dp, _alt_reads and _vaf
-    columns, and a variant none of them carries is left out and counted."""
-    from .vcf import read_vcf_calls
+    columns, and a variant none of them carries is left out and counted.
+
+    A record the caller itself marked as failing (FILTER other than PASS or
+    ".") is left out and counted in `failed` by filter value, unless
+    include_filtered is set; input_filter keeps what the caller wrote."""
+    from .vcf import passed, read_vcf_calls
     roles = roles or {}
-    cols: dict[str, list] = {"chrom": [], "pos": [], "ref": [], "alt": [], "input_id": []}
+    cols: dict[str, list] = {"chrom": [], "pos": [], "ref": [], "alt": [], "input_id": [], "input_filter": []}
     cols |= {f"{r}_{f}": [] for r in roles for f, _ in CALL_FIELDS}
     dropped = 0
     it = ((rec, {}) for rec in read_vcf(vcf_path)) if not roles else read_vcf_calls(vcf_path, list(roles.values()))
     for rec, calls in it:
+        if not passed(rec.filter):
+            if failed is not None:
+                failed[rec.filter] = failed.get(rec.filter, 0) + 1
+            if not include_filtered:
+                continue
         if roles and not any(c["gt"] in ("het", "hom", "hemi") or (c["alt_reads"] or 0) > 0 or (c["gt"] is None and (c["vaf"] or 0) > 0)
                              for c in calls.values()):
             dropped += 1
@@ -39,10 +49,11 @@ def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None, ref_
             moved.append(f"{rec.chrom}:{rec.pos}:{rec.ref}>{rec.alt}")
         cols["chrom"].append(c); cols["pos"].append(p); cols["ref"].append(r); cols["alt"].append(a)
         cols["input_id"].append(f"{rec.chrom}:{rec.pos}:{rec.ref}>{rec.alt}")
+        cols["input_filter"].append(rec.filter)
         for role, name in roles.items():
             for f, _ in CALL_FIELDS:
                 cols[f"{role}_{f}"].append(calls[name][f])
-    schema = [("chrom", pa.string()), ("pos", pa.int32()), ("ref", pa.string()), ("alt", pa.string()), ("input_id", pa.string())]
+    schema = [("chrom", pa.string()), ("pos", pa.int32()), ("ref", pa.string()), ("alt", pa.string()), ("input_id", pa.string()), ("input_filter", pa.string())]
     schema += [(f"{r}_{f}", t) for r in roles for f, t in CALL_FIELDS]
     return pa.table(cols, schema=pa.schema(schema)), dropped
 
@@ -113,7 +124,7 @@ def add_consequences(variants: pa.Table, models) -> pa.Table:
 
 
 def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path, profile: str = "commercial",
-             roles: dict[str, str] | None = None, genome: str | Path | None = None) -> dict:
+             roles: dict[str, str] | None = None, genome: str | Path | None = None, include_filtered: bool = False) -> dict:
     """Write annotated variants to out_path (.parquet or .tsv) and a run manifest beside it.
 
     roles, e.g. {"tumour": "T1", "normal": "N1"} or {"sample": "NA12878"}, adds
@@ -141,8 +152,9 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         from .reference import Genome
         ref_fetch, aligned_with = Genome(genome).base, f"genome file {Path(genome).name}"
     moved: list[str] = []
-    variants, not_carried = _input_table(vcf_path, roles, ref_fetch, moved)
-    select = ["v._n", "v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id"]
+    failed: dict[str, int] = {}
+    variants, not_carried = _input_table(vcf_path, roles, ref_fetch, moved, include_filtered, failed)
+    select = ["v._n", "v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id", "v.input_filter"]
     select += [f'v."{c}"' for c in variants.column_names if c.split("_")[0] in (roles or {})]
     # Transcript consequences come first: gene-level sources join on the gene they assign.
     if models is not None:
@@ -209,6 +221,9 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         "variants": variants.num_rows,
         "samples": roles or None,
         "variants_not_carried_by_the_samples": not_carried,
+        "records_failing_the_callers_own_filters": sum(failed.values()),
+        "records_failing_the_callers_own_filters_by_filter": dict(sorted(failed.items(), key=lambda kv: -kv[1])[:20]),
+        "records_failing_filters_were": "kept (include_filtered)" if include_filtered else "left out",
         "indels_left_aligned_with": aligned_with,
         "indels_moved_to_their_left_most_position": len(moved),
         "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

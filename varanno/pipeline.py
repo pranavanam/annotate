@@ -65,7 +65,8 @@ def known_somatic(row: dict, kb) -> tuple[str | None, str | None]:
 def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = None, normal: str | None = None,
         ancestry: str | None = None, tumour_type: str | None = None, profile: str = "commercial", regions: str | None = None,
         genome: str | None = None, cnv: str | None = None, fusions: str | None = None,
-        purity: float | None = None, ploidy: float = 2.0, case=None, germline_cnv: str | None = None) -> dict:
+        purity: float | None = None, ploidy: float = 2.0, case=None, germline_cnv: str | None = None,
+        include_filtered: bool = False) -> dict:
     """case (varanno.case.Case): the patient's phenotype and family, for a
     germline run. Its proband is the sample classified."""
     names = sample_names(vcf)
@@ -89,7 +90,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
             case.proband = roles["sample"]
     out = Path(out)
     summary = {"mode": "tumour" if tumour else "germline", "samples": roles}
-    summary["annotation"] = annotate(vcf, bundle_root, out, profile, roles, genome)
+    summary["annotation"] = annotate(vcf, bundle_root, out, profile, roles, genome, include_filtered)
     summary["germline"] = classify_file(out, out, bundle_root=bundle_root, ancestry=ancestry, case=case, vcf=vcf, profile=profile)
     kb = None
     if tumour:
@@ -157,6 +158,6 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
                   # what a later re-analysis needs to repeat this run exactly
                   "settings": {"profile": profile, "genome": str(genome) if genome else None, "cnv": str(cnv) if cnv else None,
                                "fusions": str(fusions) if fusions else None, "purity": purity, "ploidy": ploidy,
-                               "germline_cnv": str(germline_cnv) if germline_cnv else None}}
+                               "germline_cnv": str(germline_cnv) if germline_cnv else None, "include_filtered": include_filtered}}
     meta.write_text(json.dumps(rec, indent=2) + "\n")
     return summary
