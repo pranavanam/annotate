@@ -14,12 +14,13 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice", "doid"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "genemodels", "clingen", "gencc", "civic", "splice", "doid", "mane"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
     i.add_argument("--part", help="gnomad only: name of this chunk, e.g. chr21")
     i.add_argument("--cds", help="genemodels only: the Ensembl CDS FASTA matching the GFF3")
+    i.add_argument("--gff3", help="mane only: the GFF3 the gene models were built from, to check transcript versions")
     i.add_argument("--genome", help="genemodels only: GRCh38 FASTA, to resolve indels in repeats at exon edges")
 
     c = sub.add_parser("classify", help="germline classification of an annotated Parquet file")
@@ -76,6 +77,11 @@ def main(argv=None) -> int:
             if not args.cds:
                 ap.error("genemodels needs --cds")
             print(json.dumps(genemodels.ingest(args.file, args.bundles, args.cds, args.version, genome_fasta=args.genome), indent=2))
+            return 0
+        if args.source == "mane":
+            if not args.version:
+                ap.error("mane needs --version, the gene model bundle to add RefSeq numbers to, e.g. ensembl-116")
+            print(json.dumps(genemodels.add_refseq(args.bundles, args.file, args.version, args.gff3), indent=2))
             return 0
         if args.source == "doid":
             from .ingest import disease

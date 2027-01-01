@@ -105,3 +105,32 @@ def test_inversion_and_delins():
     three = g[a - 1:a + 2]
     alt = "".join("A" if b != "A" else "C" for b in three)
     assert gm.annotate("1", a, three, alt).hgvs_c == f"c.16_18delins{alt}"
+
+
+def test_refseq_number_is_paired_from_the_mane_list(tmp_path):
+    import json
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from varanno.consequence import GeneModels
+    from varanno.ingest.genemodels import add_refseq
+
+    gm, g, row = build("+")
+    folder = tmp_path / "genemodels" / "v1"
+    folder.mkdir(parents=True)
+    pq.write_table(pa.Table.from_pylist([row]), folder / "data.parquet")
+    (folder / "manifest.json").write_text("{}")
+    mane = tmp_path / "mane.json"
+    mane.write_text(json.dumps([
+        {"ens_stable_id": "T1", "ens_stable_id_version": "3", "refseq_stable_id": "NM_000001", "refseq_stable_id_version": "4", "mane_type": "MANE SELECT"},
+        {"ens_stable_id": "T1", "ens_stable_id_version": "3", "refseq_stable_id": "NM_000002", "refseq_stable_id_version": "1", "mane_type": "MANE PLUS CLINICAL"},
+        {"ens_stable_id": "T9", "ens_stable_id_version": "1", "refseq_stable_id": "NM_000009", "refseq_stable_id_version": "1", "mane_type": "MANE SELECT"}]))
+    gff = tmp_path / "x.gff3"
+    gff.write_text("1\tsrc\tmRNA\t1\t9\t.\t+\t.\tID=transcript:T1;transcript_id=T1;version=3\n")
+    assert add_refseq(tmp_path, mane, "v1", gff)["refseq_pairs"] == 1
+    c = GeneModels.load(folder / "data.parquet").annotate(*snv(row, g, 12, "A" if row["cds_seq"][12] != "A" else "C"))
+    assert c.refseq == "NM_000001.4" and c.transcript == "T1"
+    # another version of the Ensembl transcript is not the same sequence for certain: no pairing
+    gff.write_text("1\tsrc\tmRNA\t1\t9\t.\t+\t.\tID=transcript:T1;transcript_id=T1;version=2\n")
+    m = add_refseq(tmp_path, mane, "v1", gff)
+    assert m["refseq_pairs"] == 0 and m["refseq_pairs_left_out_other_version"] == 1
+    assert gm.annotate(*snv(row, g, 12, "A" if row["cds_seq"][12] != "A" else "C")).refseq is None

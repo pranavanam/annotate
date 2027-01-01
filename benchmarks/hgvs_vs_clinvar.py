@@ -15,14 +15,17 @@ rows=duckdb.sql("""select c.chrom,c.pos,c.ref,c.alt,n.name from read_parquet('""
 t=Counter(); bad=Counter(); ex={}
 for ch,pos,ref,alt,name in rows:
     name=html.unescape(name)
-    m=re.match(r"NM_[\d.]+\(([^)]+)\):(c\.[^ ]+)(?: \((p\.[^)]+)\))?$", name)
+    m=re.match(r"(NM_[\d.]+)\(([^)]+)\):(c\.[^ ]+)(?: \((p\.[^)]+)\))?$", name)
     if not m: t['name not parsed']+=1; continue
-    gene,cn,pn=m.groups()
+    nm,gene,cn,pn=m.groups()
     c=gm.annotate(ch,pos,ref,alt)
     cn=re.sub(r"(del|dup)[ACGT]+$", r"\1", cn)
     if '[' in cn: t['repeat notation in ClinVar']+=1; continue
     if c.gene!=gene: t['different gene']+=1; continue
     kind = 'snv' if len(ref)==len(alt)==1 else 'indel'
+    tx = 'no RefSeq pairing' if not c.refseq else 'same transcript and version' if c.refseq==nm else 'same transcript, other version' if c.refseq.split('.')[0]==nm.split('.')[0] else 'other transcript'
+    t[('transcript', tx)]+=1
+    if c.hgvs_c is not None and '[' not in cn: t[('c by transcript', tx, 'same' if c.hgvs_c==re.sub(r"(del|dup)[ACGT]+$", r"\\1", cn) else 'diff')]+=1
     if c.hgvs_c is None: t[(kind,'c none')]+=1
     elif c.hgvs_c==cn: t[(kind,'c same')]+=1
     else:

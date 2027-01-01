@@ -42,7 +42,8 @@ def _name(r: dict) -> str:
     gene = r.get("csq_gene") or "no gene"
     c, p = r.get("csq_hgvs_c"), r.get("csq_hgvs_p")
     if c:
-        return f"{gene} {c} ({p})" if p else f"{gene} {c}"
+        gene = f"{r['csq_refseq']}({gene}):" if r.get("csq_refseq") else f"{gene} "
+        return f"{gene}{c} ({p})" if p else f"{gene}{c}"
     aa = r.get("csq_aa_change")
     csq = (r.get("csq_consequence") or "").replace("_", " ")
     what = aa if aa else csq
@@ -60,7 +61,7 @@ def _variant(r: dict, mode: str) -> dict:
         "name": _name(r),
         "gene": r.get("csq_gene"),
         "genomic": f"chr{r['chrom']}:{r['pos']} {r['ref']}>{r['alt']} (GRCh38)",
-        "transcript": r.get("csq_transcript"), "exon": r.get("csq_exon"),
+        "transcript": " / ".join(x for x in (r.get("csq_refseq"), r.get("csq_transcript")) if x) or None, "exon": r.get("csq_exon"),
         "consequence": (r.get("csq_consequence") or "").replace("_", " "), "note": r.get("csq_note"),
         "class": r.get("reported_class"), "class_basis": r.get("reported_basis"),
         "computed_class": r.get("oncogenicity_class") if somatic else r.get("germline_class"),
@@ -158,7 +159,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         },
         "limits": [
             "Small variants only: no copy number changes, fusions or other structural variants, and no tumour mutational burden or microsatellite status.",
-            "Variant names follow HGVS on the MANE Select transcript (Ensembl identifier). An insertion or deletion more than 60 bases into an intron is named where it was called, without moving it to the 3' end of a repeat.",
+            "Variant names follow HGVS on the MANE Select transcript, given by its RefSeq number where the pairing is loaded. An insertion or deletion more than 60 bases into an intron is named where it was called, without moving it to the 3' end of a repeat.",
             "Regions the sequencing did not cover are not known to this report: absence of a finding is not a negative result for those regions.",
             "Evidence from the patient and family (phenotype, segregation, de novo status) is not used and can change a classification.",
         ],
