@@ -303,6 +303,19 @@ def test_common_call_at_a_failed_population_site_is_not_pathogenic():
     lof = Evidence("PVS1", 8, "consequence", "frameshift")
     assert conclude([lof], rules).classification == "likely_pathogenic"
     assert conclude([lof] + ev, rules).classification == "uncertain"
+    # PSPH c.275del: 2.8% overall but 29% in one population group, at a failed site; called in three callers' exomes of HG005
+    one_group = frequency_evidence(0.028, "PSPH", rules, True, {"gnomad_filter": "AS_VQSR", "gnomad_af": 0.028, "gnomad_af_grpmax": 0.288})
+    assert "common_at_failed_site" in [e.code for e in one_group]
     rare = frequency_evidence(0.003, "SMPD1", rules, True, {"gnomad_filter": "AS_VQSR", "gnomad_af": 0.003})
     assert [e.code for e in rare] == ["frequency_not_used"]              # a rare call at a failed site: nothing is concluded from it
     assert conclude([lof] + rare, rules).classification == "likely_pathogenic"
+
+
+def test_report_cautions_a_call_at_a_site_the_population_data_failed():
+    """SMPD1 c.564dup: listed as likely pathogenic (ClinVar, two stars) in five of five Genome in a Bottle people from
+    one caller, in no benchmark; gnomAD fails the site."""
+    from varanno.report import call_caution
+    good = {"sample_gt": "het", "sample_dp": 374, "sample_alt_reads": 127, "sample_vaf": 0.34, "chrom": "11", "pos": 6391623}
+    assert call_caution(good | {"gnomad_filter": "PASS"}, "sample", False) is None
+    said = call_caution(good | {"gnomad_filter": "AS_VQSR"}, "sample", False)
+    assert "failing its own quality filters (AS_VQSR)" in said and "Confirm" in said

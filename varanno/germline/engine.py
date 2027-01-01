@@ -169,7 +169,8 @@ def frequency_evidence(max_af: Optional[float], gene: Optional[str], rules: dict
         # gnomAD marks the site as unreliable: its frequency proves neither rarity nor commonness.
         # (When another population source has the variant, `where` names it and its frequency is used.)
         out = [Evidence("frequency_not_used", 0, "frequency", f"the population data marks this site as failing quality filters ({flt})")]
-        seen = max((float(x) for x in (max_af, row.get("gnomad_af")) if x is not None), default=0.0)
+        # the highest frequency in any population group: an artefact tied to one capture kit can sit in one group only
+        seen = max((float(x) for x in [max_af] + [v for k, v in row.items() if k.startswith("gnomad_af")] if x is not None), default=0.0)
         if f.get("failed_site_common_blocks_pathogenic", True) and seen >= f["ba1_min_af"]:
             # In a large share of everyone sequenced, at a site the population data
             # itself does not trust: a common variant or an artefact that sequencing

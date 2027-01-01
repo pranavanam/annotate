@@ -49,3 +49,14 @@ def test_tumour_runs_use_the_normal_sample():
     row = v("BRCA2") | {"normal_gt": "het"}
     del row["sample_gt"]
     assert [f["gene"] for f in findings([row], role="normal")["findings"]] == ["BRCA2"]
+
+
+def test_loss_of_function_is_not_returned_where_the_listed_disease_has_another_mechanism():
+    """HG003 (Genome in a Bottle, healthy) carries APOB c.11840del, a frameshift in every caller and in his benchmark.
+    Loss of APOB lowers cholesterol; the list names APOB for familial hypercholesterolemia."""
+    lof = v("APOB", "likely_pathogenic", csq="frameshift") | {"csq_lof_type": "frameshift", "reported_basis": "computed by varanno"}
+    r = findings([lof])
+    assert r["findings"] == [] and "not caused by loss" in r["not_reportable"][0]["why_not"]
+    assert genes([lof | {"reported_basis": "ClinVar VCV1 (2 stars)"}]) == ["APOB"]          # an expert classification is shown, with the reviewer note
+    assert genes([v("APOB", csq="missense") | {"reported_basis": "computed by varanno"}]) == ["APOB"]
+    assert genes([v("BRCA1", csq="frameshift") | {"csq_lof_type": "frameshift", "reported_basis": "computed by varanno"}]) == ["BRCA1"]

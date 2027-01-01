@@ -111,6 +111,17 @@ variant gets `in_segmental_duplication`, and the report asks for
 confirmation by a method that tells the copies apart. Nothing is removed or
 reclassified: real disease variants lie there too (PMS2, CYP21A2, SMN1).
 
+**Calls the population data does not trust.** A site that gnomAD marks as
+failing its quality filters gives no frequency evidence either way. Two
+things follow from the Genome in a Bottle exomes, where 29 of 29 listed
+pathogenic or likely pathogenic calls at such sites were absent from the
+person's benchmark and none of the 19 real ones sat at one: the report puts
+a caution on every listed call at a failed site, and a call seen in 5% or
+more of any gnomAD group at a failed site (KMT2C c.2447dup sits at 50% with
+no homozygote) gets no pathogenic class from the engine, because it is
+either common or a recurrent artefact
+(`frequency.failed_site_common_blocks_pathogenic`).
+
 **Two frameshifts side by side.** A one-base and a two-base deletion a
 few bases apart are, on the same copy, one in-frame change, yet each alone
 reads as a frameshift with an early stop (seen in the Genome in a Bottle
