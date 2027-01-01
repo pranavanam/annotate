@@ -7,7 +7,7 @@ import pytest
 from varanno.bundle import frequency_chromosomes
 from varanno.consequence import GeneModels, revcomp
 from varanno.germline.engine import classify, load_rules, mito_evidence
-from varanno.ingest import gnomad_mito
+from varanno.ingest import gnomad_mito, mitotip
 from varanno.ingest.genemodels import add_mito
 from varanno.mito import Mito, genomic_name, translate_mt
 
@@ -144,13 +144,14 @@ def test_ingest_and_which_chromosomes_have_frequency(tmp_path):
     vcf = tmp_path / "chrM.vcf.gz"
     with gzip.open(vcf, "wt") as fh:
         fh.write("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
-                 "chrM\t73\t.\tA\tG\t.\tPASS\tAN=56164;AC_hom=40199;AC_het=6;AF_hom=0.715743;AF_het=0.00010683;max_hl=1.0;mitotip_score=1.5\n"
+                 "chrM\t73\t.\tA\tG\t.\tPASS\tAN=56164;AC_hom=40199;AC_het=6;AF_hom=0.715743;AF_het=0.00010683;max_hl=1.0;mitotip_score=1.5;hap_faf_hom=0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.104|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0;faf_hapmax_hom=0.104\n"
                  "chrM\t5920\t.\tG\tA\t.\tnpg\tAN=56432;AC_hom=0;AC_het=0;AF_hom=0.0;AF_het=0.0;max_hl=0.0\n")
     m = gnomad_mito.ingest(vcf, tmp_path)
     assert (m["rows"], m["source"], m["commercial_use"], m["key"]) == (2, "gnomad_mito", "yes", "variant")
     rows = pq.read_table(tmp_path / "gnomad_mito" / "v3.1" / "data.parquet").to_pylist()
     assert rows[0]["chrom"] == "MT" and rows[0]["ac_hom"] == 40199 and rows[0]["af_hom"] == pytest.approx(0.715743)
     assert not any("mitotip" in k for k in rows[0])      # third-party scores are not carried
+    assert rows[0]["hapmax"] == "J" and rows[0]["faf_hapmax_hom"] == pytest.approx(0.104) and rows[1]["hapmax"] is None
     assert frequency_chromosomes(tmp_path, mito=True) == {"MT"}
     assert frequency_chromosomes(tmp_path) is None        # the tumour side does not read it
 
@@ -164,3 +165,37 @@ def test_report_shows_heteroplasmy():
     assert v["name"] == "MT-TL1 m.3243A>G" and v["zygosity"] is None and v["mitochondrial"]
     html = _variant_html(v)
     assert "heteroplasmy" in html and "heterozygous" not in html and "in all copies in" in html
+
+
+def test_lineage_frequency_is_strong_benign_not_stand_alone():
+    rules = load_rules(None)
+    row = {"chrom": "MT", "csq_consequence": "missense", "gnomad_mito_an": 56000, "gnomad_mito_filter": "PASS",
+           "gnomad_mito_af_hom": 0.003, "gnomad_mito_af_het": 0.0, "gnomad_mito_faf_hapmax_hom": 0.05, "gnomad_mito_hapmax": "K"}
+    r = classify(row, rules, have_frequency_data=True)
+    assert [e.code for e in r.evidence] == ["BS1"] and "lineage K" in r.evidence[0].detail and r.classification == "likely_benign"
+    assert classify(row | {"gnomad_mito_faf_hapmax_hom": 0.004}, rules, have_frequency_data=True).evidence == []
+    off = {**rules, "mitochondrial": {k: v for k, v in rules["mitochondrial"].items() if k != "lineage_min_af"}}
+    assert classify(row, off, have_frequency_data=True).evidence == []
+
+
+def test_mitotip_counts_only_in_the_outer_quarters(tmp_path):
+    f = tmp_path / "mitotip_scores.txt"
+    f.write_text("Position\trCRS\tAlt\tMitoTIP_Score\tQuartile\tCount\tPercentage\tMitomap_Status\n"
+                 "577\tG\t:\t20.38\tQ1\t0\t0.000\tAbsent\n577\tG\tA\t17.75\tQ1\t0\t0.000\tAbsent\n578\tT\tC\t5.1\tQ4\t3\t0.005\tPresent\n")
+    m = mitotip.ingest(f, tmp_path, "vtest")
+    assert (m["rows"], m["deletions_left_out"], m["commercial_use"], m["licence"]) == (2, 1, "yes", "CC BY 3.0")
+    rows = pq.read_table(tmp_path / "mitotip" / "vtest" / "data.parquet").to_pylist()
+    assert (rows[0]["chrom"], rows[0]["pos"], rows[0]["ref"], rows[0]["alt"], rows[0]["quartile"]) == ("MT", 577, "G", "A", "Q1")
+    rules = load_rules(None)
+    code = lambda q: [e.code for e in classify({"chrom": "MT", "csq_consequence": "other", "mitotip_quartile": q, "mitotip_score": 10.0}, rules).evidence]
+    assert (code("Q1"), code("Q2"), code("Q3"), code("Q4")) == (["PP3"], [], [], ["BP4"])
+    off = {**rules, "mitochondrial": rules["mitochondrial"] | {"mitotip": "off"}}
+    assert classify({"chrom": "MT", "mitotip_quartile": "Q1", "mitotip_score": 19.0}, off).evidence == []
+
+
+def test_registry_tags_for_mitochondrial_sources():
+    from varanno.registry import load_registry
+    reg = load_registry()
+    assert {n: reg[n].commercial_use for n in ("gnomad_mito", "mitotip", "mitomap", "apogee", "helixmtdb", "hmtvar")} == {
+        "gnomad_mito": "yes", "mitotip": "yes", "mitomap": "yes", "apogee": "no", "helixmtdb": "confirm", "hmtvar": "confirm"}
+    assert not reg["apogee"].allowed("commercial") and not reg["helixmtdb"].allowed("commercial")

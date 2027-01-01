@@ -4,7 +4,7 @@
 # STATUS: draft, not clinically validated. Every threshold below must be
 # signed off before any clinical use.
 
-version: "0.8-draft"
+version: "0.9-draft"
 
 # Points framework: Tavtigian et al. 2020 (Hum Mutat 41:1734), the Bayesian
 # form of ACMG/AMP 2015. Supporting 1, moderate 2, strong 4, very strong 8.
@@ -297,6 +297,27 @@ mitochondrial:
   ba1_min_af: 0.01       # above 1%: benign by itself
   bs1_min_af: 0.005      # 0.5% to 0.99%: strong benign
   pm2_max_af: 0.00002    # below 1 in 50,000 (homoplasmic and heteroplasmic together): supporting
+  # Maternal lineages (haplogroups). Mitochondrial DNA passes down the
+  # maternal line unmixed, so a harmless variant can be rare overall and yet
+  # carried by a good share of one lineage. gnomAD gives, per variant, the
+  # highest homoplasmic frequency among 29 top-level lineages as a cautious
+  # lower estimate (filtering allele frequency). At or above this value the
+  # variant gets strong benign evidence (BS1), not the stand-alone BA1 the
+  # paper reserves for listed lineage-defining markers in a patient of that
+  # lineage. Our extension of the paper's rule, for the clinical geneticist
+  # to confirm: on ClinVar (Dec 2026) it adds 336 correct benign calls and
+  # touches no pathogenic variant (none even at 0.2%). Remove the line to
+  # switch it off. gnomAD's own "lineage-defining" flag is NOT used: it is
+  # set on m.11778G>A and two other pathogenic variants.
+  lineage_min_af: 0.01
+  # MitoTIP score for single-base changes in transfer RNA genes (MITOMAP,
+  # CC BY 3.0). "extremes": supporting pathogenic (PP3) in the top quarter,
+  # supporting benign (BP4) in the bottom quarter, nothing in between. The
+  # paper asks for MitoTIP and HmtVar to agree; HmtVar has no stated terms
+  # and is not loaded, so only the two outer quarters count. On ClinVar:
+  # top quarter 23 pathogenic to 1 benign, bottom quarter 252 benign to 2
+  # pathogenic. "off" removes it.
+  mitotip: extremes
   # Stop and frameshift changes in the 13 protein genes. There is no decay of
   # the transcript and no splicing, so what is left of the ClinGen tree
   # (Abou Tayoun 2018) is the share of protein lost: more than 10% gives
@@ -305,9 +326,10 @@ mitochondrial:
   # confirm. "off" removes it.
   pvs1: apply
   pvs1_large_fraction: 0.10
-  # Not applied, because no source with checked terms is loaded: computer
-  # predictions (PP3/BP4: APOGEE, MitoTIP, HmtVAR), haplogroup markers (BA1
-  # for a patient of the same haplogroup), PM5 at transfer RNA positions, and
-  # everything that needs the patient's tissues or family (heteroplasmy
-  # across tissues, maternal relatives, enzyme tests). Large deletions are
-  # not called from a variant file.
+  # Not applied: APOGEE for missense changes (CC BY-NC, needs a paid licence
+  # for commercial use), HmtVar and HelixMTdb (no terms stated), MITOMAP's
+  # own frequencies and disease lists (usable, CC BY 3.0, but not downloadable
+  # from the build machine), PM5 at transfer RNA positions, and everything
+  # that needs the patient's tissues or family (heteroplasmy across tissues,
+  # maternal relatives, enzyme tests). Large deletions are not called from a
+  # variant file.

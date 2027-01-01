@@ -373,6 +373,10 @@ def mito_evidence(row: Mapping, rules: dict, have_frequency_data: bool) -> list[
                 ev.append(Evidence("BA1", -8, "frequency", f"homoplasmic in {hom:.4g} of people >= {m['ba1_min_af']}", standalone=True))
             elif hom >= m["bs1_min_af"]:
                 ev.append(Evidence("BS1", -4, "frequency", f"homoplasmic in {hom:.4g} of people >= {m['bs1_min_af']}"))
+            elif float(row.get("gnomad_mito_faf_hapmax_hom") or 0.0) >= m.get("lineage_min_af", 2.0):
+                ev.append(Evidence("BS1", -4, "frequency",
+                                   f"carried in all copies by at least {float(row['gnomad_mito_faf_hapmax_hom']):.3g} of the people of maternal lineage "
+                                   f"{row.get('gnomad_mito_hapmax') or '?'} (>= {m['lineage_min_af']}), though rare overall ({hom:.4g})"))
             elif hom + het < m["pm2_max_af"]:
                 why = "absent from mitochondrial population data" if row.get("gnomad_mito_an") is None else f"carried by {hom + het:.4g} of people < {m['pm2_max_af']}"
                 ev.append(Evidence("PM2_Supporting", 1, "frequency", why))
@@ -383,7 +387,13 @@ def mito_evidence(row: Mapping, rules: dict, have_frequency_data: bool) -> list[
                            f"{kind} removing {float(frac):.0%} of {row.get('csq_gene')}; mitochondrial transcripts are not removed by decay, so strength follows the share of protein lost"))
     elif csq in ("inframe_insertion", "inframe_deletion", "stop_lost"):
         ev.append(Evidence("PM4", 2, src, f"protein length changed ({csq.replace('_', ' ')})"))
-    elif csq == "synonymous" and "also inside" not in (row.get("csq_note") or "") \
+    q = row.get("mitotip_quartile")
+    if q and m.get("mitotip", "off") == "extremes":
+        if q == "Q1":
+            ev.append(Evidence("PP3", 1, "mitotip", f"MitoTIP score {float(row['mitotip_score']):.1f}, top quarter (likely pathogenic) of transfer RNA changes"))
+        elif q == "Q4":
+            ev.append(Evidence("BP4", -1, "mitotip", f"MitoTIP score {float(row['mitotip_score']):.1f}, bottom quarter (likely benign) of transfer RNA changes"))
+    if csq == "synonymous" and "also inside" not in (row.get("csq_note") or "") \
             and (row.get("csq_protein_pos") or 0) <= (row.get("csq_protein_len") or 0) and (row.get("csq_protein_pos") or 0) > 1:
         # not for the start and stop codons, nor where a second gene reads the same base:
         # the ends of mitochondrial genes are also where the long transcript is cut

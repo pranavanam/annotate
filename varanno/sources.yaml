@@ -77,6 +77,69 @@ sources:
       their terms were not checked.
     url: https://gnomad.broadinstitute.org/downloads#v3-mitochondrial-dna
     reviewed: 2027-01-01
+  mitotip:
+    layer: prediction
+    licence: CC BY 3.0
+    commercial_use: "yes"
+    note: >-
+      MitoTIP scores for mitochondrial transfer RNA variants, published by
+      MITOMAP. MITOMAP's terms page (read 2027-01-01 on its fr.mitomap.org
+      mirror; the page itself is dated 2011) licenses all content, naming
+      MITOMAP and MITOMASTER, CC BY 3.0 and says "Data is 100% free to use
+      for individuals, clinical labs, and commercial services. No special
+      permissions or fees are required." MitoTIP is named on that page as
+      part of the site but not in the licence line itself; reports must
+      credit MITOMAP (Lott 2013) and MitoTIP (Sonney 2017).
+    url: https://mitomap.org/downloads/mitotip_scores.txt
+    reviewed: 2027-01-01
+  mitomap:
+    layer: classifications
+    licence: CC BY 3.0
+    commercial_use: "yes"
+    note: >-
+      MITOMAP frequencies in GenBank sequences, disease variant lists and
+      haplogroup markers. Same terms as mitotip above, so usable with
+      credit. NOT loaded: the only bulk file reachable from the build
+      environment is the MitoTIP table; the variant tables sit behind a
+      browser check. Load from a machine that can download them.
+    url: https://www.mitomap.org/foswiki/bin/view/MITOWIKI/HelpTerms
+    reviewed: 2027-01-01
+  apogee:
+    layer: prediction
+    licence: CC BY-NC 4.0
+    commercial_use: "no"
+    note: >-
+      APOGEE 1, APOGEE 2 and nAPOGEE scores for mitochondrial missense
+      variants (MitImpact). The MitImpact licence page (read 2027-01-01)
+      says commercial use, including clinical or diagnostic pipelines
+      offered for a fee, needs a separate licence from the authors' lab.
+      Never ingest into the commercial profile without that licence. The
+      rest of MitImpact's own content is CC BY 4.0, but many third-party
+      columns in its file carry their own non-commercial terms.
+    url: https://mitimpact.mcb2lab.org/license
+    reviewed: 2027-01-01
+  helixmtdb:
+    layer: population-frequency
+    licence: none stated
+    commercial_use: "confirm"
+    note: >-
+      Helix's mitochondrial frequencies (196,554 people). The download page
+      (read 2027-01-01) only asks for a citation and states no licence and
+      nothing on commercial use, so it is not loaded. Ask Helix in writing.
+    url: https://helix.com/mitochondrial-variant-database
+    reviewed: 2027-01-01
+  hmtvar:
+    layer: prediction
+    licence: none stated
+    commercial_use: "confirm"
+    note: >-
+      HmtVar pathogenicity predictions for mitochondrial variants
+      (University of Bari). No data terms found 2027-01-01: the site did not
+      answer, the paper is CC BY but that covers the article, the code is
+      MIT, and a database catalogue lists the service as inactive. Not
+      loaded.
+    url: https://www.hmtvar.uniba.it
+    reviewed: 2027-01-01
   gnomad_constraint:
     layer: gene-constraint
     licence: open (no restrictions stated)
