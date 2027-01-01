@@ -92,6 +92,15 @@ Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work var
 fraction (GT, AD, DP, AF as GATK, DeepVariant and Mutect2 write them) and
 drops variants the named samples do not carry.
 
+**Sex from the X chromosome.** Every run works out the sample's sex from
+its own calls (share of heterozygous single-base variants on the X outside
+the regions shared with the Y; cut-offs in `germline/rules.yaml`
+`sex_check`, measured on the Genome in a Bottle exomes: men 0.08 to 0.18,
+women 0.44 to 0.64). The report shows it, says so in capitals when the
+request form states the other sex (a swapped sample looks like this), writes
+a man's X variants as hemizygous and flags heterozygous calls there as
+likely artefacts. Small panels with under 100 X variants give no verdict.
+
 **Several variants in one codon.** Callers write neighbouring single-base
 changes as separate records; read one at a time, neither gets the amino acid
 change the patient has. When two are certainly on the same copy they are read

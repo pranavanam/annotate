@@ -184,3 +184,44 @@ def test_report_says_what_was_left_out_and_where_frequencies_are_missing():
     assert v["frequency_data_covers"] is False
     assert v["evidence"] == ["OP4 (+1): absent from population data"]      # the reason, not the bare code
     assert _variant(row | {"chrom": "1"}, "tumour", covered)["frequency_data_covers"] is True
+
+
+# --- sex from the X chromosome ---------------------------------------------------
+
+def _x_rows(het, hom):
+    base = 3_000_000
+    rows = [{"chrom": "X", "pos": base + i, "ref": "A", "alt": "G", "sample_gt": "het"} for i in range(het)]
+    rows += [{"chrom": "X", "pos": base + het + i, "ref": "A", "alt": "G", "sample_gt": "hom"} for i in range(hom)]
+    # not counted: the regions shared with the Y, and insertions or deletions
+    rows += [{"chrom": "X", "pos": 1_000_000, "ref": "A", "alt": "G", "sample_gt": "het"}] * 500
+    rows += [{"chrom": "X", "pos": base, "ref": "AT", "alt": "A", "sample_gt": "het"}] * 500
+    return rows
+
+
+def test_sex_from_the_x_chromosome():
+    from varanno import sexcheck
+    from varanno.germline.engine import load_rules
+    R = load_rules()
+    # HG002 (man) and HG001 (woman), DeepVariant exomes: 160 of 1,324 and 1,033 of 1,776 heterozygous
+    m = sexcheck.check(_x_rows(160, 1164), "sample", R)
+    assert m["inferred"] == "male" and m["x_variants"] == 1324 and m["agrees"] is None
+    f = sexcheck.check(_x_rows(1033, 743), "sample", R, stated="female")
+    assert f["inferred"] == "female" and f["agrees"] is True
+    assert sexcheck.check(_x_rows(160, 1164), "sample", R, stated="female")["agrees"] is False
+    assert sexcheck.check(_x_rows(3, 20), "sample", R)["inferred"] is None                  # a small panel: too few to tell
+    assert sexcheck.check(_x_rows(300, 700), "sample", R)["inferred"] is None               # in between: nothing concluded
+
+
+def test_report_uses_the_sex_check():
+    from varanno.report import _sex_limits, _sex_line, _variant
+    sx = {"x_variants": 1324, "heterozygous_fraction": 0.121, "stated": "female", "inferred": "male", "agrees": False}
+    assert "THE REQUEST SAYS FEMALE" in _sex_line(sx) and "sample mix-up" in _sex_limits(sx)[0]
+    assert _sex_limits(sx | {"agrees": True}) == []
+    row = {"chrom": "X", "pos": 54470714, "ref": "T", "alt": "TG", "sample_gt": "hom", "sample_dp": 40, "sample_alt_reads": 40, "sample_vaf": 1.0, "reported_class": "uncertain"}
+    assert _variant(row, "germline", None, male=True)["zygosity"] == "hemizygous"
+    assert _variant(row, "germline", None, male=False)["zygosity"] == "homozygous"
+    assert _variant(row | {"pos": 1_000_000}, "germline", None, male=True)["zygosity"] == "homozygous"      # shared with the Y: two copies
+    # HG002, FGD1 c.527dup: heterozygous on a man's X, a ClinVar pathogenic variant, allele fraction 0.31
+    v = _variant(row | {"sample_gt": "het", "sample_dp": 26, "sample_alt_reads": 8, "sample_vaf": 0.31}, "germline", None, male=True)
+    assert "single X chromosome of a male" in v["call_caution"]
+    assert _variant(row | {"sample_gt": "het", "sample_dp": 26, "sample_alt_reads": 8, "sample_vaf": 0.31}, "germline", None, male=False)["call_caution"] is None
