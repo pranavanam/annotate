@@ -57,12 +57,58 @@ def _name(r: dict) -> str:
     return f"{gene} {what}".strip()
 
 
-def _variant(r: dict, mode: str) -> dict:
+_QUALITY = None
+
+
+def _quality() -> dict:
+    """Read-support floors from the two rule files, loaded once."""
+    global _QUALITY
+    if _QUALITY is None:
+        from .germline.engine import load_rules as g
+        from .somatic.engine import load_rules as s
+        _QUALITY = {"germline": (g().get("patient") or {}).get("quality") or {}, "tumour": s().get("call_caution") or {}}
+    return _QUALITY
+
+
+def call_caution(r: dict, role: str, somatic: bool) -> str | None:
+    """Why the call itself, not its interpretation, needs a second look.
+    Nothing is removed for this: a weakly supported call of a serious
+    variant is exactly what a reviewer must see, with the reason."""
+    dp, alt, vaf, gt = r.get(f"{role}_dp"), r.get(f"{role}_alt_reads"), r.get(f"{role}_vaf"), r.get(f"{role}_gt")
+    why = []
+    if r.get("input_filter") not in (None, "", ".", "PASS") and "PASS" not in str(r.get("input_filter")).split(";"):
+        why.append(f"the variant caller marked this record as failing its filters ({r['input_filter']})")
+    if somatic:
+        q = _quality()["tumour"]
+        if alt is not None and alt < q.get("min_tumour_alt_reads", 0):
+            why.append(f"{alt} supporting read{'s' if alt != 1 else ''} in the tumour")
+        if vaf is not None and vaf < q.get("min_tumour_vaf", 0):
+            why.append(f"allele fraction {_pct(vaf)}, below {_pct(q['min_tumour_vaf'])}")
+        if dp is not None and dp < q.get("min_tumour_depth", 0):
+            why.append(f"{dp} reads at the position in the tumour")
+    elif r.get("chrom") != "MT":
+        q = _quality()["germline"]
+        if dp is not None and dp < q.get("proband_min_depth", 0):
+            why.append(f"{dp} read{'s' if dp != 1 else ''} at the position")
+        if alt is not None and alt < q.get("proband_min_alt_reads", 0):
+            why.append(f"{alt} supporting read{'s' if alt != 1 else ''}")
+        if gt == "het" and vaf is not None and vaf < q.get("proband_min_vaf", 0):
+            why.append(f"heterozygous call at allele fraction {_pct(vaf)}: possible mosaic or artefact")
+    if dp is None and alt is None and vaf is None and gt is not None:
+        why.append("the caller gave no read counts for this call")
+    return ("Weak call, confirm before reporting: " + "; ".join(why) + ".") if why else None
+
+
+def _variant(r: dict, mode: str, covered: set | None = None) -> dict:
     role = "tumour" if mode == "tumour" else "sample"
     own = r.get("patient_population")
     somatic = r.get("report_as") == "somatic"
-    ev = [f"{e['code']} ({e['points']:+d}): {e['detail']}" for e in json.loads(r.get("germline_evidence") or "[]")] if not somatic \
-        else [c for c in (r.get("oncogenicity_codes") or "").split(",") if c]
+    if not somatic:
+        ev = [f"{e['code']} ({e['points']:+d}): {e['detail']}" for e in json.loads(r.get("germline_evidence") or "[]")]
+    elif r.get("oncogenicity_evidence"):
+        ev = [f"{e['code']} ({e['points']:+d}): {e['detail']}" for e in json.loads(r["oncogenicity_evidence"])]
+    else:                                        # a table written before the reasons were stored
+        ev = [c for c in (r.get("oncogenicity_codes") or "").split(",") if c]
     records = json.loads(r.get("amp_tier_records") or "[]") if somatic else []
     return {
         "name": _name(r),
@@ -73,6 +119,9 @@ def _variant(r: dict, mode: str) -> dict:
         "class": r.get("reported_class"), "class_basis": r.get("reported_basis"),
         "computed_class": r.get("oncogenicity_class") if somatic else r.get("germline_class"),
         "evidence": ev,
+        "call_caution": call_caution(r, role, somatic),
+        # False when the population frequencies were not loaded for this chromosome: then nothing is known, which is not "not found"
+        "frequency_data_covers": None if covered is None else (r.get("chrom") in covered),
         # a mitochondrial variant is in a share of the cell's many copies, not on one of two
         "mitochondrial": r.get("chrom") == "MT",
         "zygosity": None if r.get("chrom") == "MT" else _ZYG.get(r.get(f"{role}_gt") or ""),
@@ -228,6 +277,37 @@ def _patient_limit(run: dict) -> str:
             "phenotype evidence is only as good as the terms supplied; functional studies and case counts from the literature are not used.")
 
 
+_AUTOSOMES_XY = [str(i) for i in range(1, 23)] + ["X", "Y"]
+
+
+def _input_summary(meta: dict, covered: set | None) -> dict:
+    """What happened to the input before anything was classified."""
+    n = meta.get("records_failing_the_callers_own_filters")
+    by = meta.get("records_failing_the_callers_own_filters_by_filter") or {}
+    kept = str(meta.get("records_failing_filters_were") or "").startswith("kept")
+    build = meta.get("genome_build_check") or {}
+    return {
+        "records_failing_caller_filters": n, "failing_by_filter": by, "failing_records_kept": kept,
+        "not_carried_by_the_samples": meta.get("variants_not_carried_by_the_samples"),
+        "genome_build": "; ".join(x for x in (build.get("header"), build.get("reference_alleles")) if x) or ("not checked" if build.get("checked") is False else None),
+        "frequency_chromosomes_missing": [c for c in _AUTOSOMES_XY if c not in covered] if covered is not None else None,
+    }
+
+
+def _input_limits(meta: dict, covered: set | None) -> list[str]:
+    i, out = _input_summary(meta, covered), []
+    if i["records_failing_caller_filters"]:
+        top = ", ".join(f"{k} {v:,}" for k, v in list(i["failing_by_filter"].items())[:4])
+        out.append(f"{i['records_failing_caller_filters']:,} records that the variant caller marked as failing its own filters were "
+                   + ("kept and are flagged where listed" if i["failing_records_kept"] else "left out before analysis") + f" ({top}).")
+    if i["frequency_chromosomes_missing"]:
+        out.append("Population frequencies are not loaded for chromosome(s) " + ", ".join(i["frequency_chromosomes_missing"])
+                   + ": variants there were classified without frequency evidence, neither as rare nor as common.")
+    if i["genome_build"] == "not checked":
+        out.append("The genome build of the input was not checked (the check was switched off).")
+    return out
+
+
 def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str | None = None, patient_id: str | None = None,
           secondary_findings: bool = False) -> dict:
     rows = pq.read_table(result_parquet).to_pylist()
@@ -238,6 +318,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
     if rows and "reported_class" not in rows[0]:
         raise ValueError("this table was not written by `varanno run`; it has no reported_class")
     mode = run.get("mode") or ("tumour" if rows and "report_as" in rows[0] else "germline")
+    covered = set(run["frequency_chromosomes"]) if run.get("frequency_chromosomes") is not None else None
     total = len(rows)
     if panel_genes is not None:
         keep = set(panel_genes)
@@ -252,18 +333,18 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         t12.sort(key=lambda r: (r["amp_tier"], by(r)))
         onc3 = sorted((r for r in som if r not in t12 and r.get("reported_class") in ONC), key=by)
         add("Somatic variants with clinical significance (Tier I and II)",
-            "Tier from curated CIViC evidence for this variant; the evidence rows show the tumour type each applies to.", [_variant(r, mode) for r in t12])
+            "Tier from curated CIViC evidence for this variant; the evidence rows show the tumour type each applies to.", [_variant(r, mode, covered) for r in t12])
         add("Other oncogenic or likely oncogenic somatic variants (Tier III)",
-            "Oncogenic by the ClinGen/CGC/VICC standard, with no curated therapy, diagnostic or prognostic evidence found.", [_variant(r, mode) for r in onc3])
+            "Oncogenic by the ClinGen/CGC/VICC standard, with no curated therapy, diagnostic or prognostic evidence found.", [_variant(r, mode, covered) for r in onc3])
         und = [r for r in t12 + onc3 if r.get("origin") == "undetermined"]
         add("Germline findings in the matched normal",
             "Pathogenic or likely pathogenic variants carried by the normal sample. These are inherited findings: confirm in an "
             "accredited germline test and offer genetic counselling before reporting.",
-            [_variant(r, mode) for r in sorted((r for r in germ if r.get("reported_class") in P_LP), key=by)])
+            [_variant(r, mode, covered) for r in sorted((r for r in germ if r.get("reported_class") in P_LP), key=by)])
         clash = [r for r in som if r.get("oncogenicity_class") in ONC and r.get("reported_class") not in ONC] + \
                 [r for r in germ if r.get("germline_class") in P_LP and r.get("reported_class") not in P_LP]
         if clash:
-            add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode) for r in sorted(clash, key=by)])
+            add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode, covered) for r in sorted(clash, key=by)])
         st = run.get("structural") or {}
         if st:
             ev = [e for e in st.get("events", []) if panel_genes is None or {e.get("gene"), e.get("gene5"), e.get("gene3")} & set(panel_genes)]
@@ -276,13 +357,13 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         vus = sorted((r for r in rows if r.get("reported_class") == "uncertain"
                       and json.loads(r.get("germline_evidence") or "[]") and (r.get("germline_points") or 0) >= 3), key=by)
         add("Pathogenic and likely pathogenic variants", "ACMG/AMP classification. Zygosity and the gene's inheritance pattern decide "
-            "whether a finding explains the patient's condition; that judgement is the reviewer's.", [_variant(r, mode) for r in plp])
+            "whether a finding explains the patient's condition; that judgement is the reviewer's.", [_variant(r, mode, covered) for r in plp])
         add("Variants of uncertain significance closest to likely pathogenic",
             "Uncertain variants with three or more points of pathogenic evidence (likely pathogenic starts at six). Listed for review, not as findings.",
-            [_variant(r, mode) for r in vus])
+            [_variant(r, mode, covered) for r in vus])
         clash = sorted((r for r in rows if r.get("germline_class") in P_LP and r.get("reported_class") not in P_LP), key=by)
         if clash:
-            add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode) for r in clash])
+            add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode, covered) for r in clash])
         benign = sum(r.get("reported_class") in ("benign", "likely_benign") for r in rows)
         counts = {"pathogenic_or_likely": len(plp), "uncertain_listed": len(vus),
                   "uncertain_not_listed": sum(r.get("reported_class") == "uncertain" for r in rows) - len(vus), "benign_or_likely_not_listed": benign}
@@ -325,6 +406,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"), "tumour_type_read_as": _read_as(run.get("tumour_type_read_as")), "tmb": run.get("tmb"), "msi": run.get("msi"), "hrd": run.get("hrd"),
         "panel": {"name": panel_name, "genes": len(panel_genes), "variants_outside_panel": total - len(rows)} if panel_genes is not None else None,
         "variants_analysed": len(rows), "counts": counts, "sections": sections,
+        "input": _input_summary(meta, covered),
         "methods": {
             "profile": meta.get("profile"), "varanno_version": meta.get("varanno_version"), "run_at": meta.get("run_at"),
             "germline_rules": run.get("germline_rules"), "somatic_rules": run.get("somatic_rules"),
@@ -335,10 +417,12 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             _scope_limit(mode, run),
             "Variant names follow HGVS on the MANE Select transcript, given by its RefSeq number where the pairing is loaded. An insertion or deletion more than 60 bases into an intron is named where it was called, without moving it to the 3' end of a repeat.",
             "Regions the sequencing did not cover are not known to this report: absence of a finding is not a negative result for those regions.",
-            "Mitochondrial variants are not interpreted (the gene models hold no mitochondrial genes), nor are symbolic records such as <DEL>. "
+            ("Mitochondrial variants are classified only when the mitochondrial gene models and frequencies are loaded; "
+             if any(r.get("chrom") == "MT" for r in all_rows) else "The input held no mitochondrial variants. ")
+            + "Symbolic records such as <DEL> are not interpreted. "
             "Each gene is read on its MANE Select transcript only: a change that is silent or intronic there can alter the protein of another transcript.",
             _patient_limit(run),
-        ],
+        ] + _input_limits(meta, covered),
     }
     # papers, open trials and drug labels for the listed variants, when `varanno evidence` has been run
     return _evidence.attach(rep, result_parquet)
@@ -415,7 +499,8 @@ def _variant_html(v: dict) -> str:
         return "".join(out) + _evidence_table(v) + _evidence.variant_html(v) + "</div>"
     if reads:
         out.append(f'<div class="sub">{_e(" · ".join(reads))}</div>')
-    out.append(f'<div class="sub">Population frequency: {_e(", ".join(freq) if freq else "not found in gnomAD")}</div>')
+    absent = "population data not loaded for this chromosome" if v.get("frequency_data_covers") is False else "not found in gnomAD"
+    out.append(f'<div class="sub">Population frequency: {_e(", ".join(freq) if freq else absent)}</div>')
     basis = v.get("class_basis") or ""
     line = f'Classification from: {_e(basis)}'
     if basis != "computed by varanno":
@@ -434,6 +519,8 @@ def _variant_html(v: dict) -> str:
         out.append("<ul>" + "".join(f"<li>{_e(x)}</li>" for x in v["evidence"]) + "</ul>")
     if v.get("patient_notes"):
         out.append('<div class="sub">Considered and not counted: ' + _e("; ".join(v["patient_notes"])) + "</div>")
+    if v.get("call_caution"):
+        out.append(f'<div class="status">{_e(v["call_caution"])}</div>')
     if v.get("tier_caution"):
         out.append(f'<div class="status">{_e(v["tier_caution"])}</div>')
     out.append(_evidence_table(v))
@@ -456,6 +543,9 @@ def to_html(rep: dict) -> str:
             ("Gene list taken from", f'{rep["panel"]["source"]["document"]}, {rep["panel"]["source"]["where"]}. {rep["panel"]["note"]}'
              if (rep.get("panel") or {}).get("source") else None),
             ("Variants analysed", rep.get("variants_analysed")),
+            ("Left out before analysis", f'{(rep.get("input") or {}).get("records_failing_caller_filters"):,} records the variant caller marked as failing its own filters'
+             if (rep.get("input") or {}).get("records_failing_caller_filters") and not rep["input"]["failing_records_kept"] else None),
+            ("Genome build of the input", (rep.get("input") or {}).get("genome_build")),
             ("Not listed below", ", ".join(f'{v} {k.replace("_", " ")}' for k, v in rep["counts"].items() if "not_listed" in k) or None)]
     out = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">', f"<title>{_e(rep['title'])}</title><style>{_CSS}{_evidence.CSS}</style></head><body>",
            f"<h1>{_e(rep['title'])}</h1>", f'<div class="status">{_e(rep["status"])}</div>', '<table class="meta">']

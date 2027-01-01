@@ -169,6 +169,8 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
     rec = json.loads(meta.read_text())
     rec["run"] = {"mode": summary["mode"], "samples": roles, "ancestry": ancestry, "tumour_type": tumour_type,
                   "case": case.to_dict() if case is not None else None, "patient": summary["germline"].get("patient"),
+                  # chromosomes the population frequencies cover: elsewhere "not found" would be wrong
+                  "frequency_chromosomes": summary["germline"].get("frequency_chromosomes"),
                   "germline_rules": summary["germline"]["rules_version"],
                   "somatic_rules": summary["somatic"]["rules_version"] if tumour else None,
                   "tumour_type_read_as": summary["somatic"].get("tumour_type_read_as") if tumour else None,
