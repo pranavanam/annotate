@@ -519,6 +519,8 @@ def _variant_html(v: dict) -> str:
         out.append("<ul>" + "".join(f"<li>{_e(x)}</li>" for x in v["evidence"]) + "</ul>")
     if v.get("patient_notes"):
         out.append('<div class="sub">Considered and not counted: ' + _e("; ".join(v["patient_notes"])) + "</div>")
+    if v.get("note"):
+        out.append(f'<div class="sub">Note: {_e(v["note"])}</div>')
     if v.get("call_caution"):
         out.append(f'<div class="status">{_e(v["call_caution"])}</div>')
     if v.get("tier_caution"):

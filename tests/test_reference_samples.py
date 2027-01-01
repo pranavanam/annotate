@@ -47,8 +47,8 @@ def test_strelka_somatic_read_counts(tmp_path):
     f.write_text(STRELKA)
     got = {rec.pos: calls for rec, calls in read_vcf_calls(f, ["NORMAL", "TUMOR"])}
     # single base: tier 1 counts of the reference and the alternate base
-    assert got[1049980]["TUMOR"] == {"gt": None, "dp": 78, "alt_reads": 78, "vaf": 1.0}
-    assert got[1049980]["NORMAL"] == {"gt": None, "dp": 195, "alt_reads": 0, "vaf": 0.0}
+    assert got[1049980]["TUMOR"] == {"gt": None, "dp": 78, "alt_reads": 78, "vaf": 1.0, "phase": None}
+    assert got[1049980]["NORMAL"] == {"gt": None, "dp": 195, "alt_reads": 0, "vaf": 0.0, "phase": None}
     assert got[17538]["TUMOR"]["alt_reads"] == 7 and got[17538]["NORMAL"]["alt_reads"] == 4
     # deletion: TAR and TIR
     assert got[59893839]["TUMOR"]["alt_reads"] == 41 and round(got[59893839]["TUMOR"]["vaf"], 3) == round(41 / 69, 3)
