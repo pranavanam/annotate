@@ -156,6 +156,7 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         ref_fetch, aligned_with = Genome(genome).base, f"genome file {Path(genome).name}"
     moved: list[str] = []
     codons: dict = {}
+    frames: dict = {}
     failed: dict[str, int] = {}
     # a file on another genome build is refused before anything is looked up (see buildcheck.py)
     from .buildcheck import RefCheck, header_verdict
@@ -176,6 +177,8 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         from .codon import read_together
         who = "tumour" if "tumour" in (roles or {}) else "sample" if "sample" in (roles or {}) else None
         variants, codons = read_together(variants, gm, who, ref_fetch, germline=who == "sample")
+        from .codon import frames_restored
+        variants, frames = frames_restored(variants, gm, who, ref_fetch, germline=who == "sample")
         select += [f'v."{c}"' for c in variants.column_names if c.startswith("csq_")]
     # the joins run on several threads and do not keep the input order by themselves
     variants = variants.append_column("_n", pa.array(range(variants.num_rows), pa.int64()))
@@ -244,6 +247,7 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         "records_failing_filters_were": "kept (include_filtered)" if include_filtered else "left out",
         "genome_build_check": build,
         "variants_sharing_a_codon": codons,
+        "frameshifts_side_by_side": frames,
         "indels_left_aligned_with": aligned_with,
         "indels_moved_to_their_left_most_position": len(moved),
         "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

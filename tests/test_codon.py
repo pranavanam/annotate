@@ -140,3 +140,66 @@ def test_a_joined_record_gets_no_prediction_score():
     row = {p["column"]: top + 0.001 if top < 1 else 0.999, "csq_consequence": "missense"}
     assert predictor_evidence(row, rules)
     assert predictor_evidence(row | {"csq_read_with": "c.188A>G"}, rules) == []
+
+
+# two frameshifts side by side ------------------------------------------------
+
+def _deletions(gm, g, row, gts, phases, second=2, role="sample"):
+    """A one-base deletion and, three bases on, a deletion of `second` bases, at the first place in exon 2 of the
+    toy gene where the two together read as an in-frame change (when second is 2)."""
+    from varanno.codon import frames_restored
+    from varanno.germline.engine import lof_evidence
+    fetch = lambda chrom, pos: g[pos - 1]
+    for i in range(45, 100):
+        p = row["cds_starts"][1] + i - 40                      # exon 2 starts at coding base 40 on the + strand
+        recs = [("1", p - 1, g[p - 2:p], g[p - 2]), ("1", p + 2, g[p + 1:p + 2 + second], g[p + 1])]
+        joint = gm.annotate("1", p - 1, g[p - 2:p + 2 + second], g[p - 2] + g[p] + g[p + 1])
+        if second != 2 or joint.consequence == "inframe_deletion":
+            break
+    t = pa.table({"chrom": [r[0] for r in recs], "pos": pa.array([r[1] for r in recs], pa.int32()), "ref": [r[2] for r in recs], "alt": [r[3] for r in recs],
+                  f"{role}_gt": gts, f"{role}_phase": pa.array(phases, pa.string())})
+    t, _ = read_together(add_consequences(t, gm), gm, role)
+    assert t.column("csq_consequence").to_pylist() == ["frameshift", "frameshift"]
+    out, stats = frames_restored(t, gm, role, fetch, germline=role == "sample")
+    return out, stats, joint
+
+
+def test_two_deletions_on_one_copy_that_keep_the_frame_are_one_change():
+    gm, g, row = build("+")
+    out, stats, joint = _deletions(gm, g, row, ["het", "het"], ["77|1", "77|1"])
+    assert stats == {"frameshift_pairs_restoring_the_frame": 1, "records_read_together": 2, "records_loss_of_function_not_assumed": 0}
+    assert out.column("csq_consequence").to_pylist() == ["inframe_deletion"] * 2
+    assert out.column("csq_hgvs_p").to_pylist() == [joint.hgvs_p] * 2 and out.column("csq_lof_type").to_pylist() == [None, None]
+    assert all(out.column("csq_read_with").to_pylist()) and "keep the reading frame" in out.column("csq_note")[0].as_py()
+
+
+def test_unphased_pair_keeps_its_names_but_is_not_assumed_loss_of_function():
+    from varanno.germline.engine import lof_evidence
+    gm, g, row = build("+")
+    out, stats, joint = _deletions(gm, g, row, ["het", "het"], [None, None])
+    assert stats["records_loss_of_function_not_assumed"] == 2 and stats["records_read_together"] == 0
+    assert out.column("csq_consequence").to_pylist() == ["frameshift"] * 2
+    assert out.column("csq_lof_type").to_pylist() == [None, None]
+    assert joint.hgvs_p in out.column("csq_note")[0].as_py() and "not assumed" in out.column("csq_note")[1].as_py()
+    rules = load_rules()
+    for r in out.to_pylist():                                  # even in a gene where loss of function is the disease mechanism
+        assert lof_evidence(r | {"clingen_hi_score": 3, "gencc_best_classification": "Definitive"}, rules) == []
+
+
+def test_pairs_that_are_apart_or_do_not_restore_the_frame_stay_frameshifts():
+    gm, g, row = build("+")
+    out, stats, _ = _deletions(gm, g, row, ["het", "het"], ["77|0", "77|1"])          # phased onto opposite copies
+    assert out.column("csq_lof_type").to_pylist() == ["frameshift"] * 2 and stats["records_read_together"] == 0
+    assert "other copy" in out.column("csq_note")[0].as_py()
+    out, stats, _ = _deletions(gm, g, row, ["het", "het"], [None, None], second=1)     # one base and one base: still out of frame
+    assert stats["frameshift_pairs_restoring_the_frame"] == 0 and out.column("csq_lof_type").to_pylist() == ["frameshift"] * 2
+    out, stats, _ = _deletions(gm, g, row, ["het", "het"], [None, None], role="tumour")  # a tumour: same caution without phasing
+    assert stats["records_loss_of_function_not_assumed"] == 2
+
+
+def test_homozygous_deletion_beside_a_heterozygous_one_stays_loss_of_function():
+    gm, g, row = build("+")
+    out, stats, joint = _deletions(gm, g, row, ["hom", "het"], [None, None])
+    rows = out.to_pylist()
+    assert rows[0]["csq_lof_type"] == "frameshift" and "on one copy" in rows[0]["csq_note"]     # the other copy carries it alone
+    assert rows[1]["csq_consequence"] == "inframe_deletion" and rows[1]["csq_read_with"]         # every copy with the second has the first

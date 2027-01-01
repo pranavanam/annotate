@@ -144,3 +144,109 @@ def read_together(variants: pa.Table, gm, role: str | None, ref_fetch=None, germ
         out = out.set_column(out.column_names.index(name), name,
                              pc.replace_with_mask(col, pa.array(mask), pa.array([new[r][f] for r in hit], type=col.type)))
     return out, stats
+
+
+# Two frameshifts a few bases apart ------------------------------------------
+#
+# A deletion of one base and a deletion of two bases beside it are, on the
+# same copy of the gene, a deletion of three: a few amino acids change and the
+# reading frame goes on. Read one at a time each is a frameshift with a
+# premature stop, and a healthy person gets two loss-of-function findings.
+# Seen in the Genome in a Bottle exomes (CIROP c.17del with c.14_15del, which
+# together are p.Leu5_Leu6delinsPro; one caller writes the pair as a single
+# base change).
+#
+# - same copy for certain (as above): both records take the joint reading.
+# - opposite copies for certain: left as they are.
+# - not known: the records keep their names, but loss of function is no
+#   longer assumed for either, with a note saying why. Two frameshifts this
+#   close that restore the frame are far more often one event written as two
+#   than two separate events, and a loss-of-function finding should not rest
+#   on a guess.
+MAX_GAP = 30           # bases between the two that the shifted frame may run (ten amino acids)
+
+
+def frames_restored(variants: pa.Table, gm, role: str | None, ref_fetch=None, germline: bool = True) -> tuple[pa.Table, dict]:
+    """variants: the table after read_together (it has csq_read_with)."""
+    stats = {"frameshift_pairs_restoring_the_frame": 0, "records_read_together": 0, "records_loss_of_function_not_assumed": 0}
+    n, names = variants.num_rows, variants.column_names
+    if n == 0 or role is None or f"{role}_gt" not in names or "csq_lof_type" not in names or ref_fetch is None:
+        return variants, stats
+    fs = pc.and_(pc.fill_null(pc.equal(variants["csq_consequence"], "frameshift"), False), pc.not_equal(variants["chrom"], "MT"))
+    idx = pc.indices_nonzero(fs).to_pylist()
+    if len(idx) < 2:
+        return variants, stats
+    has_phase = f"{role}_phase" in names
+    sub = variants.select(["chrom", "pos", "ref", "alt", "csq_transcript", "csq_hgvs_c", "csq_hgvs_p", "csq_note", f"{role}_gt"]
+                          + ([f"{role}_phase"] if has_phase else [])).take(pa.array(idx)).to_pylist()
+    for k, r in enumerate(sub):
+        r["k"], r["gt"], r["phase"] = k, r.get(f"{role}_gt"), r.get(f"{role}_phase") if has_phase else None
+        r["end"] = r["pos"] + len(r["ref"]) - 1
+    by: dict[tuple, list[dict]] = defaultdict(list)
+    for r in sub:
+        if r["gt"] in ("het",) + CARRIES_BOTH:
+            by[(r["chrom"], r["csq_transcript"])].append(r)
+    new: dict[int, dict] = {}
+
+    def joint(a: dict, b: dict):
+        mid = ""
+        for p in range(a["end"] + 1, b["pos"]):
+            base = (ref_fetch(a["chrom"], p) or "").upper()
+            if base not in ("A", "C", "G", "T"):
+                return None
+            mid += base
+        c = gm.annotate(a["chrom"], a["pos"], a["ref"] + mid + b["ref"], a["alt"] + mid + b["alt"])
+        return c if c.transcript == a["csq_transcript"] else None
+
+    name = lambda r: r["csq_hgvs_c"] or f"{r['pos']}{r['ref']}>{r['alt']}"
+    away = lambda a, b: "right beside it" if b["pos"] - a["end"] - 1 == 0 else f"{b['pos'] - a['end'] - 1} bases away"
+    for rows in by.values():
+        rows.sort(key=lambda r: (r["pos"], r["end"]))
+        used: set[int] = set()
+        for a, b in zip(rows, rows[1:]):
+            if a["k"] in used or b["pos"] <= a["end"] or b["pos"] - a["end"] - 1 > MAX_GAP:
+                continue
+            if (len(a["alt"]) - len(a["ref"]) + len(b["alt"]) - len(b["ref"])) % 3:
+                continue
+            c = joint(a, b)
+            if c is None or c.consequence == "frameshift":
+                continue
+            used |= {a["k"], b["k"]}
+            stats["frameshift_pairs_restoring_the_frame"] += 1
+            for me, o in ((a, b), (b, a)):
+                same = _same_copy(me, o, germline)
+                if germline and me["gt"] in CARRIES_BOTH and o["gt"] == "het":
+                    same = "half"                # one copy carries both, the other this one alone: it stays a frameshift there
+                if same is True:
+                    change = {f: getattr(c, f) for f in TAKEN}
+                    change["read_with"] = name(o)
+                    note = (f"read together with {name(o)}, {away(a, b)} on the same copy: the two keep the reading frame; "
+                            f"alone this change would read {me['csq_hgvs_p']}")
+                    stats["records_read_together"] += 1
+                elif same is None:
+                    change = {"lof_type": None, "nmd": None, "frac_lost": None}
+                    note = (f"{name(o)} is {away(a, b)} and the caller did not say whether it is on the same copy; if it is, "
+                            f"the two keep the reading frame ({c.hgvs_p or c.hgvs_c}) and this is no frameshift, so loss of function is not assumed")
+                    stats["records_loss_of_function_not_assumed"] += 1
+                elif same == "half":
+                    change = {}
+                    note = f"on one copy this is read together with {name(o)}, which keeps the reading frame there: {c.hgvs_p or c.hgvs_c}"
+                else:
+                    change = {}
+                    note = f"the other copy of the gene carries {name(o)}, {away(a, b)}"
+                change["note"] = "; ".join(x for x in (me.get("csq_note"), note) if x)
+                new[idx[me["k"]]] = change
+    if not new:
+        return variants, stats
+    out, rows = variants, sorted(new)
+    for f in TAKEN + ("note", "read_with"):
+        col_name = "csq_consequence" if f == "consequence" else f"csq_{f}"
+        hit = [r for r in rows if f in new[r]]
+        if not hit or col_name not in out.column_names:
+            continue
+        col = out[col_name].combine_chunks()
+        mask = pa.array([False] * n).to_numpy(zero_copy_only=False)
+        mask[hit] = True
+        out = out.set_column(out.column_names.index(col_name), col_name,
+                             pc.replace_with_mask(col, pa.array(mask), pa.array([new[r][f] for r in hit], type=col.type)))
+    return out, stats
