@@ -526,3 +526,27 @@ def test_two_pathogenic_variants_in_cis_do_not_downgrade_each_other():
     f = fam({100: {"P": "het", "M": "het", "F": "ref"}, 200: {"P": "het", "M": "het", "F": "ref"}})
     pr = run_case(rows, [res("pathogenic", (PM2, LOF)), res("pathogenic", (PM2, LOF))], Case(proband="P", members=TRIO), f)
     assert codes(pr, 0) == [] and codes(pr, 1) == []
+
+
+def test_de_novo_gates_from_the_trio_measurement():
+    c = Case(proband="P", members=TRIO, parentage="confirmed")
+    clean = fam({100: {"P": "het", "M": "ref", "F": "ref"}}, CONF)
+    assert codes(run_case([row(100)], [res()], c, clean)) == [("PS2_Supporting", 1)]
+    # allele fraction outside what a heterozygous variant gives, or too few reads
+    for kw, word in (({"sample_vaf": 0.24, "sample_alt_reads": 12, "sample_dp": 50}, "allele fraction"),
+                     ({"sample_vaf": 0.8, "sample_alt_reads": 40, "sample_dp": 50}, "allele fraction"),
+                     ({"sample_vaf": 0.5, "sample_alt_reads": 8, "sample_dp": 16}, "too few reads")):
+        pr = run_case([row(100, **kw)], [res()], c, clean)
+        assert codes(pr) == [] and word in pr.notes[0][0]
+    # the caller's own filter
+    flagged = fam({100: {"P": "het", "M": "ref", "F": "ref"}}, CONF)
+    flagged.filters[("1", 100, "A", "G")] = "VQSRTrancheSNP99.90to100.00"
+    pr = run_case([row(100)], [res()], c, flagged)
+    assert codes(pr) == [] and "did not pass the caller's filter" in pr.notes[0][0]
+    # two "new" variants side by side are a mapping artefact, not two mutations
+    two = fam({100: {"P": "het", "M": "ref", "F": "ref"}, 180: {"P": "het", "M": "ref", "F": "ref"}}, CONF)
+    pr = run_case([row(100), row(180, gene="GENE2")], [res(), res()], c, two)
+    assert codes(pr, 0) == [] and codes(pr, 1) == [] and "mapping artefact" in pr.notes[0][0]
+    # a parent at 18 reads is not deep enough to be called free of it
+    shallow = fam({100: {"P": "het", "M": ("ref", 18, 0), "F": "ref"}}, CONF)
+    assert codes(run_case([row(100)], [res()], c, shallow)) == []

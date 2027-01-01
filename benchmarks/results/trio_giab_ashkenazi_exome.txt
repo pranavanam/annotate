@@ -1,0 +1,55 @@
+1. parentage check
+   mother: {'sample': 'Sample_Diag-excap51-HG004-EEogPU', 'verdict': 'confirmed', 'sites': 33070, 'opposite_homozygous': 130, 'rate': 0.0039}
+   father: {'sample': 'Sample_Diag-excap51-HG003-EEogPU', 'verdict': 'confirmed', 'sites': 33063, 'opposite_homozygous': 152, 'rate': 0.0046}
+   control, father stated as a parent of the mother: {'sample': 'Sample_Diag-excap51-HG003-EEogPU', 'verdict': 'excluded', 'sites': 36678, 'opposite_homozygous': 6865, 'rate': 0.1872}
+2. de novo
+   child's autosomal variant calls: 72043, heterozygous: 45099
+   heterozygous with both parents genotyped reference: 375
+   still counted as de novo after the read-count gates: 34, of which PASS in the VCF: 34
+      not counted, possibly de novo, not counted: 358
+      1:15752321 TCTGA>T PASS child 69/175 mother 0/48 father 0/45
+      1:155036260 C>T PASS child 120/240 mother 0/74 father 0/65
+      2:25457155 C>T PASS child 51/90 mother 0/34 father 0/39
+      2:27360036 A>G PASS child 108/280 mother 0/42 father 0/41
+      2:197791183 C>T PASS child 28/84 mother 0/40 father 0/33
+      2:204822670 AT>A PASS child 46/104 mother 0/86 father 0/50
+      2:241835203 G>T PASS child 59/157 mother 0/43 father 0/38
+      3:4669342 A>T PASS child 70/152 mother 0/84 father 0/90
+      3:48603870 G>A PASS child 76/156 mother 0/44 father 0/43
+      3:52547912 C>G PASS child 171/352 mother 0/40 father 0/42
+      5:38512061 G>C PASS child 68/216 mother 0/50 father 0/57
+      5:140730969 A>G PASS child 196/423 mother 0/61 father 0/52
+      6:109740508 T>C PASS child 17/40 mother 0/35 father 0/39
+      6:160148406 T>TGGCAGGA PASS child 24/47 mother 0/43 father 0/34
+      8:30703949 C>G PASS child 93/175 mother 0/49 father 0/38
+      8:67999123 CT>C PASS child 12/24 mother 0/44 father 0/44
+      9:131851319 C>G PASS child 89/179 mother 0/54 father 0/48
+      10:15115161 C>T PASS child 68/188 mother 0/43 father 0/39
+      11:82698724 T>C PASS child 64/159 mother 0/34 father 0/36
+      11:112084617 T>TACAGATTCAAT PASS child 60/125 mother 0/135 father 0/100
+      12:53086339 C>CCAGCTACTCAG PASS child 49/147 mother 0/82 father 0/127
+      14:24701605 C>T PASS child 19/30 mother 0/51 father 0/63
+      14:77245340 C>T PASS child 121/263 mother 0/48 father 0/45
+      14:93170535 G>A PASS child 197/377 mother 0/111 father 0/123
+      14:96180196 C>G PASS child 36/89 mother 0/75 father 0/50
+      15:52539078 C>T PASS child 136/330 mother 0/46 father 0/42
+      15:64430493 C>T PASS child 20/30 mother 0/36 father 0/32
+      19:6381471 TCGC>T PASS child 73/160 mother 0/36 father 0/40
+      19:22586075 A>AC PASS child 11/20 mother 0/38 father 0/33
+      19:33585219 CT>C PASS child 9/24 mother 0/79 father 0/59
+      19:36564438 GC>G PASS child 32/78 mother 0/168 father 0/120
+      19:45720935 C>T PASS child 22/51 mother 0/47 father 0/36
+      19:51326889 C>CG PASS child 27/63 mother 0/39 father 0/41
+      22:29885567 A>AAAGTCCCCTGA PASS child 130/276 mother 0/302 father 0/365
+3. the same claims against the Genome in a Bottle v4.2.1 benchmarks of the three samples
+   all heterozygous calls with both parents genotyped reference: 375
+      cannot be judged: outside a benchmark's confident regions: 201
+      inherited: a parent carries it in the benchmark: 40
+      not a real variant in the child: 109
+      real, new in the child (de novo or arisen in the cell line): 25
+   those counted as de novo after the gates: 34
+      cannot be judged: outside a benchmark's confident regions: 7
+      inherited: a parent carries it in the benchmark: 1
+      not a real variant in the child: 2
+      real, new in the child (de novo or arisen in the cell line): 24
+4. phase from the parents, 23665 pairs of the child's heterozygous SNVs within 10,000 bases: {'trans': 2368, 'unknown': 11165, 'cis': 10132}
