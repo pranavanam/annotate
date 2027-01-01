@@ -379,15 +379,16 @@ What a mitochondrial variant gets:
   variant, from the read counts) instead of heterozygous or homozygous, and
   the share of people carrying it in all copies and in some copies.
 
-- Maternal lineage (haplogroup) frequency: a variant that is rare overall but
-  carried by at least 1% of one lineage in gnomAD (its cautious lower
-  estimate) gets strong benign evidence. This needs no guess at the
-  patient's own lineage. gnomAD's "lineage-defining" flag is not used: it is
-  set on the disease variant m.11778G>A.
 - MitoTIP scores for single-base changes in the transfer RNA genes
   (`varanno ingest mitotip mitotip_scores.txt --version DATE`, from
   mitomap.org/downloads): supporting pathogenic evidence in the top quarter,
-  supporting benign in the bottom quarter.
+  supporting benign in the bottom quarter. A computer prediction never
+  decides a class by itself, so this shows in the evidence and tips a call
+  only together with other evidence.
+- Optional, off by default: maternal lineage (haplogroup) frequency. A
+  variant that is rare overall but carried by at least 1% of one lineage in
+  gnomAD (its cautious lower estimate) gets strong benign evidence. Switch
+  on with `lineage_min_af` in `germline/rules.yaml`.
 
 Measured on the 2,989 mitochondrial variants in ClinVar (28 December 2026)
 with one review star or more (`benchmarks/mito_vs_clinvar.py`, result in
@@ -396,23 +397,29 @@ not read ClinVar:
 
 | ClinVar says | computed benign or likely benign | computed uncertain | computed pathogenic |
 |---|---|---|---|
-| Benign or likely benign (1,613) | 706 (43.8%) | 907 | 0 |
+| Benign or likely benign (1,613) | 429 (26.6%) | 1,184 | 0 |
 | Pathogenic or likely pathogenic (137) | 0 | 137 | 0 |
-| Uncertain (1,239) | 26 | 1,213 | 0 |
+| Uncertain (1,239) | 14 | 1,225 | 0 |
 
-Before lineage frequency and MitoTIP the first row was 429 (26.6%). No call
-is opposite to ClinVar. Seven variants that ClinGen's expert panel keeps as
-uncertain are called likely benign on frequency alone (for example
-m.3394T>C, carried by 0.9% of people and 10% of lineage J); the panel
-weighed case reports against the frequency there, so those are for the
-clinical geneticist to look at. The rules alone never reach a pathogenic
-call: for mitochondrial DNA that class rests on evidence from patients
-(heteroplasmy across tissues and maternal relatives, enzyme tests, cybrid
-studies), which a variant file does not hold. The 106 pathogenic variants
-curated by ClinGen's expert panel are reported through the ClinVar class. One
-pathogenic variant, m.7445A>G, was first called likely benign as a silent
-change in the stop codon of MT-CO1; silent-change credit is now withheld at
-start and stop codons and where two genes share a base.
+No call is opposite to ClinVar. With the lineage rule switched on, the first
+row becomes 706 (43.8%), still with no opposite call and no pathogenic
+variant touched (none even at a 0.2% threshold). It is off by default
+because it goes beyond the published specification, and because it moves six
+variants that ClinGen's expert panel keeps as uncertain to likely benign
+(m.4295A>G, m.5558A>G, m.9478T>C, m.9804G>A, m.10931T>C, m.15848A>G): a
+decision for the clinical geneticist. gnomAD's own "lineage-defining" flag is
+never used: it is set on the disease variant m.11778G>A. One expert-panel
+uncertain variant, m.3394T>C, is called likely benign by the published
+frequency rule itself (0.9% of people).
+
+The rules alone never reach a pathogenic call: for mitochondrial DNA that
+class rests on evidence from patients (heteroplasmy across tissues and
+maternal relatives, enzyme tests, cybrid studies), which a variant file does
+not hold. The 106 pathogenic variants curated by ClinGen's expert panel are
+reported through the ClinVar class. One pathogenic variant, m.7445A>G, was
+first called likely benign as a silent change in the stop codon of MT-CO1;
+silent-change credit is now withheld at start and stop codons and where two
+genes share a base.
 
 Terms of the mitochondrial sources, read on 1 January 2027 and recorded in
 `sources.yaml`:
@@ -427,11 +434,9 @@ Terms of the mitochondrial sources, read on 1 January 2027 and recorded in
 | HmtVar | no data terms found, service listed as inactive | to confirm, not loaded |
 
 So missense changes in the 13 protein genes still have no predictor in the
-commercial profile; an APOGEE licence from its authors would fill that. Two
-places depart from the paper and are switches in `rules.yaml`: lineage
-frequency gives strong rather than stand-alone evidence and uses gnomAD
-frequencies rather than a marker list, and MitoTIP counts without HmtVar's
-agreement, only in its outer quarters. The loss-of-function strengths are our
+commercial profile; an APOGEE licence from its authors would fill that. One
+place departs from the paper by default: MitoTIP counts without HmtVar's
+agreement, only in its outer quarters (a switch in `rules.yaml`). The loss-of-function strengths are our
 reading of the paper's prose, since its decision-tree figure was not readable
 as text. Also not done: large deletions (not callable from a small-variant
 file), MitoTIP for single-base deletions, and 3' shifting of indel names.
