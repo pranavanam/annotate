@@ -236,6 +236,35 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Speed and memory on exome and genome sized files, 1 January 2027
+
+Measured on 4 cores with every source loaded (full gnomAD v4.1 exomes,
+ClinVar, AlphaMissense, splice scores), germline run with ancestry, single
+sample. The files are real ClinVar and gnomAD positions; the 4.9 million file
+repeats them at shifted positions to reach the size of a whole genome.
+
+| Variants | Before | Now | Peak memory before | Peak memory now |
+|---|---|---|---|---|
+| 100,000 (an exome is 30,000 to 100,000) | 46 s | 19 s | 0.9 GB | 0.9 GB |
+| 1,000,000 | 114 s | 70 s | 4.9 GB | 2.7 GB |
+| 4,900,000 (a whole genome) | not measured | 4 min 14 s | not measured | 7.4 GB |
+
+The output of the 100,000 and 1,000,000 variant runs is identical, row for
+row, before and after. What changed: the protein is no longer re-translated
+from its start for every variant; consequences for inputs of 200,000 variants
+or more are shared between processor cores (`VARANNO_WORKERS` sets how many,
+each worker loads its own gene models); rows are read a batch at a time in the
+classification steps instead of all at once; the source join runs once
+instead of twice. `VARANNO_MEMORY` (for example `4GB`) caps the join's memory,
+beyond which it spills to disk beside the output; 1GB was too little for
+1,000,000 variants, 2GB worked.
+
+Not yet done: the classification steps still run on one core (88 s of the
+genome run), and memory still grows with the number of variants, so a genome
+needs a machine with 8 GB free. A script that calls `varanno.pipeline.run` on
+a large file must sit under `if __name__ == "__main__":`, as the worker
+processes import it.
+
 ### Tumour purity, re-analysis and the service, 1 January 2027
 
 **Purity.** `varanno run ... --cnv FILE --purity 0.3 [--ploidy 2]` works out

@@ -12,6 +12,7 @@ effects; those come out as "other".
 from __future__ import annotations
 
 from bisect import bisect_right
+from functools import lru_cache
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
@@ -39,8 +40,33 @@ def _aa(codon: str) -> str:
     return "U" if codon == "tga" else CODON.get(codon.upper(), "X")
 
 
+def _translate(seq: str) -> str:
+    get = CODON.get
+    out = [get(seq[i:i + 3]) for i in range(0, len(seq) - len(seq) % 3, 3)]
+    if None in out:                                   # lower case or an unknown base: the careful path
+        return "".join(_aa(seq[i:i + 3]) for i in range(0, len(seq) - len(seq) % 3, 3))
+    return "".join(out)
+
+
+_translate_cached = lru_cache(maxsize=4096)(_translate)
+
+
 def translate(seq: str) -> str:
-    return "".join(_aa(seq[i:i + 3]) for i in range(0, len(seq) - len(seq) % 3, 3))
+    # whole coding sequences are translated again for every variant in the
+    # gene, so those are remembered; short pieces are not worth the look-up
+    return _translate_cached(seq) if len(seq) > 60 else _translate(seq)
+
+
+def translate_changed(seq: str, mut: str, at: int, del_len: int, new_len: int) -> str:
+    """Protein of `mut`, which is `seq` with del_len bases at `at` replaced by
+    new_len bases. The part before the change is taken from the reference
+    protein, and for an equal-length change the part after it as well."""
+    ref = translate(seq)
+    k = at // 3
+    if new_len == del_len:
+        k2 = (at + del_len + 2) // 3
+        return ref[:k] + _translate(mut[3 * k:3 * k2]) + ref[k2:]
+    return ref[:k] + _translate(mut[3 * k:])
 
 
 def mark_selenocysteine(cds: str) -> str:
@@ -205,6 +231,7 @@ class GeneModels:
 
     def __init__(self, rows: list[dict], other_cds: Optional[list[dict]] = None):
         self.refseq: dict[str, str] = {}
+        self.path: Optional[str] = None
         # merged coding regions of the transcripts that are not loaded, per chromosome
         self._other: Optional[dict[str, tuple[list[int], list[int]]]] = None
         if other_cds is not None:
@@ -229,6 +256,7 @@ class GeneModels:
         pairs = Path(parquet_path).with_name("refseq.parquet")
         if pairs.exists():                          # MANE RefSeq transcript for each Ensembl one
             gm.refseq = {r["transcript"]: r["refseq"] for r in pq.read_table(pairs).to_pylist()}
+        gm.path = str(parquet_path)                 # lets worker processes load their own copy
         return gm
 
     def in_other_coding(self, chrom: str, lo: int, hi: int) -> Optional[bool]:
@@ -495,7 +523,7 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
     if len(new) != del_len:
         # An insertion or deletion in or beside the stop codon can leave the
         # protein exactly as it was (p.Ter=). That is not a truncation.
-        new_prot = translate(mut)
+        new_prot = translate_changed(seq, mut, at, del_len, len(new))
         k = new_prot.find("*")
         if k >= 0 and new_prot[:k + 1] == translate(seq):
             c.consequence, c.note = "synonymous", "the protein is unchanged: the stop codon is kept"
@@ -508,7 +536,7 @@ def _one(t: Transcript, pos: int, ref: str, alt: str) -> Consequence:
         _truncation(t, mut, at, c, None if junction is None else junction + len(new) - del_len)
         return c
 
-    old_p, new_p = translate(seq), translate(mut)
+    old_p, new_p = translate(seq), translate_changed(seq, mut, at, del_len, len(new))
     if len(new) == del_len:  # substitution
         first = at // 3
         last = (at + del_len - 1) // 3

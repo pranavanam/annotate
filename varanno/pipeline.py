@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .annotate import annotate
+from .bundle import rows_of
 from .germline.run import classify_file
 from .ingest.clinvar import stars_for
 from .somatic.run import classify_file as somatic_file
@@ -83,9 +84,9 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
         summary["somatic"] = somatic_file(out, out, bundle_root, tumour_type, profile=profile)
         kb = load_knowledge(bundle_root, profile)
     t = pq.read_table(out)
-    rows = t.to_pylist()
+    rows = lambda: rows_of(t)          # a fresh pass each time: the rows are never all held at once
     as_, cls, basis, known = [], [], [], 0
-    for r in rows:
+    for r in rows():
         somatic = tumour is not None and r.get("origin") != "germline"
         as_.append("somatic" if somatic else "germline")
         k, why = known_somatic(r, kb) if somatic else known_germline(r)
@@ -121,7 +122,7 @@ def run(vcf, out, bundle_root, sample: str | None = None, tumour: str | None = N
             territory = tmb.coding_territory(gm)
             if regions:
                 territory = tmb.intersect(territory, tmb.read_bed(regions))
-            summary["tmb"] = tmb.burden(rows, load_rules(), territory, has_normal=normal is not None, whole_coding=regions is None)
+            summary["tmb"] = tmb.burden(rows(), load_rules(), territory, has_normal=normal is not None, whole_coding=regions is None)
     # keep the run's settings beside the table, for the report and for audit
     meta = Path(str(out) + ".run.json")
     rec = json.loads(meta.read_text())

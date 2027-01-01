@@ -142,15 +142,17 @@ def protein_name(t, pos: int, ref: str, alt: str, translate) -> Optional[str]:
             at, del_len = (b if plus else a), 0
     new = alt if plus else _rc(alt)
     mut = seq[:at] + new + seq[at + del_len:]
+    from .consequence import translate_changed
     old_p = translate(seq)
-    new_p = translate(mut[:len(mut) - len(mut) % 3])
+    new_p = translate_changed(seq, mut, at, del_len, len(new))
     stop = new_p.find("*")
     new_t = new_p if stop < 0 else new_p[:stop + 1]
     if new_t == old_p:
         k = at // 3
         return f"p.{_three(old_p[k])}{k + 1}="
-    i = 0
-    while i < min(len(old_p), len(new_t)) and old_p[i] == new_t[i]:
+    # everything before the changed codon is the reference protein by construction
+    i, lim = min(at // 3, len(old_p), len(new_t)), min(len(old_p), len(new_t))
+    while i < lim and old_p[i] == new_t[i]:
         i += 1
     if i == 0:
         return "p.Met1?"
@@ -167,8 +169,10 @@ def protein_name(t, pos: int, ref: str, alt: str, translate) -> Optional[str]:
             return f"p.{_three(old_p[i])}{i + 1}fs"
         length = f"{stop - i + 1}" if stop >= 0 else "?"
         return f"p.{_three(old_p[i])}{i + 1}{_three(new_t[i])}fsTer{length}"
-    s = 0
-    while s < min(len(old_p), len(new_t)) - i and old_p[-1 - s] == new_t[-1 - s]:
+    s, lim = 0, min(len(old_p), len(new_t)) - i
+    if len(new) == del_len and len(new_t) == len(old_p):
+        s = max(0, min(lim, len(old_p) - (at + del_len + 2) // 3))      # an equal-length change leaves the rest as it was
+    while s < lim and old_p[-1 - s] == new_t[-1 - s]:
         s += 1
     o, n = old_p[i:len(old_p) - s], new_t[i:len(new_t) - s]
     if n.startswith("*"):
