@@ -349,21 +349,18 @@ def _sex_limits(sx: dict | None) -> list[str]:
 _SPLICE_COLUMNS = ("spliceai_ds_max", "openspliceai_ds_max")
 
 
-def _splice_limits(rows: list[dict]) -> list[str]:
+def _splice_limits(variants: int, scored: int) -> list[str]:
     """Say so when the run had no splice predictions: without them a variant
     that disturbs splicing away from the two bases at an exon's edge is not
     recognised, and silent or intronic variants get no benign evidence."""
-    if not rows:
-        return []
-    scored = sum(1 for r in rows if any(r.get(c) is not None for c in _SPLICE_COLUMNS))
-    if scored == 0:
+    if variants and scored == 0:
         return ["No splice predictions were loaded for this sample: variants that disturb splicing outside the two bases at each exon edge "
                 "are not recognised, and silent and intronic variants were classified without splice evidence either way."]
     return []
 
 
-def _region_limits(rows: list[dict]) -> list[str]:
-    if rows and "in_segmental_duplication" not in rows[0]:
+def _region_limits(marked: bool) -> list[str]:
+    if not marked:
         return ["Segmental duplications were not marked (the region list was not loaded): calls in genes with a near-identical copy elsewhere, "
                 "such as PRSS1 or PMS2, carry no warning in this report."]
     return []
@@ -393,22 +390,50 @@ def _input_limits(meta: dict, covered: set | None) -> list[str]:
 
 def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str | None = None, patient_id: str | None = None,
           secondary_findings: bool = False) -> dict:
-    rows = pq.read_table(result_parquet).to_pylist()
-    all_rows = rows
+    # A genome holds five million variants and a report lists a few dozen:
+    # only a handful of narrow columns are read for everything, and whole rows
+    # only for the variants that can appear. (Reading every row as it stood
+    # took more than 15 GB for one genome and the report was killed.)
+    names = pq.read_schema(result_parquet).names
     meta_path = Path(str(result_parquet) + ".run.json")
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     run = meta.get("run") or {}
-    if rows and "reported_class" not in rows[0]:
+    light = pq.read_table(result_parquet, columns=[c for c in ("chrom", "csq_gene", "reported_class", "germline_class", "germline_points", "report_as")
+                                                   + _SPLICE_COLUMNS if c in names])
+    total = light.num_rows
+    if total and "reported_class" not in names:
         raise ValueError("this table was not written by `varanno run`; it has no reported_class")
-    mode = run.get("mode") or ("tumour" if rows and "report_as" in rows[0] else "germline")
+    mode = run.get("mode") or ("tumour" if "report_as" in names else "germline")
     covered = set(run["frequency_chromosomes"]) if run.get("frequency_chromosomes") is not None else None
     sx = run.get("sex_check") or {}
     # the sex on the request decides; without one, what the X chromosome shows
     male = ((run.get("case") or {}).get("sex") or sx.get("stated") or sx.get("inferred")) == "male"
-    total = len(rows)
+    col = lambda c: light[c].to_pylist() if c in light.column_names else [None] * total
+    cls, gcls, pts, genes = col("reported_class"), col("germline_class"), col("germline_points"), col("csq_gene")
+    in_panel = [True] * total
     if panel_genes is not None:
         keep = set(panel_genes)
-        rows = [r for r in rows if any(g in keep for g in (r.get("csq_gene") or "").upper().split("|"))]
+        hit = {g: any(x in keep for x in (g or "").upper().split("|")) for g in set(genes)}
+        in_panel = [hit[g] for g in genes]
+    n_panel = sum(in_panel)
+    facts = {"any_mt": "MT" in set(col("chrom")), "has_regions": "in_segmental_duplication" in names or not total,
+             "splice_scored": sum(1 for cs in zip(*(col(c) for c in _SPLICE_COLUMNS)) if any(x is not None for x in cs))}
+    if mode == "tumour":
+        wanted = [True] * total                       # a tumour file holds the somatic calls only: every row may be listed
+    else:
+        wanted = [c in P_LP or g in P_LP or (c == "uncertain" and (p or 0) >= 3 and ok) for c, g, p, ok in zip(cls, gcls, pts, in_panel)]
+    n_benign = sum(1 for c, ok in zip(cls, in_panel) if ok and c in ("benign", "likely_benign"))
+    n_uncertain = sum(1 for c, ok in zip(cls, in_panel) if ok and c == "uncertain")
+    del light, cls, gcls, pts
+    all_rows, at = [], 0
+    for batch in pq.ParquetFile(result_parquet).iter_batches(batch_size=50000):
+        take = [i for i in range(batch.num_rows) if wanted[at + i]]
+        if take:
+            for i, r in zip(take, batch.take(take).to_pylist()):
+                r["_in_panel"] = in_panel[at + i]
+                all_rows.append(r)
+        at += batch.num_rows
+    rows = [r for r in all_rows if r.pop("_in_panel")]
     sections: list[dict] = []
     add = lambda title, note, items: sections.append({"title": title, "note": note, "variants": items})
     by = lambda r: (r.get("csq_gene") or "", r["pos"])
@@ -450,9 +475,8 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         clash = sorted((r for r in rows if r.get("germline_class") in P_LP and r.get("reported_class") not in P_LP), key=by)
         if clash:
             add(CLASH_TITLE, CLASH_NOTE, [_variant(r, mode, covered, male) for r in clash])
-        benign = sum(r.get("reported_class") in ("benign", "likely_benign") for r in rows)
         counts = {"pathogenic_or_likely": len(plp), "uncertain_listed": len(vus),
-                  "uncertain_not_listed": sum(r.get("reported_class") == "uncertain" for r in rows) - len(vus), "benign_or_likely_not_listed": benign}
+                  "uncertain_not_listed": n_uncertain - len(vus), "benign_or_likely_not_listed": n_benign}
     gc = run.get("germline_cnv") or {}
     if gc:
         shown = [c for c in gc.get("cnvs", []) if c["class"] in ("Pathogenic", "Likely pathogenic")
@@ -490,8 +514,8 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         "status": DISCLAIMER,
         "patient_id": patient_id, "mode": mode, "samples": run.get("samples"), "case": _case_summary(run),
         "ancestry": POPULATIONS.get(run.get("ancestry") or ""), "tumour_type": run.get("tumour_type"), "tumour_type_read_as": _read_as(run.get("tumour_type_read_as")), "tmb": run.get("tmb"), "msi": run.get("msi"), "hrd": run.get("hrd"),
-        "panel": {"name": panel_name, "genes": len(panel_genes), "variants_outside_panel": total - len(rows)} if panel_genes is not None else None,
-        "variants_analysed": len(rows), "counts": counts, "sections": sections,
+        "panel": {"name": panel_name, "genes": len(panel_genes), "variants_outside_panel": total - n_panel} if panel_genes is not None else None,
+        "variants_analysed": n_panel, "counts": counts, "sections": sections,
         "input": _input_summary(meta, covered),
         "sex_check": sx or None,
         "methods": {
@@ -505,11 +529,11 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
             "Variant names follow HGVS on the MANE Select transcript, given by its RefSeq number where the pairing is loaded. An insertion or deletion more than 60 bases into an intron is named where it was called, without moving it to the 3' end of a repeat.",
             "Regions the sequencing did not cover are not known to this report: absence of a finding is not a negative result for those regions.",
             ("Mitochondrial variants are classified only when the mitochondrial gene models and frequencies are loaded; "
-             if any(r.get("chrom") == "MT" for r in all_rows) else "The input held no mitochondrial variants. ")
+             if facts["any_mt"] else "The input held no mitochondrial variants. ")
             + "Symbolic records such as <DEL> are not interpreted. "
             "Each gene is read on its MANE Select transcript only: a change that is silent or intronic there can alter the protein of another transcript.",
             _patient_limit(run),
-        ] + _input_limits(meta, covered) + _splice_limits(all_rows) + _region_limits(all_rows) + _sex_limits(sx),
+        ] + _input_limits(meta, covered) + _splice_limits(total, facts["splice_scored"]) + _region_limits(facts["has_regions"]) + _sex_limits(sx),
     }
     # papers, open trials and drug labels for the listed variants, when `varanno evidence` has been run
     return _evidence.attach(rep, result_parquet)
