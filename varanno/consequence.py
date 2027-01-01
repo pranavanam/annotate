@@ -63,6 +63,7 @@ def mark_selenocysteine(cds: str) -> str:
 # as "upstream". Covers core promoters (the TERT promoter hotspots are 66 and
 # 88 bases out); nothing is predicted about the effect.
 UPSTREAM_WINDOW = 500
+_SITE = ("splice_donor", "splice_acceptor")
 _COMP = str.maketrans("ACGT", "TGCA")
 
 
@@ -280,19 +281,26 @@ class GeneModels:
             best.note = "symbolic or ambiguous allele: not interpreted"
             return best
         for t in self.overlapping(chrom, pos - (0 if ref else 1), end):
-            c = _one(t, pos, ref, alt)
+            c, spell = _one(t, pos, ref, alt), (pos, ref, alt)
             if (not ref or not alt) and SEVERITY[c.consequence] >= SEVERITY["splice_region"]:
                 # An indel in a repeat has several equivalent spellings. If one
                 # of them leaves the exon and its splice site untouched, the
                 # sequence is untouched there, so the mildest spelling is right.
+                # A spelling that leaves the splice site alone shows its two
+                # bases are still there, so a splice-site reading of the same
+                # change is never kept, even when the other reading (a
+                # frameshift in the exon) ranks as more severe.
                 for p2, r2, a2 in equivalents(t, pos, ref, alt):
                     c2 = _one(t, p2, r2, a2)
-                    if SEVERITY[c2.consequence] < SEVERITY[c.consequence]:
-                        c = c2
-                        c.note = (c.note + "; " if c.note else "") + "indel in a repeat, read at its mildest equivalent position"
+                    was_site, is_site = c.consequence in _SITE, c2.consequence in _SITE
+                    if (was_site and not is_site) or (was_site == is_site and SEVERITY[c2.consequence] < SEVERITY[c.consequence]):
+                        why = ("indel in a repeat beside a splice site: the site's two bases are kept, so it is read inside the exon"
+                               if was_site and not is_site else "indel in a repeat, read at its mildest equivalent position")
+                        c, spell = c2, (p2, r2, a2)
+                        c.note = (c.note + "; " if c.note else "") + why
             c.intron_offset, c.exon_edge = t.splice_position(pos - (0 if ref else 1), end)
             if SEVERITY.get(c.consequence, 0) > SEVERITY.get(best.consequence, -1):
-                best, best_t = c, t
+                best, best_t, best_spell = c, t, spell
         if best_t is None and best.consequence == "intergenic":
             up = self.upstream_of(chrom, pos - (0 if ref else 1), end)
             if up is not None:
@@ -305,9 +313,9 @@ class GeneModels:
         if best_t is not None:
             from .hgvs import coding_name, protein_name
             best.refseq = self.refseq.get(best_t.id)
-            best.hgvs_c = coding_name(best_t, pos, ref, alt)
+            best.hgvs_c = coding_name(best_t, *best_spell)
             if best.consequence not in ("splice_donor", "splice_acceptor"):
-                best.hgvs_p = protein_name(best_t, pos, ref, alt, translate)
+                best.hgvs_p = protein_name(best_t, *best_spell, translate)
         # asked only where this transcript is not coding; a shared coding exon
         # read in another frame by another transcript is not looked for
         if best.consequence in ("intergenic", "other", "intron", "utr") or (best.consequence == "splice_region" and best.intron_offset is not None):

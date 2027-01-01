@@ -66,18 +66,28 @@ def _shift_3prime(t, pos: int, ref: str, alt: str) -> tuple[int, str, str]:
     if (ref and alt) or not t.windows:
         return pos, ref, alt
     right = t.strand == "+"
+    exonic = lambda g: t.exon_number(g) is not None
+    inside = lambda lo, hi: exonic(lo) and t.exon_number(lo) == t.exon_number(hi)
     if ref:
         L = len(ref)
         while True:
             a, b = (_ref_at(t, pos), _ref_at(t, pos + L)) if right else (_ref_at(t, pos - 1), _ref_at(t, pos + L - 1))
             if a is None or b is None or a != b:
                 break
-            pos += 1 if right else -1
+            # HGVS exception to the 3' rule: a change that can be written in
+            # the exon is not moved across the boundary into the intron
+            n_pos = pos + (1 if right else -1)
+            if inside(pos, pos + L - 1) and not inside(n_pos, n_pos + L - 1):
+                break
+            pos = n_pos
             ref = ref[1:] + ref[0] if right else ref[-1] + ref[:-1]
     else:
         while True:
             nxt = _ref_at(t, pos) if right else _ref_at(t, pos - 1)
             if nxt is None or nxt != (alt[0] if right else alt[-1]):
+                break
+            # the base before the insertion (on the transcript) stays exonic
+            if exonic(pos - 1 if right else pos) and not exonic(pos if right else pos - 1):
                 break
             pos += 1 if right else -1
             alt = alt[1:] + alt[0] if right else alt[-1] + alt[:-1]
