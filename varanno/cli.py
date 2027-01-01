@@ -49,6 +49,8 @@ def main(argv=None) -> int:
     r.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
     r.add_argument("--include-filtered", action="store_true",
                    help="also keep records the variant caller marked as failing its own filters (FILTER other than PASS); left out and counted by default")
+    r.add_argument("--no-build-check", action="store_true",
+                   help="do not refuse a VCF whose header or reference alleles are not GRCh38 (for a file known to be GRCh38 with an unusual reference)")
     r.add_argument("--germline-cnv", help="inherited deletions and duplications of the patient: a structural variant VCF or a table (see `varanno cnv`)")
     r.add_argument("--cnv", help="tumour run: copy number segments from CNVkit (.cns) or GATK (.called.seg, .modelFinal.seg)")
     r.add_argument("--purity", type=float, help="tumour run: fraction of tumour cells in the sample (0.1 to 1), for copy number")
@@ -125,6 +127,8 @@ def main(argv=None) -> int:
     a.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
     a.add_argument("--include-filtered", action="store_true",
                    help="also keep records the variant caller marked as failing its own filters (FILTER other than PASS); left out and counted by default")
+    a.add_argument("--no-build-check", action="store_true",
+                   help="do not refuse a VCF whose header or reference alleles are not GRCh38 (for a file known to be GRCh38 with an unusual reference)")
     a.add_argument("--profile", choices=PROFILES, default="commercial")
 
     args = ap.parse_args(argv)
@@ -276,10 +280,10 @@ def main(argv=None) -> int:
             case = Case.from_file(args.case) if args.case else Case.from_ped(args.ped, args.sample) if args.ped else Case()
             case.hpo += [t.strip() for t in (args.hpo or "").split(",") if t.strip()]
         print(json.dumps(run(args.vcf, args.out, args.bundles, args.sample, args.tumour, args.normal, args.ancestry,
-                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy, case=case, germline_cnv=args.germline_cnv, include_filtered=args.include_filtered), indent=2))
+                             args.tumour_type, args.profile, args.regions, args.genome, args.cnv, args.fusions, args.purity, args.ploidy, case=case, germline_cnv=args.germline_cnv, include_filtered=args.include_filtered, check_build=not args.no_build_check), indent=2))
     elif args.cmd == "annotate":
         from .annotate import annotate
-        print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome, include_filtered=args.include_filtered), indent=2))
+        print(json.dumps(annotate(args.vcf, args.bundles, args.out, args.profile, genome=args.genome, include_filtered=args.include_filtered, check_build=not args.no_build_check), indent=2))
     return 0
 
 

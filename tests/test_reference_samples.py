@@ -77,3 +77,46 @@ def test_compression_is_read_from_the_file_not_its_name(tmp_path):
     for f in (plain, packed):
         with open_text(f) as fh:
             assert fh.readline().startswith("##fileformat")
+
+
+# --- genome build -----------------------------------------------------------
+
+def _genome(tmp_path, seq="ACGT" * 50):
+    fa = tmp_path / "g.fa"
+    fa.write_text(">1\n" + seq + "\n")
+    (tmp_path / "g.fa.fai").write_text(f"1\t{len(seq)}\t3\t{len(seq)}\t{len(seq) + 1}\n")
+    return fa
+
+
+def test_a_grch37_header_is_refused(tmp_path):
+    import pytest
+    from varanno.buildcheck import WrongBuild, header_verdict
+    # contig line of the Genome in a Bottle GRCh37 benchmark, and of the GRCh38 exomes
+    f = tmp_path / "b37.vcf"
+    f.write_text("##fileformat=VCFv4.2\n##contig=<ID=1,length=249250621,assembly=human_hs37d5.fasta>\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+    with pytest.raises(WrongBuild, match="GRCh37"):
+        header_verdict(f)
+    with pytest.raises(WrongBuild):
+        annotate(f, tmp_path / "no_bundles", tmp_path / "o.parquet")
+    assert annotate(f, tmp_path / "no_bundles", tmp_path / "o.parquet", check_build=False)["genome_build_check"] == {"checked": False}
+    g = tmp_path / "b38.vcf"
+    g.write_text("##fileformat=VCFv4.2\n##contig=<ID=chr1,length=248956422>\n##contig=<ID=chrUn_KI270742v1,length=186739>\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+    assert header_verdict(g) == {"header_contigs_checked": 1, "header": "contig lengths are GRCh38"}
+
+
+def test_reference_alleles_that_do_not_match_the_genome_are_refused(tmp_path):
+    import pytest
+    from varanno.buildcheck import WrongBuild
+    fa = _genome(tmp_path)                       # position p holds "ACGT"[(p - 1) % 4]
+    head = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+    right = tmp_path / "right.vcf"
+    right.write_text(head + "".join(f"1\t{p}\t.\t{'ACGT'[(p - 1) % 4]}\tN\t.\tPASS\t.\n".replace("\tN\t", "\tT\t" if (p - 1) % 4 != 3 else "\tA\t") for p in range(1, 61)))
+    run = annotate(right, tmp_path / "no_bundles", tmp_path / "o.parquet", genome=fa)
+    assert run["genome_build_check"]["reference_alleles_checked"] == 60 and run["genome_build_check"]["reference_alleles_agreeing"] == 60
+    wrong = tmp_path / "wrong.vcf"               # the same file shifted by one base, as a different build would be
+    wrong.write_text(head + "".join(f"1\t{p + 1}\t.\t{'ACGT'[(p - 1) % 4]}\t{'T' if (p - 1) % 4 != 3 else 'A'}\t.\tPASS\t.\n" for p in range(1, 61)))
+    with pytest.raises(WrongBuild, match="0 of 60"):
+        annotate(wrong, tmp_path / "no_bundles", tmp_path / "o.parquet", genome=fa)
+    few = tmp_path / "few.vcf"                   # too few alleles to judge: not refused, and said so
+    few.write_text(head + "1\t2\t.\tA\tT\t.\tPASS\t.\n")
+    assert "too few" in annotate(few, tmp_path / "no_bundles", tmp_path / "o.parquet", genome=fa)["genome_build_check"]["reference_alleles"]

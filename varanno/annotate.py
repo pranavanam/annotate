@@ -20,7 +20,7 @@ CALL_FIELDS = (("gt", pa.string()), ("dp", pa.int32()), ("alt_reads", pa.int32()
 
 
 def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None, ref_fetch=None, moved: list | None = None,
-                 include_filtered: bool = False, failed: dict | None = None) -> tuple[pa.Table, int]:
+                 include_filtered: bool = False, failed: dict | None = None, refcheck=None) -> tuple[pa.Table, int]:
     """Variants of the VCF. roles maps a role (sample, tumour, normal) to a
     sample name; each role then gets <role>_gt, _dp, _alt_reads and _vaf
     columns, and a variant none of them carries is left out and counted.
@@ -40,6 +40,8 @@ def _input_table(vcf_path: str | Path, roles: dict[str, str] | None = None, ref_
                 failed[rec.filter] = failed.get(rec.filter, 0) + 1
             if not include_filtered:
                 continue
+        if refcheck is not None:
+            refcheck.see(rec.chrom, rec.pos, rec.ref)
         if roles and not any(c["gt"] in ("het", "hom", "hemi") or (c["alt_reads"] or 0) > 0 or (c["gt"] is None and (c["vaf"] or 0) > 0)
                              for c in calls.values()):
             dropped += 1
@@ -124,7 +126,8 @@ def add_consequences(variants: pa.Table, models) -> pa.Table:
 
 
 def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path, profile: str = "commercial",
-             roles: dict[str, str] | None = None, genome: str | Path | None = None, include_filtered: bool = False) -> dict:
+             roles: dict[str, str] | None = None, genome: str | Path | None = None, include_filtered: bool = False,
+             check_build: bool = True) -> dict:
     """Write annotated variants to out_path (.parquet or .tsv) and a run manifest beside it.
 
     roles, e.g. {"tumour": "T1", "normal": "N1"} or {"sample": "NA12878"}, adds
@@ -153,7 +156,13 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         ref_fetch, aligned_with = Genome(genome).base, f"genome file {Path(genome).name}"
     moved: list[str] = []
     failed: dict[str, int] = {}
-    variants, not_carried = _input_table(vcf_path, roles, ref_fetch, moved, include_filtered, failed)
+    # a file on another genome build is refused before anything is looked up (see buildcheck.py)
+    from .buildcheck import RefCheck, header_verdict
+    build = {"checked": False} if not check_build else header_verdict(vcf_path)
+    refcheck = RefCheck(ref_fetch) if check_build else None
+    variants, not_carried = _input_table(vcf_path, roles, ref_fetch, moved, include_filtered, failed, refcheck)
+    if refcheck is not None:
+        build |= refcheck.verdict()
     select = ["v._n", "v.chrom", "v.pos", "v.ref", "v.alt", "v.input_id", "v.input_filter"]
     select += [f'v."{c}"' for c in variants.column_names if c.split("_")[0] in (roles or {})]
     # Transcript consequences come first: gene-level sources join on the gene they assign.
@@ -224,6 +233,7 @@ def annotate(vcf_path: str | Path, bundle_root: str | Path, out_path: str | Path
         "records_failing_the_callers_own_filters": sum(failed.values()),
         "records_failing_the_callers_own_filters_by_filter": dict(sorted(failed.items(), key=lambda kv: -kv[1])[:20]),
         "records_failing_filters_were": "kept (include_filtered)" if include_filtered else "left out",
+        "genome_build_check": build,
         "indels_left_aligned_with": aligned_with,
         "indels_moved_to_their_left_most_position": len(moved),
         "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
