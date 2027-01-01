@@ -229,9 +229,9 @@ def test_report_uses_the_sex_check():
 
 def test_report_says_when_no_splice_predictions_were_loaded():
     from varanno.report import _splice_limits
-    assert _splice_limits([]) == []
-    assert "No splice predictions" in _splice_limits([{"chrom": "1"}, {"chrom": "2", "openspliceai_ds_max": None}])[0]
-    assert _splice_limits([{"chrom": "1"}, {"chrom": "2", "openspliceai_ds_max": 0.0}]) == []
+    assert _splice_limits(0, 0) == []
+    assert "No splice predictions" in _splice_limits(2, 0)[0]
+    assert _splice_limits(2, 1) == []
 
 
 def test_varscan_and_freebayes_read_counts():
@@ -279,7 +279,7 @@ def test_segmental_duplications_are_marked_and_cautioned(tmp_path):
     assert "segmental duplication" in said and "Confirm" in said
     both = call_caution(good | {"in_segmental_duplication": True, "sample_dp": 3, "sample_alt_reads": 1}, "sample", False)
     assert both.startswith("Weak call") and "segmental duplication" in both
-    assert _region_limits([{"chrom": "1"}]) and not _region_limits([{"chrom": "1", "in_segmental_duplication": False}])
+    assert _region_limits(False) and not _region_limits(True)
 
 
 def test_memory_cap_defaults_to_half_of_what_is_free(tmp_path):
@@ -319,3 +319,29 @@ def test_report_cautions_a_call_at_a_site_the_population_data_failed():
     assert call_caution(good | {"gnomad_filter": "PASS"}, "sample", False) is None
     said = call_caution(good | {"gnomad_filter": "AS_VQSR"}, "sample", False)
     assert "failing its own quality filters (AS_VQSR)" in said and "Confirm" in said
+
+
+def test_report_reads_whole_rows_only_for_variants_it_can_list(tmp_path, monkeypatch):
+    """The report of a whole genome (4.9 million variants) was killed for lack of memory: every row was read whole."""
+    import pyarrow as pa, pyarrow.parquet as pq
+    from varanno import report
+    n = 5000
+    cls = ["benign"] * n
+    cls[10], cls[20], cls[30] = "pathogenic", "uncertain", "uncertain"
+    t = pa.table({"chrom": ["1"] * n, "pos": pa.array(range(1, n + 1), pa.int32()), "ref": ["A"] * n, "alt": ["G"] * n,
+                  "csq_gene": ["BRCA1" if i == 10 else "G%d" % (i % 50) for i in range(n)], "sample_gt": ["het"] * n,
+                  "reported_class": cls, "germline_class": cls, "germline_points": pa.array([8 if i == 10 else 4 if i == 20 else 0 for i in range(n)], pa.int32()),
+                  "germline_evidence": ['[{"code": "PVS1", "points": 8, "source": "consequence", "detail": "x"}]' if i in (10, 20) else "[]" for i in range(n)],
+                  "reported_basis": ["computed by varanno"] * n})
+    f = tmp_path / "run.parquet"
+    pq.write_table(t, f)
+    rep = report.build(f, secondary_findings=True)
+    assert rep["variants_analysed"] == n
+    assert rep["counts"] | {"secondary_findings_genes": 1} == {"pathogenic_or_likely": 1, "uncertain_listed": 1, "uncertain_not_listed": 1,
+                                                               "benign_or_likely_not_listed": n - 3, "secondary_findings_genes": 1}
+    assert [len(s["variants"]) for s in rep["sections"]][:2] == [1, 1]
+    assert rep["secondary_findings"]["reportable_genes"] == ["BRCA1"]
+    panel = report.build(f, panel_genes=["G20"], panel_name="p", secondary_findings=True)
+    assert panel["variants_analysed"] == 100 and panel["panel"]["variants_outside_panel"] == n - 100
+    assert panel["counts"]["pathogenic_or_likely"] == 0 and panel["counts"]["uncertain_listed"] == 1     # variant 20 is in gene G20
+    assert panel["secondary_findings"]["reportable_genes"] == ["BRCA1"]                                  # looked for outside the panel too
