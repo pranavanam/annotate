@@ -160,7 +160,7 @@ def test_intron_and_intergenic():
     gm, g, row = build("+")
     mid = row["exon_ends"][0] + 50
     assert gm.annotate("1", mid, g[mid - 1], "A" if g[mid - 1] != "A" else "C").consequence == "intron"
-    assert gm.annotate("1", 10, g[9], "A" if g[9] != "A" else "C").consequence == "intergenic"
+    assert gm.annotate("1", 10, g[9], "A" if g[9] != "A" else "C").consequence == "upstream"
     assert gm.annotate("2", 600, "A", "C").gene is None
 
 
