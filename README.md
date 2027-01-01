@@ -22,10 +22,12 @@ change them without touching code.
 | Somatic class | Oncogenicity points (ClinGen/CGC/VICC, Horak 2022; hotspots from TCGA, functional evidence and assertions from CIViC) and AMP/ASCO/CAP tier from matched CIViC evidence, with the tumour type taken into account. | `varanno/somatic/` |
 | Benchmarks | Hold-out test across two ClinVar releases; somatic test against ClinVar's somatic fields. | `benchmarks/` |
 
-An existing classification of the same variant (ClinVar, CIViC) is never used
-as evidence for our computed class. `run` shows it as the reported class,
-with ours beside it. That is what makes the
-benchmarks below honest.
+A ClinVar classification of the same variant is never used as evidence for
+our computed class. `run` shows it as the reported class, with ours beside
+it. One exception, which the somatic benchmark now switches off: a CIViC
+oncogenic record of the same protein change counts as OS1, as the standard
+allows, and CIViC records carry no coordinates, so that record can be the
+variant's own.
 
 ## Use
 
@@ -193,8 +195,23 @@ hotspot rules were added) cuts pathogenic sensitivity from
 for the clinical geneticist to decide.
 
 **Somatic, against ClinVar's somatic fields.** Oncogenicity is leave-one-out
-(a variant's own record is never used). Tiers come from CIViC, an independent
-source, and compare the best tier in any tumour type.
+for ClinVar records. Tiers come from CIViC and compare the best tier in any
+tumour type.
+
+Read this table with three cautions found in the audit (somatic rules 0.4;
+the table was measured with 0.2 and has not been re-run):
+
+- When it was run, a CIViC oncogenic record of the same protein change still
+  scored the variant (OS1, 4 points). The benchmark script now leaves those
+  out, so the oncogenic rows will come out lower on the next run.
+- The truth is mostly two laboratories: one submitted 2,218 of ClinVar's 2,457
+  oncogenicity records and one paediatric laboratory 1,497 of its 1,752
+  clinical impact records (ClinVar submission summary, December 2026). CIViC
+  submitted 10 of the 1,752, so tiers are close to independent of our source.
+- Rules tightened since: a stop-loss counts (OM2) only in a tumour
+  suppressor; a silent variant is benign evidence (SBP2) only with a splice
+  prediction of no effect; frequency evidence is withheld where the
+  frequency data does not look or failed its own filters.
 
 | | Commercial profile | Research profile (adds MSK-MET counts and AlphaMissense) |
 |---|---|---|
