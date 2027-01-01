@@ -94,6 +94,52 @@ drops variants the named samples do not carry.
   below 10 reads is left undetermined and said so. Tumour-only runs conclude
   nothing about origin. These numbers are in `somatic/rules.yaml` for review.
 
+## Literature, trials and new approvals
+
+`varanno evidence` looks up, for each reportable variant of a `run` table,
+what has been published, which open trials ask for it and which US drug labels
+name it. `varanno report` then shows the result under each variant in three
+labelled sections, with a list of every source, request and retrieval time at
+the end of the report.
+
+    varanno evidence sample.parquet --country India   # writes sample.parquet.evidence.json
+    varanno report sample.parquet --out report.html   # picks the evidence file up
+    varanno approvals --since 2026-09-01              # FDA approvals and new indications naming a gene
+
+Three rules hold throughout (`varanno/evidence/`):
+
+- Nothing is shown without its source: every paper, trial and label row carries
+  its identifier and link, and the sentence that matched is quoted beside it.
+- The engine reports where a name was found, it does not interpret. A trial is
+  listed as asking for the alteration only when its own text names the variant,
+  its residue, its exon class or a mutation of the gene in the inclusion
+  criteria; records that ask for the absence of the alteration ("wild-type",
+  "no known EGFR mutation") are counted separately and never listed as matches.
+- Only gene names, variant names and the tumour type leave the machine. No
+  patient identifier is sent. A search that fails is reported as not searched,
+  never as "nothing found".
+
+Sources (licences recorded in `varanno/sources.yaml`):
+
+| Source | Used for | Terms |
+| --- | --- | --- |
+| Europe PMC | papers naming the variant; full text only of open-access articles; quotes only from CC BY and CC0 articles | metadata freely reusable, text under each article's licence |
+| ClinicalTrials.gov API v2 | open interventional trials by gene, variant and tumour type, with sites in the chosen country | free to use with credit and the retrieval date |
+| openFDA drug labels and Drugs@FDA | indications and restrictions naming the biomarker; first approval and latest indication change | CC0 |
+| LitVar / PubTator | not used | no explicit licence statement found, marked `confirm` |
+
+`varanno approvals` reads every application with an approval or efficacy
+supplement in the period, opens the current label and lists those whose
+indication names a cancer gene, marking drugs the curated therapy evidence does
+not yet hold. That is how a new approval reaches the report before the curated
+knowledge base catches up. An `OPENFDA_API_KEY` in the environment lifts the
+public rate limit (without it a four-month window takes a few minutes).
+
+Limits: approvals are United States only (no EMA or CDSCO source yet). Matching
+is by text, which is why the matched sentence is always shown and eligibility
+must be confirmed in the trial record. Fusions and copy-number findings are not
+searched yet. Germline-only runs get literature only.
+
 ## Measured on 31 December 2026
 
 All numbers are from real data on one 4-core machine. 153 tests pass.
