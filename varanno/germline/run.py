@@ -8,7 +8,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ..bundle import find_bundles
+from ..bundle import find_bundles, frequency_chromosomes
 from .engine import KnownMissense, classify, load_rules
 
 
@@ -30,12 +30,14 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
         known = KnownMissense.load(p["pathogenic_aa"]) if "pathogenic_aa" in p else None
     t = pq.read_table(annotated)
     have_freq = any(c.startswith("gnomad_") for c in t.column_names)
+    # frequency evidence only on chromosomes whose frequency data is loaded
+    covered = frequency_chromosomes(bundle_root) if have_freq else None
     cls, pts, codes, why, own = [], [], [], [], []
     for row in t.to_pylist():
         if ancestry:
             row["patient_population_af"] = row.get(f"gnomad_af_{ancestry}")
             own.append(row["patient_population_af"])
-        r = classify(row, rules, have_frequency_data=have_freq, known=known)
+        r = classify(row, rules, have_frequency_data=have_freq and (covered is None or row.get("chrom") in covered), known=known)
         cls.append(r.classification)
         pts.append(r.points)
         codes.append(",".join(f"{e.code}({e.points:+d})" for e in r.evidence))
@@ -49,5 +51,6 @@ def classify_file(annotated: str | Path, out: str | Path, rules_path: str | Path
         t = (t.append_column("patient_population", pa.array([ancestry] * t.num_rows))
               .append_column("patient_population_af", pa.array(own, pa.float32())))
     pq.write_table(t, out, compression="zstd")
-    return {"variants": t.num_rows, "patient_population": POPULATIONS.get(ancestry), "rules_version": str(rules.get("version")), "frequency_data": have_freq, "known_missense_loaded": known is not None,
+    return {"variants": t.num_rows, "patient_population": POPULATIONS.get(ancestry), "rules_version": str(rules.get("version")), "frequency_data": have_freq,
+            "frequency_chromosomes": sorted(covered) if covered is not None else None, "known_missense_loaded": known is not None,
             "classes": dict(Counter(cls))}

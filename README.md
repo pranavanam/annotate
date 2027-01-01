@@ -126,6 +126,23 @@ variant, and PS1/PM5 only see the December 2025 release.
 | Benign called pathogenic | 137 | 7 |
 | Opposite calls, share of all | 0.14% | 0.26% |
 
+**Rule changes after this table was measured (audit, germline rules 0.6).**
+The table has not been re-run, so read it as rules 0.5. Each change makes the
+engine more cautious:
+
+- The nine variants on ClinGen's BA1 exception list (Ghosh 2018; HFE
+  p.Cys282Tyr, GJB2 p.Val37Ile, BTD p.Asp444His and six more) are no longer
+  called benign on frequency.
+- A benign prediction (BP4) alone no longer gives likely benign when the
+  variant is also rare. Before, PM2 beside BP4 lifted the "prediction alone
+  stays uncertain" guard, so a rarer variant came out more benign than a
+  commoner one. Expect fewer likely benign missense calls than the table shows.
+- PP3 and PM1 together count for at most 4 points (Pejaver 2022).
+- No frequency evidence from a site gnomAD itself failed, none on a
+  chromosome whose frequency data is not loaded (including the mitochondrion),
+  and "absent from population data" counts only in coding sequence and at
+  splice sites while the frequency data is exome-only.
+
 Before the splice predictor the benign row was 4.8% and 4.9%, with 76 and 12
 pathogenic variants called benign (`benchmarks/results/holdout_1star.txt`).
 

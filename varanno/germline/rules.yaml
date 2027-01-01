@@ -4,7 +4,7 @@
 # STATUS: draft, not clinically validated. Every threshold below must be
 # signed off before any clinical use.
 
-version: 0.5-draft
+version: "0.6-draft"
 
 # Points framework: Tavtigian et al. 2020 (Hum Mutat 41:1734), the Bayesian
 # form of ACMG/AMP 2015. Supporting 1, moderate 2, strong 4, very strong 8.
@@ -18,12 +18,43 @@ classes:            # inclusive point ranges
 # A computational prediction on its own never moves a variant out of
 # uncertain. Under the raw points scheme one BP4 (-1) would give likely
 # benign; on chromosome 21 that mislabelled 5 of 737 known pathogenic SNVs.
+# "On its own" is judged per side: a benign class needs benign evidence other
+# than BP4, a pathogenic class needs pathogenic evidence other than PP3.
+# (Until 0.6 a rare variant with BP4 of -2 or -3 came out likely benign
+# because PM2, which points the other way, stopped BP4 from being "alone".)
 predictor_alone_is_uncertain: true
+
+# PP3 and PM1 together count for at most strong (4 points): ClinGen SVI
+# recommendation with the PP3/BP4 calibration (Pejaver et al. 2022,
+# Am J Hum Genet 109:2163). PM1 is lowered to fit.
+pp3_pm1_max_points: 4
 
 frequency:
   # BA1: stand-alone benign. ACMG default 5% (Ghosh et al. 2018). Applied to
   # the highest frequency across populations, so no ancestry can hide it.
   ba1_min_af: 0.05
+  # Variants exempt from BA1 (and BS1): common, yet with a plausible disease
+  # role. ClinGen SVI list, Ghosh et al. 2018 (Hum Mutat 39:1525) Table 1.
+  # Matched by ClinVar variation id, or by gene and coding name on MANE
+  # Select. Re-check against ClinGen's current list before clinical use.
+  ba1_exceptions:
+    - {gene: ACAD9, hgvs_c: "c.-44_-41dup", name: "ACAD9 c.-44_-41dupTAAG", clinvar: 1018}
+    - {gene: GJB2, hgvs_c: "c.109G>A", name: "GJB2 p.Val37Ile", clinvar: 17023}
+    - {gene: HFE, hgvs_c: "c.187C>G", name: "HFE p.His63Asp", clinvar: 10}
+    - {gene: HFE, hgvs_c: "c.845G>A", name: "HFE p.Cys282Tyr", clinvar: 9}
+    - {gene: MEFV, hgvs_c: "c.1105C>T", name: "MEFV p.Pro369Ser", clinvar: 2551}
+    - {gene: MEFV, hgvs_c: "c.1223G>A", name: "MEFV p.Arg408Gln", clinvar: 2552}
+    - {gene: PIBF1, hgvs_c: "c.1214G>A", name: "PIBF1 p.Arg405Gln", clinvar: 217689}
+    - {gene: ACADS, hgvs_c: "c.511C>T", name: "ACADS p.Arg171Trp", clinvar: 3830}
+    - {gene: BTD, hgvs_c: "c.1330G>C", name: "BTD p.Asp444His", clinvar: 1900}
+  # A site that gnomAD itself marks as failing its quality filters gives no
+  # frequency evidence either way.
+  ignore_failed_sites: true
+  # A variant that is simply not in the frequency data counts as absent (PM2)
+  # only in coding sequence and at splice sites, because the loaded data is
+  # exome data and does not look elsewhere. Set true once genome-wide
+  # frequency data is loaded.
+  absent_counts_outside_coding: false
   # BS1: strong benign (-4). Disease-specific, so there is NO generic value.
   # It fires only where a gene override sets bs1_min_af.
   bs1_min_af: null
