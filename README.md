@@ -202,6 +202,32 @@ AlphaMissense here, only because the copy that could be downloaded is the
 non-commercial one. The hotspot thresholds of the standard were written for
 about 24,000 tumours; TCGA alone is 10,190, so some true hotspots fall short.
 
+### Variant names (HGVS), 1 January 2027
+
+Every variant gets a coding name and, where it applies, a protein name on the
+MANE Select transcript (`csq_hgvs_c`, `csq_hgvs_p`), for example
+`c.5946del` and `p.Ser1982ArgfsTer22`. Insertions and deletions in a repeat are
+moved to the 3' end and named as duplications where they are one.
+
+Compared with the names ClinVar prints, on 300,000 variants drawn at random
+from the December 2025 release (`benchmarks/hgvs_vs_clinvar.py`, counts in
+`benchmarks/results/hgvs_vs_clinvar.txt`):
+
+| | Same coding name |
+|---|---|
+| Single-base changes | 275,000 of 275,335 (99.9%) |
+| Insertions and deletions within 55 bases of an exon | 18,688 of 18,917 (98.8%) |
+| Insertions and deletions deeper in an intron | not moved to the 3' end, 756 differ |
+
+Where the coding name matches, the protein name matches for 229,440 of 229,896
+single-base changes (99.8%) and 12,635 of 13,542 insertions and deletions
+(93.3%, counting ClinVar's short `fs` form as a match). Most of the rest are
+differences of style: ClinVar prints `p.Met1Thr` where the HGVS rule is
+`p.Met1?`, and `insTer` where we print the new stop as `Ter`. The remaining
+coding differences are mostly ClinVar names given on a transcript other than
+MANE Select. ClinVar writes 1,599 repeat changes in repeat-count form
+(`c.54GCA[14]`); we name those as deletions or duplications.
+
 ## Known limits
 
 - Splice scores are computed per variant by a separate GPL-3.0 tool and must

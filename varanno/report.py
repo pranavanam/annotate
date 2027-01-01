@@ -40,6 +40,9 @@ def _pct(x):
 
 def _name(r: dict) -> str:
     gene = r.get("csq_gene") or "no gene"
+    c, p = r.get("csq_hgvs_c"), r.get("csq_hgvs_p")
+    if c:
+        return f"{gene} {c} ({p})" if p else f"{gene} {c}"
     aa = r.get("csq_aa_change")
     csq = (r.get("csq_consequence") or "").replace("_", " ")
     what = aa if aa else csq
@@ -142,7 +145,7 @@ def build(result_parquet, panel_genes: list[str] | None = None, panel_name: str 
         },
         "limits": [
             "Small variants only: no copy number changes, fusions or other structural variants, and no tumour mutational burden or microsatellite status.",
-            "Consequences are given on the MANE Select transcript; variant names are gene and protein change, not full HGVS.",
+            "Variant names follow HGVS on the MANE Select transcript (Ensembl identifier). An insertion or deletion more than 60 bases into an intron is named where it was called, without moving it to the 3' end of a repeat.",
             "Regions the sequencing did not cover are not known to this report: absence of a finding is not a negative result for those regions.",
             "Evidence from the patient and family (phenotype, segregation, de novo status) is not used and can change a classification.",
         ],
