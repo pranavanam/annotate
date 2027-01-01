@@ -46,6 +46,7 @@ $V ingest gencc       downloads/gencc.tsv --version 2026-12-31
 $V ingest alphamissense downloads/AlphaMissense_hg38.tsv.gz --licence-record zenodo
 curl -s <gnomAD chrN sites VCF> | $V ingest gnomad - --version v4.1-exomes --part chrN   # one per chromosome
 $V ingest gnomad-mito gnomad.genomes.v3.1.sites.chrM.vcf.bgz                              # mitochondrial frequencies
+$V ingest genomeindia 9768GI_SummaryStats.tar.gz    # Indian frequencies; research profile only (licence), see docs/indian-population-frequencies.md
 $V ingest mitotip mitotip_scores.txt --version 2027-01-01                                # transfer RNA scores, mitomap.org/downloads
 .venv-splice/bin/python tools/splice_openspliceai.py --variants variants.parquet --models models/ --flank 400 \
        --genome GRCh38.fa --genemodels bundles/genemodels/ensembl-116/data.parquet --out splice_scores.parquet
@@ -92,7 +93,16 @@ Docker: `docker build -t varanno . && docker run --rm -v $PWD:/work -w /work var
 fraction (GT, AD, DP, AF as GATK, DeepVariant and Mutect2 write them) and
 drops variants the named samples do not carry.
 
-- Ancestry (`--ancestry`, one of afr amr asj eas fin mid nfe sas, from the
+- Indian patients (`--ancestry ind`): read as gnomAD's South Asian group.
+  No India-specific data set may be used in sold reports without its
+  owner's written permission (GenomeIndia: the Department of Biotechnology;
+  IndiGenomes: a licence from CSIR-IGIB), so the commercial profile uses
+  gnomAD alone. GenomeIndia's frequencies from 9,768 Indian genomes are
+  loaded as a research-only source: `--profile research` adds them to the
+  highest-population frequency for every patient and to the Indian
+  patient's own. Survey, licence wording and what each source adds:
+  [docs/indian-population-frequencies.md](docs/indian-population-frequencies.md).
+- Ancestry (`--ancestry`, one of afr amr asj eas fin mid nfe sas ind, from the
   request form): the frequency in the patient's population is reported beside
   the class. For the class itself the highest frequency in any population is
   still what counts, because a variant common anywhere is not a cause of rare

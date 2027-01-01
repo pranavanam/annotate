@@ -56,15 +56,39 @@ sources:
     reviewed: 2026-12-31
   gnomad:
     layer: population-frequency
-    licence: open (no restrictions stated)
+    licence: CC0 1.0 (gnomAD terms of use)
     commercial_use: "yes"
     note: >-
-      Audit 2027-01-01: the terms page could not be fetched from the build
-      environment, so this tag was not re-verified. Read
-      https://gnomad.broadinstitute.org/policies before launch and replace
-      "open" with the licence it names.
+      Terms read on 2027-01-01 in the copy gnomAD keeps in its own public
+      repository (broadinstitute/gnomad-browser,
+      browser/about/policies/terms.md; the website itself cannot be fetched
+      from the build environment): "The primary data from the gnomAD exomes
+      and genomes are available free of restrictions under the Creative
+      Commons Zero Public Domain Dedication." gnomAD asks for attribution
+      ("This tool includes data from the gnomAD v4.1 release"), asks that
+      "gnomAD" is not used in a product name, and warns that some
+      annotations it carries from others (SpliceAI) are non-commercial:
+      none of those is ingested.
     url: https://gnomad.broadinstitute.org
-    reviewed: 2026-12-31
+    reviewed: 2027-01-01
+  genomeindia:
+    layer: population-frequency
+    licence: research and academic use; commercial use only with written permission of DBT (GI-DB terms of use)
+    commercial_use: "no"
+    note: >-
+      GenomeIndia allele-frequency summary, 9,768 Indian genomes, one pooled
+      frequency per variant (archive 9768GI_SummaryStats.tar.gz, downloaded
+      without registration from the Indian Biological Data Centre). Terms of
+      the project's database, read 2027-01-01 at
+      https://ibdc.dbt.gov.in/gidb/terms.php: users must not "use the data
+      for commercial exploitation (including product development or
+      services) without explicit written permission from the relevant DBT
+      authorities and data custodians", nor use it "as the sole basis for
+      clinical decision-making". Research profile only, until the
+      Department of Biotechnology gives written permission. Set to "yes"
+      only with that letter on file.
+    url: https://ibdc.dbt.gov.in/genomeindia/
+    reviewed: 2027-01-01
   gnomad_mito:
     layer: population-frequency
     licence: open (no restrictions stated)

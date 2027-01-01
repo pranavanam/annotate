@@ -67,11 +67,23 @@ class OncResult:
     evidence: list[Evidence] = field(default_factory=list)
 
 
+# Population data beside gnomAD, as annotated columns (the germline rules list
+# the same sources under frequency.other_populations). A source the licence
+# profile left out has no column and takes no part.
+OTHER_POPULATION_COLUMNS = ("genomeindia_af",)
+
+
 def _af(row: Mapping) -> Optional[float]:
+    """Highest population frequency of the variant, None when no source has it."""
+    af = None
     for k in ("max_af", "gnomad_af_grpmax", "gnomad_af"):
         if row.get(k) is not None:
-            return float(row[k])
-    return None
+            af = float(row[k])
+            break
+    for k in OTHER_POPULATION_COLUMNS:
+        if row.get(k) is not None and (af is None or float(row[k]) > af):
+            af = float(row[k])
+    return af
 
 
 ROLE_SOURCES = ("generoles", "tcga_roles", "cohort_roles")   # gene-role bundles, as annotated column prefixes

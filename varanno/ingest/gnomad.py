@@ -26,15 +26,20 @@ from ..normalize import is_canonical, norm_chrom
 from ..registry import load_registry
 
 POPS = ("afr", "amr", "asj", "eas", "fin", "mid", "nfe", "sas")
-FLOATS = {"AF": "af", "AF_grpmax": "af_grpmax", "faf95_max": "faf95_max"} | {f"AF_{p}": f"af_{p}" for p in POPS}
+# gnomAD v4 names the highest filtering frequency fafmax_faf95_max; faf95_max is kept for older files
+FLOATS = {"AF": "af", "AF_grpmax": "af_grpmax", "faf95_max": "faf95_max", "fafmax_faf95_max": "faf95_max"} | {f"AF_{p}": f"af_{p}" for p in POPS}
 INTS = {"AC": "ac", "AN": "an", "nhomalt": "nhomalt"}
+# How well each population was looked at: alleles examined and people carrying
+# two copies. A frequency of zero among 90,000 South Asian alleles and one
+# among 40 are different statements, and the report says which it is.
+INTS |= {f"AN_{p}": f"an_{p}" for p in POPS} | {f"nhomalt_{p}": f"nhomalt_{p}" for p in POPS}
 STRS = {"grpmax": "grpmax"}
 WANTED = set(FLOATS) | set(INTS) | set(STRS)
 
 SCHEMA = pa.schema(
     [("chrom", pa.string()), ("pos", pa.int32()), ("ref", pa.string()), ("alt", pa.string()), ("filter", pa.string())]
     + [(v, pa.int32()) for v in INTS.values()]
-    + [(v, pa.float32()) for v in FLOATS.values()]
+    + [(v, pa.float32()) for v in dict.fromkeys(FLOATS.values())]
     + [(v, pa.string()) for v in STRS.values()]
 )
 

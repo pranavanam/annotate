@@ -82,6 +82,7 @@ def _variant(r: dict, mode: str) -> dict:
         "normal_allele_fraction": _pct(r.get("normal_vaf")) if "normal_vaf" in r else None,
         "origin": r.get("origin"), "origin_basis": r.get("origin_basis"),
         "frequency_patient_population": _pct(r.get("patient_population_af")) if own else None,
+        "frequency_indian_genomes": _pct(r.get("genomeindia_af")) if "genomeindia_af" in r else None,
         "frequency_highest": _pct(r.get("gnomad_af_grpmax") if r.get("gnomad_af_grpmax") is not None else r.get("gnomad_af")),
         "frequency_highest_population": POPULATIONS.get(r.get("gnomad_grpmax") or ""),
         "gene_disease": r.get("gencc_diseases"),
@@ -346,6 +347,8 @@ def _variant_html(v: dict) -> str:
         pass
     if v.get("frequency_homoplasmic") is not None:
         freq.append(f'in all copies in {v["frequency_homoplasmic"]} of people, in some copies in {v["frequency_heteroplasmic"]}')
+    if v.get("frequency_indian_genomes") is not None:
+        freq.append(f'Indian genomes (GenomeIndia) {v["frequency_indian_genomes"]}')
     if v.get("frequency_highest") is not None:
         freq.append(f'highest {v["frequency_highest"]}' + (f' ({v["frequency_highest_population"]})' if v.get("frequency_highest_population") else ""))
     out = [f'<div class="v"><h3>{_e(v["name"])}{tags}</h3>', f'<div class="sub">{_e(" · ".join(x for x in facts if x))}</div>']

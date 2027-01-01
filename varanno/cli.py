@@ -15,7 +15,7 @@ def main(argv=None) -> int:
     s.add_argument("--profile", choices=PROFILES, default="commercial")
 
     i = sub.add_parser("ingest", help="ingest a source file into a versioned bundle")
-    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "gnomad-mito", "mitotip", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
+    i.add_argument("source", choices=["clinvar", "clinvar-xml", "alphamissense", "gnomad", "gnomad-mito", "genomeindia", "mitotip", "genemodels", "clingen", "clingen-regions", "gencc", "civic", "splice", "doid", "mane", "constraint", "phenotype", "phenotype-cases"])
     i.add_argument("file")
     i.add_argument("--bundles", default="bundles")
     i.add_argument("--version")
@@ -34,7 +34,7 @@ def main(argv=None) -> int:
     c.add_argument("--out", required=True)
     c.add_argument("--rules", help="rules file; default is the packaged draft")
     c.add_argument("--bundles", default="bundles", help="for the known pathogenic missense table (PS1, PM5)")
-    c.add_argument("--ancestry", help="patient's population: afr amr asj eas fin mid nfe sas")
+    c.add_argument("--ancestry", help="patient's population: afr amr asj eas fin mid nfe sas, or ind (Indian: South Asian in gnomAD, plus Indian data where the profile may use it)")
 
     r = sub.add_parser("run", help="VCF to classified table in one step: germline sample, or tumour with matched normal")
     r.add_argument("vcf")
@@ -43,7 +43,7 @@ def main(argv=None) -> int:
     r.add_argument("--sample", help="germline run: sample name, if the VCF has several")
     r.add_argument("--tumour", help="tumour run: tumour sample name")
     r.add_argument("--normal", help="tumour run: matched normal sample name")
-    r.add_argument("--ancestry", help="patient's population: afr amr asj eas fin mid nfe sas")
+    r.add_argument("--ancestry", help="patient's population: afr amr asj eas fin mid nfe sas, or ind (Indian: South Asian in gnomAD, plus Indian data where the profile may use it)")
     r.add_argument("--tumour-type", help="tumour type as reported, e.g. 'lung adenocarcinoma'")
     r.add_argument("--profile", choices=PROFILES, default="commercial")
     r.add_argument("--genome", help="indexed GRCh38 FASTA: left-align insertions and deletions everywhere, not only near exons")
@@ -190,6 +190,10 @@ def main(argv=None) -> int:
             if not args.version:
                 ap.error("mitotip needs --version, the download date")
             print(json.dumps(mitotip.ingest(args.file, args.bundles, args.version), indent=2))
+            return 0
+        if args.source == "genomeindia":
+            from .ingest import genomeindia
+            print(json.dumps(genomeindia.ingest(args.file, args.bundles, **({"version": args.version} if args.version else {})), indent=2))
             return 0
         if args.source == "gnomad-mito":
             from .ingest import gnomad_mito
