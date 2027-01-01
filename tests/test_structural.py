@@ -1,0 +1,87 @@
+"""Copy number and fusion events: readers, thresholds, CIViC matching."""
+import pytest
+
+from varanno.somatic import structural as sv
+from varanno.somatic.engine import Knowledge, load_rules
+
+RULES = load_rules()
+SPANS = {"ERBB2": ("17", 1000, 2000), "CDKN2A": ("9", 500, 900), "EGFR": ("7", 100, 300)}
+
+
+def test_cnvkit_and_gatk_files_are_read(tmp_path):
+    a = tmp_path / "t.call.cns"
+    a.write_text("chromosome\tstart\tend\tgene\tlog2\tcn\tdepth\tprobes\tweight\nchr17\t900\t2100\tERBB2\t2.4\t11\t900\t40\t30\n9\t400\t600\tCDKN2A\t-3.1\t0\t12\t20\t15\n")
+    caller, segs = sv.read_segments(a)
+    assert caller == "CNVkit" and segs[0] == {"chrom": "17", "start": 900, "end": 2100, "log2": 2.4, "cn": 11}
+    b = tmp_path / "t.called.seg"
+    b.write_text("@HD\tVN:1.6\n@SQ\tSN:chr17\tLN:83257441\nCONTIG\tSTART\tEND\tNUM_POINTS_COPY_RATIO\tMEAN_LOG2_COPY_RATIO\tCALL\nchr17\t900\t2100\t40\t1.8\t+\n")
+    caller, segs = sv.read_segments(b)
+    assert caller == "GATK ModelSegments" and segs == [{"chrom": "17", "start": 900, "end": 2100, "log2": 1.8, "cn": None}]
+    c = tmp_path / "other.tsv"
+    c.write_text("a\tb\n1\t2\n")
+    with pytest.raises(ValueError):
+        sv.read_segments(c)
+
+
+def test_amplification_and_deep_deletion_thresholds():
+    seg = lambda c, s, e, l2, cn=None: {"chrom": c, "start": s, "end": e, "log2": l2, "cn": cn}
+    ev = sv.copy_number_events([seg("17", 900, 2100, 2.4, 11), seg("9", 850, 2000, -3.0, 0), seg("7", 1, 500, 0.4, 3)], SPANS, RULES)
+    assert {(e["gene"], e["type"]) for e in ev} == {("ERBB2", "amplification"), ("CDKN2A", "deletion")}      # a deletion touching the gene counts
+    # without absolute copies the log2 thresholds decide
+    assert [e["gene"] for e in sv.copy_number_events([seg("17", 900, 2100, 1.2), seg("7", 1, 500, 0.9), seg("9", 1, 999, -1.0)], SPANS, RULES)] == ["ERBB2"]
+    # copies win over log2 when the caller gives them: 5 copies is a gain, not an amplification
+    assert sv.copy_number_events([seg("17", 900, 2100, 1.3, 5)], SPANS, RULES) == []
+    # an amplified segment covering under half of the gene does not amplify it
+    assert sv.copy_number_events([seg("17", 1800, 2100, 2.4, 11)], SPANS, RULES) == []
+
+
+def test_arriba_and_star_fusion_files_are_read(tmp_path):
+    a = tmp_path / "fusions.tsv"
+    a.write_text("#gene1\tgene2\tstrand1(gene/fusion)\tstrand2(gene/fusion)\tbreakpoint1\tbreakpoint2\tsite1\tsite2\ttype\tsplit_reads1\tsplit_reads2\tdiscordant_mates\tcoverage1\tcoverage2\tconfidence\treading_frame\n"
+                 "EML4\tALK\t+/+\t-/-\t2:42295516\t2:29223528\tCDS\tCDS\tinversion\t14\t9\t6\t80\t90\thigh\tin-frame\n"
+                 "AAA\tBBB\t+/+\t+/+\t1:1\t1:9\tCDS\tCDS\tdeletion\t1\t0\t0\t9\t9\tlow\tout-of-frame\n"
+                 "CCC(100),DDD(200)\tEEE\t+/+\t+/+\t1:1\t1:9\tintergenic\tCDS\tdeletion\t9\t9\t9\t9\t9\thigh\t.\n")
+    caller, f = sv.read_fusions(a)
+    assert caller == "Arriba" and f[0]["gene5"] == "EML4" and f[0]["gene3"] == "ALK" and f[0]["reads"] == 29 and f[0]["in_frame"] is True
+    assert f[1]["in_frame"] is False and f[2]["in_frame"] is None
+    keep, dropped = sv.fusion_events(f, RULES)
+    assert [(e["gene5"], e["gene3"]) for e in keep] == [("EML4", "ALK")] and dropped == 2     # low support, and an end between genes
+    b = tmp_path / "star-fusion.tsv"
+    b.write_text("#FusionName\tJunctionReadCount\tSpanningFragCount\test_J\test_S\tSpliceType\tLeftGene\tLeftBreakpoint\tRightGene\tRightBreakpoint\tPROT_FUSION_TYPE\n"
+                 "BCR--ABL1\t20\t7\t20\t7\tONLY_REF_SPLICE\tBCR^ENSG00000186716.21\tchr22:23290413:+\tABL1^ENSG00000097007.19\tchr9:130854064:+\tINFRAME\n")
+    caller, f = sv.read_fusions(b)
+    assert caller == "STAR-Fusion" and (f[0]["gene5"], f[0]["gene3"], f[0]["reads"], f[0]["in_frame"]) == ("BCR", "ABL1", 27, True)
+
+
+def test_civic_profile_names_are_understood():
+    p = sv.parse_structural_profile
+    assert p("EML4::ALK Fusion") == {"type": "fusion", "gene5": "EML4", "gene3": "ALK"}
+    assert p("v::ALK Fusion") == {"type": "fusion", "gene5": None, "gene3": "ALK"}
+    assert p("KMT2A::v Fusion") == {"type": "fusion", "gene5": "KMT2A", "gene3": None}
+    assert p("ALK Fusion") == {"type": "fusion", "either": "ALK"} and p("RET Rearrangement")["either"] == "RET"
+    assert p("ERBB2 Amplification") == {"type": "amplification", "gene": "ERBB2"}
+    assert p("CDKN2A Deletion")["loose"] is False and p("PTEN Loss")["loose"] is True
+    assert p("BCR::ABL1 Fusion AND ABL1 T315I") is None          # needs the point mutation as well
+    assert p("BRAF V600E") is None and p("ERBB2 Overexpression") is None
+
+
+def _ev(profile, level="A", disease="Lung Non-small Cell Carcinoma", record="EID1"):
+    return {"record": record, "kind": "evidence", "profile": profile, "evidence_type": "PREDICTIVE", "direction": "SUPPORTS", "level": level,
+            "significance": "SENSITIVITYRESPONSE", "rating": 4, "disease": disease, "doid": None, "therapies": "Drug", "amp_level": None,
+            "link": "https://civicdb.org/evidence/1", "sv": sv.parse_structural_profile(profile)}
+
+
+def test_events_are_tiered_from_matching_evidence():
+    kb = Knowledge([], [])
+    ev = [_ev("v::ALK Fusion"), _ev("ERBB2 Amplification", "B", "Breast Cancer", "EID2"), _ev("PTEN Loss", "C", "Melanoma", "EID3"), _ev("ROS1 Fusion", record="EID4")]
+    fus = {"type": "fusion", "gene5": "EML4", "gene3": "ALK", "in_frame": True}
+    assert sv.tier_event(fus, ev, kb, RULES, "lung non-small cell carcinoma").tier == "I-A"
+    assert sv.tier_event(fus, ev, kb, RULES, "melanoma").tier == "II-C"                       # same evidence, another tumour type
+    assert sv.tier_event({"type": "fusion", "gene5": "ALK", "gene3": "EML4", "in_frame": True}, ev, kb, RULES, None).tier == "III"   # ALK must be the 3' gene
+    assert sv.tier_event({"type": "fusion", "gene5": "CD74", "gene3": "ROS1", "in_frame": None}, ev, kb, RULES, None).tier == "I-A"
+    out = sv.tier_event(fus | {"in_frame": False}, ev, kb, RULES, None)
+    assert out.tier == "III" and "out of frame" in out.basis
+    assert sv.tier_event({"type": "amplification", "gene": "ERBB2"}, ev, kb, RULES, "breast cancer").tier == "I-B"
+    assert sv.tier_event({"type": "deletion", "gene": "ERBB2"}, ev, kb, RULES, None).tier == "III"      # a deletion is not an amplification
+    loss = sv.tier_event({"type": "deletion", "gene": "PTEN"}, ev, kb, RULES, "melanoma")
+    assert loss.tier == "II-C" and "confirm" in loss.basis
