@@ -135,6 +135,14 @@ not yet hold. That is how a new approval reaches the report before the curated
 knowledge base catches up. An `OPENFDA_API_KEY` in the environment lifts the
 public rate limit (without it a four-month window takes a few minutes).
 
+Measured against curation (`benchmarks/literature_recall.py`, 1 January 2027):
+of 208 papers that CIViC curators cite for ten well-known variants, the
+title-and-abstract search reaches 114 (54.8%) and 142 (68.3%) with open full
+text. The rest name the variant only in a table, a figure or full text that is
+not open access, which no openly licensed search can read. Those papers still
+reach the report through the curated evidence rows, so the two lists complement
+each other; the literature section is not a complete bibliography.
+
 Limits: approvals are United States only (no EMA or CDSCO source yet). Matching
 is by text, which is why the matched sentence is always shown and eligibility
 must be confirmed in the trial record. Fusions and copy-number findings are not
