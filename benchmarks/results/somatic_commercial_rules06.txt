@@ -1,0 +1,54 @@
+profile: commercial | hotspot data: True | frequency data: True | predictor: True
+oncogenicity (ClinVar, ours):
+   ('benign', 'benign') 7
+   ('benign', 'uncertain') 5
+   ('oncogenic', 'oncogenic') 915
+   ('oncogenic', 'uncertain') 858
+   ('uncertain', 'benign') 3
+   ('uncertain', 'oncogenic') 16
+   ('uncertain', 'uncertain') 598
+tier (ClinVar, ours):
+   ('I', 'I') 464
+   ('I', 'II') 82
+   ('I', 'III') 207
+   ('II', 'I') 161
+   ('II', 'II') 36
+   ('II', 'III') 224
+   ('II', 'IV') 3
+   ('III', 'I') 32
+   ('III', 'II') 1
+   ('III', 'III') 60
+   ('III', 'IV') 2
+   ('IV', 'I') 7
+   ('IV', 'III') 6
+   ('IV', 'IV') 28
+tier (ClinVar, ours), with tiers.category_needs_oncogenic on: gene-wide evidence only for variants computed oncogenic or likely oncogenic:
+   ('I', 'I') 125
+   ('I', 'II') 46
+   ('I', 'III') 582
+   ('II', 'I') 38
+   ('II', 'II') 15
+   ('II', 'III') 368
+   ('II', 'IV') 3
+   ('III', 'I') 8
+   ('III', 'II') 1
+   ('III', 'III') 84
+   ('III', 'IV') 2
+   ('IV', 'I') 5
+   ('IV', 'III') 8
+   ('IV', 'IV') 28
+tier (ClinVar, ours), the same, and also where ClinVar holds a germline pathogenic classification (2 stars or more):
+   ('I', 'I') 231
+   ('I', 'II') 41
+   ('I', 'III') 481
+   ('II', 'I') 61
+   ('II', 'II') 20
+   ('II', 'III') 340
+   ('II', 'IV') 3
+   ('III', 'I') 9
+   ('III', 'II') 1
+   ('III', 'III') 83
+   ('III', 'IV') 2
+   ('IV', 'I') 5
+   ('IV', 'III') 8
+   ('IV', 'IV') 28

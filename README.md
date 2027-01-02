@@ -18,7 +18,7 @@ change them without touching code.
 | Bundles | Each source is ingested into a versioned Parquet bundle with a manifest (release, checksum, licence). Every run records the exact versions used. | `bundles/<source>/<version>/` |
 | Consequences | Gene, consequence, protein change, exon, and for truncating variants whether decay (NMD) is predicted and how much protein is lost. MANE Select transcripts, own caller, no VEP needed. | `varanno/consequence.py` |
 | Annotation | DuckDB join of a VCF against variant-level sources (ClinVar, gnomAD, AlphaMissense) and gene-level sources (ClinGen dosage, GenCC, gene roles). | `varanno/annotate.py` |
-| Germline class | ACMG/AMP points (Tavtigian 2020): BA1, BS1 (gene overrides), PM2, PP3/BP4 (AlphaMissense at ClinGen-calibrated thresholds; splice predictor), BP7, PVS1 (Abou Tayoun 2018 decision tree), PS1, PM5, PM1 (hotspots counted from ClinVar), PP2 (gnomAD missense constraint with ClinVar counts), PM4 (length changes outside repeats). | `varanno/germline/` |
+| Germline class | ACMG/AMP points (Tavtigian 2020): BA1 and BS1 (on gnomAD's filtering allele frequency; BS1 by gene override), PM2, PP3/BP4 (AlphaMissense at ClinGen-calibrated thresholds; splice predictor), BP7, PVS1 (Abou Tayoun 2018 decision tree and its test for loss of function as the mechanism), PS1, PM5, PM1 (hotspots counted from ClinVar), PP2 (gnomAD missense constraint with ClinVar counts), PM4 (length changes outside repeats). | `varanno/germline/` |
 | Patient and family | From a case file (HPO terms, who is affected, relatives in the same VCF): de novo (PS2/PM6), in trans and in cis (PM3, BP2), co-segregation (PP1, BS4) and phenotype fit (PP4), after the three ClinGen recommendations. Gene-phenotype matching from HPO, Orphanet, GenCC and published cases; no OMIM in the commercial profile. | `varanno/case.py`, `varanno/phenotype.py`, `varanno/germline/patient.py` |
 | Somatic class | Oncogenicity points (ClinGen/CGC/VICC, Horak 2022; hotspots from TCGA, functional evidence and assertions from CIViC) and AMP/ASCO/CAP tier from matched CIViC evidence, with the tumour type taken into account. | `varanno/somatic/` |
 | Benchmarks | Hold-out test across two ClinVar releases; somatic test against ClinVar's somatic fields. | `benchmarks/` |
@@ -56,7 +56,7 @@ $V ingest splice      splice_scores.parquet --version openspliceai-mane-400nt   
 $V ingest civic       downloads/civic_evidence.jsonl,downloads/civic_assertions.jsonl --version 2026-12-31
 python -c "from varanno.ingest import recurrence as r; r.from_occurrences('tcga_calls.tsv', GENEMODELS, 'tcga_counts.jsonl'); \
   r.ingest('tcga_counts.jsonl', 'bundles', 'tcga', 'gdc-46', 10190); r.derive_roles('tcga_counts.jsonl', 'bundles', 'gdc-46', source='tcga_roles')"
-$V build-knowledge --version 2026-12-31      # gene roles, known oncogenic and pathogenic protein changes
+$V build-knowledge --version 2026-12-31      # gene roles, known oncogenic and pathogenic protein changes, known loss-of-function variants per gene (for PVS1)
 $V ingest constraint  downloads/gnomad.v4.1.constraint_metrics.tsv --version v4.1          # gene constraint, for PP2
 $V ingest phenotype   downloads/phenotype.hpoa --hpo-obo downloads/hp.obo --gencc downloads/gencc.tsv \
        --mondo downloads/mondo.obo                                                 # HPO terms and disease profiles
@@ -120,7 +120,12 @@ a caution on every listed call at a failed site, and a call seen in 5% or
 more of any gnomAD group at a failed site (KMT2C c.2447dup sits at 50% with
 no homozygote) gets no pathogenic class from the engine, because it is
 either common or a recurrent artefact
-(`frequency.failed_site_common_blocks_pathogenic`).
+(`frequency.failed_site_common_blocks_pathogenic`). Since 2 January 2027 a
+pathogenic or likely pathogenic call at a failed site at any frequency is
+listed in a section of its own, "to confirm by a second method before
+reporting", and not among the findings; its class is not changed
+(`report.needs_confirmation` in `germline/rules.yaml`; see "Consensus
+defaults" below).
 
 **Two frameshifts side by side.** A one-base and a two-base deletion a
 few bases apart are, on the same copy, one in-frame change, yet each alone
@@ -403,6 +408,11 @@ hotspot rules were added) cuts pathogenic sensitivity from
 69.4% to 21.1% and wrong pathogenic calls from 132 to 6 (precision 99.65% to
 99.95%). This is `lof.presumed_strength_drop` in `germline/rules.yaml` and is
 for the clinical geneticist to decide.
+
+Since 2 January 2027 (rules 0.12) neither of those two is the default: the
+engine applies the test the ClinGen recommendation itself gives for whether
+loss of function is a disease mechanism of the gene. See "Consensus
+defaults" below for the rule and what it measured.
 
 **Somatic, against ClinVar's somatic fields.** Oncogenicity is leave-one-out
 for ClinVar records. Tiers come from CIViC and compare the best tier in any
@@ -1275,6 +1285,57 @@ Healthy people:
 
 Not covered by these files: copy number and fusion calls, panels sequenced as panels, and a family with a
 real disease (so de novo calling was not exercised).
+
+### Consensus defaults, 2 January 2027
+
+Each open policy decision was checked against the published guidance, read at the source. Where the
+guidance is clear the default changed and the old behaviour is a switch; where it is not, nothing changed
+and the question stays with the clinical geneticist. Quotes, sources and the full list of what stays open
+are in [docs/consensus-defaults.md](docs/consensus-defaults.md). Germline rules 0.12-draft, somatic rules
+0.6-draft, 525 tests.
+
+| Decision | Guidance | Default now | Switch back |
+|---|---|---|---|
+| PVS1 in genes without a ClinGen dosage verdict | Abou Tayoun 2018, Table 1: loss of function must be a documented disease mechanism, judged from gene validity and the known pathogenic loss-of-function variants | full strength, two levels lower, or not applied, from GenCC validity plus ClinVar counts per gene (`lofcounts` bundle, written by `build-knowledge`) | `lof.mechanism: gencc_only` |
+| Stand-alone benign frequency (BA1, BS1) | ClinGen, June 2025: use gnomAD's filtering allele frequency of the highest group, or 2,000 alleles in that group | filtering allele frequency; plain frequency only with 2,000 alleles | `frequency.benign_frequency: af` |
+| Pathogenic calls at sites gnomAD marks as failed | ACMG sequencing standard (Rehder 2021): confirm by another method where calls are unreliable; nothing supports changing the class | separate report section "to confirm by a second method before reporting"; class unchanged | `report.needs_confirmation: []` |
+| CIViC level C (case reports) | AMP/ASCO/CAP 2017 puts case reports at level D | Tier II-D, was II-C | `tiers` table in the somatic rules |
+| AlphaMissense thresholds | Bergquist 2025, Table 1 | checked against the printed table, already right | |
+| Gene-wide tumour evidence only for variants called oncogenic | no guideline says so in terms | unchanged; the switch was measured and costs too much (below) | `tiers.category_needs_oncogenic: true` turns it on |
+
+Measured with the same code and data, old settings against new (files in `benchmarks/results/`, names
+ending `rules012`, `rules06` and `2027-01-02`):
+
+| | Before | Now |
+|---|---|---|
+| Hold-out, one star: pathogenic called pathogenic | 38,166 of 53,868 (70.9%) | 36,871 (68.4%) |
+| Hold-out, one star: benign called pathogenic | 136 | 41 |
+| Hold-out, one star: pathogenic called benign | 111 | 111 |
+| Hold-out, one star: benign called benign | 100,363 of 154,461 (65.0%) | 100,329 (65.0%) |
+| Hold-out, one star: pathogenic calls that are right | 99.64% | 99.89% |
+| Hold-out, two stars: pathogenic called pathogenic | 1,682 of 3,412 (49.3%) | 1,655 (48.5%) |
+| Hold-out, two stars: benign called pathogenic | 7 | 4 |
+| Newly submitted uncertain variants called pathogenic | 246 of 17,658 (1.39%) | 123 (0.70%) |
+| Pathogenic calls matching a laboratory, counting those | 89.7% | 94.5% |
+| Healthy exomes, listed as findings per report | 6.95 | 3.25 |
+| Healthy exomes, findings: real / false (each variant once per person) | 19 / 33 | 14 / 5, plus 0 / 16 in the confirm-first section |
+
+What it costs:
+
+- 1,295 true pathogenic variants (2.4 points of sensitivity at one star) stay uncertain. They are
+  truncating variants in genes where loss of function does not pass the paper's test as a cause of disease.
+- Five variants that healthy reference people really carry are no longer called likely pathogenic
+  (PKHD1L1 p.Gln2669Ter, KRT17 p.Lys262Ter in two people, MYH8 p.Arg1292Ter, RYR2 c.6493dup). None came
+  from an expert classification; all were the engine's own PVS1-plus-rarity calls. Whether that is a loss
+  or a correction is the geneticist's call; the decision record lists them.
+- 34 benign variants (of 100,363) stay uncertain under the frequency rule. That change is adopted because
+  it is what ClinGen says, not because it scores better.
+- The tumour switch that was left off: turned on, ClinVar Tier III records called Tier I fall from 32 to
+  8, but correct Tier I calls fall from 464 to 125 of 753 (231 if a ClinVar germline pathogenic record may
+  vouch). The engine still leaves about half of real drivers at uncertain oncogenicity, so it stays off.
+
+`benchmarks/giab_findings.py` is the new benchmark for the healthy exomes: it runs every file, writes the
+report and judges each listed variant against the person's Genome in a Bottle benchmark.
 
 ## Known limits
 

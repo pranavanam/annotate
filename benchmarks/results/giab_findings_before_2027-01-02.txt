@@ -1,0 +1,290 @@
+{
+  "people": [
+    "HG001",
+    "HG002",
+    "HG003",
+    "HG004",
+    "HG005"
+  ],
+  "callers": [
+    "deepvariant-v1.0",
+    "gatk4",
+    "octopus",
+    "strelka2"
+  ],
+  "reports": 20,
+  "variants_per_person_counted_once": {
+    "findings: real": 19,
+    "findings: false": 33,
+    "findings: unjudged": 11,
+    "confirm first: real": 0,
+    "confirm first: false": 0,
+    "confirm first: unjudged": 0
+  },
+  "listed_findings_per_report": 6.95,
+  "per_report": [
+    {
+      "person": "HG001",
+      "caller": "deepvariant-v1.0",
+      "findings: real": 4,
+      "findings: false": 1,
+      "findings: unjudged": 0,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG001",
+      "caller": "gatk4",
+      "findings: real": 4,
+      "findings: false": 3,
+      "findings: unjudged": 1,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG001",
+      "caller": "octopus",
+      "findings: real": 4,
+      "findings: false": 0,
+      "findings: unjudged": 0,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG001",
+      "caller": "strelka2",
+      "findings: real": 4,
+      "findings: false": 2,
+      "findings: unjudged": 3,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG002",
+      "caller": "deepvariant-v1.0",
+      "findings: real": 2,
+      "findings: false": 2,
+      "findings: unjudged": 1,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG002",
+      "caller": "gatk4",
+      "findings: real": 2,
+      "findings: false": 5,
+      "findings: unjudged": 1,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG002",
+      "caller": "octopus",
+      "findings: real": 2,
+      "findings: false": 2,
+      "findings: unjudged": 0,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG002",
+      "caller": "strelka2",
+      "findings: real": 2,
+      "findings: false": 6,
+      "findings: unjudged": 1,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG003",
+      "caller": "deepvariant-v1.0",
+      "findings: real": 3,
+      "findings: false": 1,
+      "findings: unjudged": 0,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG003",
+      "caller": "gatk4",
+      "findings: real": 3,
+      "findings: false": 4,
+      "findings: unjudged": 0,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG003",
+      "caller": "octopus",
+      "findings: real": 3,
+      "findings: false": 3,
+      "findings: unjudged": 0,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG003",
+      "caller": "strelka2",
+      "findings: real": 3,
+      "findings: false": 6,
+      "findings: unjudged": 1,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG004",
+      "caller": "deepvariant-v1.0",
+      "findings: real": 6,
+      "findings: false": 0,
+      "findings: unjudged": 0,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG004",
+      "caller": "gatk4",
+      "findings: real": 6,
+      "findings: false": 2,
+      "findings: unjudged": 2,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG004",
+      "caller": "octopus",
+      "findings: real": 6,
+      "findings: false": 3,
+      "findings: unjudged": 1,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG004",
+      "caller": "strelka2",
+      "findings: real": 6,
+      "findings: false": 3,
+      "findings: unjudged": 3,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG005",
+      "caller": "deepvariant-v1.0",
+      "findings: real": 4,
+      "findings: false": 0,
+      "findings: unjudged": 0,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG005",
+      "caller": "gatk4",
+      "findings: real": 4,
+      "findings: false": 2,
+      "findings: unjudged": 0,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG005",
+      "caller": "octopus",
+      "findings: real": 4,
+      "findings: false": 0,
+      "findings: unjudged": 0,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    },
+    {
+      "person": "HG005",
+      "caller": "strelka2",
+      "findings: real": 4,
+      "findings: false": 3,
+      "findings: unjudged": 1,
+      "confirm first: real": 0,
+      "confirm first: false": 0,
+      "confirm first: unjudged": 0
+    }
+  ]
+}
+HG001 findings      false    19:17555796 CG>C NM_024656.4(COLGALT1):c.88del (p.Ala30ProfsTer79) | reported likely_pathogenic, computed likely_pathogenic | 2 caller(s)
+HG001 findings      false    12:132490861 G>GAAGGATATGGCCCTGAAGCCACATGAGCGGAAGGAGAA NM_001367871.1(FBRSL1):c.291_291+1insAAGGATATGGCCCTGAAGCCACATGAGCGGAAGGAGAA (p.Trp111ArgfsTer5) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG001 findings      false    4:102901325 AAC>A NM_139173.4(SLC9B1):c.1338_1339del (p.Leu447ArgfsTer47) | reported pathogenic, computed uncertain | 1 caller(s)
+HG001 findings      false    1:8324504 T>TG NM_001080397.3(SLC45A1):c.175_176insG (p.Ser59CysfsTer13) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG001 findings      false    11:6391623 G>GC NM_000543.5(SMPD1):c.564dup (p.Lys189GlnfsTer4) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG001 findings      real     12:102840474 T>C NM_000277.3(PAH):c.1241A>G (p.Tyr414Cys) | reported pathogenic, computed uncertain | 4 caller(s)
+HG001 findings      real     8:109464837 C>T NM_177531.6(PKHD1L1):c.8005C>T (p.Gln2669Ter) | reported likely_pathogenic, computed likely_pathogenic | 4 caller(s)
+HG001 findings      real     6:160706469 A>G NM_000301.5(PLG):c.112A>G (p.Lys38Glu) | reported likely_pathogenic, computed uncertain | 4 caller(s)
+HG001 findings      real     11:6617154 C>T NM_000391.4(TPP1):c.509-1G>A | reported pathogenic, computed likely_pathogenic | 4 caller(s)
+HG001 findings      unjudged 7:142750561 C>T NM_002769.5(PRSS1):c.47C>T (p.Ala16Val) | reported likely_pathogenic, computed uncertain | 2 caller(s)
+HG001 findings      unjudged 19:45395492 T>TG NM_006663.4(PPP1R13L):c.1297dup (p.Gln433ProfsTer31) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG001 findings      unjudged X:71246479 G>GC NM_201599.3(ZMYM3):c.2445_2446insG (p.Pro816AlafsTer21) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG002 findings      false    16:67653128 GC>G NM_001013838.3(CARMIL2):c.2999del (p.Pro1000ArgfsTer69) | reported likely_pathogenic, computed likely_pathogenic | 2 caller(s)
+HG002 findings      false    7:142750561 C>T NM_002769.5(PRSS1):c.47C>T (p.Ala16Val) | reported likely_pathogenic, computed uncertain | 4 caller(s)
+HG002 findings      false    1:181710965 AAG>A NM_001205293.3(CACNA1E):c.1080_1081del (p.Arg360SerfsTer17) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG002 findings      false    7:142750715 G>A NM_002769.5(PRSS1):c.200+1G>A | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG002 findings      false    4:102901325 AAC>A NM_139173.4(SLC9B1):c.1338_1339del (p.Leu447ArgfsTer47) | reported pathogenic, computed uncertain | 2 caller(s)
+HG002 findings      false    8:100709704 CT>C NM_002568.4(PABPC1):c.999del (p.Phe335LeufsTer19) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG002 findings      false    11:117351931 GA>G NM_014956.5(CEP164):c.347del (p.Lys116ArgfsTer22) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG002 findings      false    19:45395492 T>TG NM_006663.4(PPP1R13L):c.1297dup (p.Gln433ProfsTer31) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG002 findings      false    1:8324504 T>TG NM_001080397.3(SLC45A1):c.175_176insG (p.Ser59CysfsTer13) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG002 findings      false    11:6391623 G>GC NM_000543.5(SMPD1):c.564dup (p.Lys189GlnfsTer4) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG002 findings      real     4:186274193 G>T NM_000128.4(F11):c.403G>T (p.Glu135Ter) | reported pathogenic, computed likely_pathogenic | 4 caller(s)
+HG002 findings      real     17:41621643 T>A NM_000422.3(KRT17):c.784A>T (p.Lys262Ter) | reported likely_pathogenic, computed likely_pathogenic | 4 caller(s)
+HG002 findings      unjudged X:54470714 T>TG NM_004463.3(FGD1):c.527dup (p.Leu177ThrfsTer40) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG002 findings      unjudged X:71246479 G>GGGGGGGGGGGGGC NM_201599.3(ZMYM3):c.2445_2446insGCCCCCCCCCCCC (p.Pro816AlafsTer25) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG002 findings      unjudged X:71246479 G>GC NM_201599.3(ZMYM3):c.2445_2446insG (p.Pro816AlafsTer21) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG003 findings      false    19:50328302 CG>C NM_004977.3(KCNC3):c.780del (p.Ala261ArgfsTer63) | reported likely_pathogenic, computed likely_pathogenic | 2 caller(s)
+HG003 findings      false    7:142750561 C>T NM_002769.5(PRSS1):c.47C>T (p.Ala16Val) | reported likely_pathogenic, computed uncertain | 3 caller(s)
+HG003 findings      false    4:102901325 AAC>A NM_139173.4(SLC9B1):c.1338_1339del (p.Leu447ArgfsTer47) | reported pathogenic, computed uncertain | 3 caller(s)
+HG003 findings      false    9:106927204 T>TGCCCCCCCCCCCC NM_021224.6(ZNF462):c.3292_3293insGCCCCCCCCCCCC (p.Ser1098CysfsTer19) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG003 findings      false    8:100709704 CT>C NM_002568.4(PABPC1):c.999del (p.Phe335LeufsTer19) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG003 findings      false    18:79680008 G>T NM_004715.5(CTDP1):c.61G>T (p.Glu21Ter) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG003 findings      false    14:104707762 T>TG NM_022489.4(INF2):c.1496dup (p.Cys499TrpfsTer81) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG003 findings      false    11:6391623 G>GC NM_000543.5(SMPD1):c.564dup (p.Lys189GlnfsTer4) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG003 findings      false    9:106927204 T>TG NM_021224.6(ZNF462):c.3292_3293insG (p.Ser1098CysfsTer15) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG003 findings      real     1:94008251 C>T NM_000350.3(ABCA4):c.5882G>A (p.Gly1961Glu) | reported pathogenic, computed uncertain | 4 caller(s)
+HG003 findings      real     2:21004623 TC>T NM_000384.3(APOB):c.11840del (p.Gly3947GlufsTer60) | reported likely_pathogenic, computed likely_pathogenic | 4 caller(s)
+HG003 findings      real     4:186274193 G>T NM_000128.4(F11):c.403G>T (p.Glu135Ter) | reported pathogenic, computed likely_pathogenic | 4 caller(s)
+HG003 findings      unjudged 19:45395492 T>TG NM_006663.4(PPP1R13L):c.1297dup (p.Gln433ProfsTer31) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG004 findings      false    7:142750561 C>T NM_002769.5(PRSS1):c.47C>T (p.Ala16Val) | reported likely_pathogenic, computed uncertain | 3 caller(s)
+HG004 findings      false    4:102901325 AAC>A NM_139173.4(SLC9B1):c.1338_1339del (p.Leu447ArgfsTer47) | reported pathogenic, computed uncertain | 3 caller(s)
+HG004 findings      false    8:100709704 CT>C NM_002568.4(PABPC1):c.999del (p.Phe335LeufsTer19) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG004 findings      false    11:6391623 G>GC NM_000543.5(SMPD1):c.564dup (p.Lys189GlnfsTer4) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG004 findings      real     12:45850789 C>A NM_152641.4(ARID2):c.2666C>A (p.Ser889Ter) | reported likely_pathogenic, computed likely_pathogenic | 4 caller(s)
+HG004 findings      real     13:20189414 CA>C NM_004004.6(GJB2):c.167del (p.Leu56ArgfsTer26) | reported pathogenic, computed uncertain | 4 caller(s)
+HG004 findings      real     17:41621643 T>A NM_000422.3(KRT17):c.784A>T (p.Lys262Ter) | reported likely_pathogenic, computed likely_pathogenic | 4 caller(s)
+HG004 findings      real     18:23548051 TA>T NM_000271.5(NPC1):c.1711del (p.Tyr571IlefsTer21) | reported likely_pathogenic, computed likely_pathogenic | 4 caller(s)
+HG004 findings      real     5:148120311 G>GA NM_006846.4(SPINK5):c.2468dup (p.Lys824GlufsTer4) | reported pathogenic, computed likely_pathogenic | 4 caller(s)
+HG004 findings      real     2:19982491 AG>A NM_020779.4(WDR35):c.185del (p.Ser62LeufsTer2) | reported likely_pathogenic, computed likely_pathogenic | 4 caller(s)
+HG004 findings      unjudged 16:71129771 C>CA NM_001270974.2(HYDIN):c.1095dup (p.Glu366Ter) | reported likely_pathogenic, computed likely_pathogenic | 2 caller(s)
+HG004 findings      unjudged 1:108157560 AT>A NM_013386.5(SLC25A24):c.570del (p.Lys190AsnfsTer29) | reported likely_pathogenic, computed likely_pathogenic | 3 caller(s)
+HG004 findings      unjudged 19:45395496 G>GT NM_006663.4(PPP1R13L):c.1293dup (p.Pro432ThrfsTer32) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG005 findings      false    7:142750561 C>T NM_002769.5(PRSS1):c.47C>T (p.Ala16Val) | reported likely_pathogenic, computed uncertain | 1 caller(s)
+HG005 findings      false    4:102901325 AAC>A NM_139173.4(SLC9B1):c.1338_1339del (p.Leu447ArgfsTer47) | reported pathogenic, computed uncertain | 1 caller(s)
+HG005 findings      false    11:117351931 GA>G NM_014956.5(CEP164):c.347del (p.Lys116ArgfsTer22) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG005 findings      false    19:45395492 T>TG NM_006663.4(PPP1R13L):c.1297dup (p.Gln433ProfsTer31) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG005 findings      false    11:6391623 G>GC NM_000543.5(SMPD1):c.564dup (p.Lys189GlnfsTer4) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)
+HG005 findings      real     2:169487993 C>T NM_152384.3(BBS5):c.265C>T (p.Arg89Ter) | reported pathogenic, computed likely_pathogenic | 4 caller(s)
+HG005 findings      real     15:45099417 CCAG>C NM_001363711.2(DUOX2):c.3478_3480del (p.Leu1160del) | reported likely_pathogenic, computed uncertain | 4 caller(s)
+HG005 findings      real     17:10398875 G>A NM_002472.3(MYH8):c.3874C>T (p.Arg1292Ter) | reported likely_pathogenic, computed likely_pathogenic | 4 caller(s)
+HG005 findings      real     1:237631478 A>AC NM_001035.3(RYR2):c.6493dup (p.Leu2165ProfsTer44) | reported likely_pathogenic, computed likely_pathogenic | 4 caller(s)
+HG005 findings      unjudged X:71246479 G>GC NM_201599.3(ZMYM3):c.2445_2446insG (p.Pro816AlafsTer21) | reported likely_pathogenic, computed likely_pathogenic | 1 caller(s)

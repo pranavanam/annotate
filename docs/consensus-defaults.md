@@ -156,7 +156,7 @@ in 5% or more of people gets no pathogenic class. The same routing is
 available for segmental duplications (`segmental_duplication` in
 `report.needs_confirmation`) but is not on by default: the guidance asks for
 a strategy there, real findings in PMS2, SMN1 and CYP21A2 lie in such
-regions, and the measured case for moving them is weaker (see "Measured").
+regions, and the effect of moving them has not been measured.
 
 ### 4. Case reports are AMP level D
 
@@ -204,9 +204,9 @@ laboratory's:
 
 | Gene-wide evidence applied to | ClinVar Tier I called Tier I | ClinVar Tier III called Tier I |
 |---|---|---|
-| any protein-changing variant (default, unchanged) | SOM_ANY_I of SOM_N_I | SOM_ANY_III |
-| only variants computed oncogenic, or with a ClinVar germline pathogenic record at two stars | SOM_GERM_I | SOM_GERM_III |
-| only variants computed oncogenic or likely oncogenic | SOM_STRICT_I | SOM_STRICT_III |
+| any protein-changing variant (default, unchanged) | 464 of 753 | 32 of 95 |
+| only variants computed oncogenic, or with a ClinVar germline pathogenic record at two stars | 231 of 753 | 9 of 95 |
+| only variants computed oncogenic or likely oncogenic | 125 of 753 | 8 of 95 |
 
 The strict reading removes three quarters of the over-calls and about the
 same share of the correct calls, because the engine still leaves about half
@@ -292,13 +292,86 @@ licence; the HRD patent hold; permission letters for Indian frequency data.
 
 ## Measured
 
-Data rebuilt on 1 and 2 January 2027: ClinVar DATA_CLINVAR (DATA_CLINVAR_N
+Data rebuilt on 1 and 2 January 2027: ClinVar of 28 December 2026 (4,627,834
 variants) against the December 2025 release, gnomAD v4.1 exomes
-(DATA_GNOMAD_N variants), AlphaMissense, Ensembl 116 gene models, ClinGen,
+(76,174,532 variants), AlphaMissense, Ensembl 116 gene models, ClinGen,
 GenCC, OpenSpliceAI scores for the hold-out. Old and new settings were run
 by the same code on the same data, so the differences are the rules alone.
 
-MEASURED_SECTION
+### Inherited variants, temporal hold-out
+
+Variants that ClinVar had not classified in December 2025 and has since
+classified at one star or more: 208,329 (53,868 pathogenic or likely
+pathogenic, 154,461 benign or likely benign).
+
+| Settings | Pathogenic called pathogenic | Benign called pathogenic | Pathogenic called benign | Benign called benign | Pathogenic calls that are right |
+|---|---|---|---|---|---|
+| before (rules 0.11 settings) | 38,166 (70.9%) | 136 | 111 | 100,363 (65.0%) | 99.64% |
+| PVS1 test only | 36,871 (68.4%) | 41 | 111 | 100,363 | 99.89% |
+| frequency change only | 38,166 | 136 | 111 | 100,329 | 99.64% |
+| now (rules 0.12) | 36,871 (68.4%) | 41 | 111 | 100,329 (65.0%) | 99.89% |
+
+At two stars or more (9,986 variants: 3,412 pathogenic, 6,574 benign):
+pathogenic called pathogenic 1,682 (49.3%) before and 1,655 (48.5%) now;
+benign called pathogenic 7 before and 4 now; pathogenic called benign 14
+both times; benign called benign 4,042 before and 4,034 now.
+
+Over-calling, measured on 17,658 variants that laboratories newly submitted
+as uncertain: 246 (1.39%) were called pathogenic or likely pathogenic
+before, 123 (0.70%) now. Counting those as wrong calls, 89.7% of pathogenic
+calls matched a laboratory before and 94.5% now. Benign over-calls are
+unchanged at 150 (0.85%).
+
+What it costs. The PVS1 test leaves 1,295 more true pathogenic variants at
+uncertain (2.4 points of sensitivity at one star, 0.8 at two): truncating
+variants in genes where loss of function is not yet a documented cause of
+the disease by the paper's own test. In exchange it removes 95 of 136
+benign variants wrongly called pathogenic and half of the over-calls on
+uncertain variants. The frequency change leaves 34 more benign variants at
+uncertain (8 at two stars) and changed no pathogenic call; it is adopted
+because it is what the guidance says, not because it scores better here.
+
+### Healthy reference exomes
+
+Five Genome in a Bottle people, four callers each, 20 reports. Every listed
+pathogenic or likely pathogenic variant was checked against the person's
+benchmark: real (the person carries it), false (the benchmark says they do
+not), or not judgeable. Each variant is counted once per person.
+
+| | Real | False | Not judgeable | Listed per report |
+|---|---|---|---|---|
+| before: findings | 19 | 33 | 11 | 6.95 |
+| now: findings | 14 | 5 | 4 | 3.25 |
+| now: to confirm first | 0 | 16 | 2 | |
+
+No variant the person really carries was moved to the confirm-first section;
+all 16 judgeable ones there are false calls.
+
+The PVS1 test removed 22 listed variants altogether: 12 false, 5 not
+judgeable, and 5 that the person does carry. Those five are PKHD1L1
+p.Gln2669Ter (HG001), KRT17 p.Lys262Ter (HG002 and HG004), MYH8 p.Arg1292Ter
+(HG005) and RYR2 c.6493dup (HG005). None was reported from an expert
+classification; each was "likely pathogenic" only by the engine's own
+calculation, from PVS1 plus rarity, in a gene that does not pass the
+paper's test for loss of function as a disease mechanism. They are now
+variants of uncertain significance. "Real" here means the person carries
+the variant, not that it causes disease. A geneticist should look at these
+five, because this is exactly the judgement the change makes.
+
+Five false calls remain among the findings: CEP164 c.347del and PPP1R13L
+c.1297dup (two people each) and ZNF462 c.3292_3293insG. They are caller
+errors at sites gnomAD does not flag.
+
+### Tumour variants
+
+Against ClinVar's somatic records (commercial profile): oncogenic called
+oncogenic 915 of 1,773 (51.6%), uncertain called oncogenic 16 of 617, the
+same as before this work. Tier agreement under the default is in the table
+under "Tried, measured, and left as it was": 464 of 753 Tier I records
+called Tier I.
+
+Files: `benchmarks/results/germline_holdout_stars{1,2}_rules012*.txt`,
+`giab_findings_{before,after}_2027-01-02.txt`, `somatic_commercial_rules06.txt`.
 
 ## How to repeat
 
