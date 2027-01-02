@@ -150,6 +150,50 @@ def patient_population_af(row: Mapping, ancestry: str, rules: dict) -> Optional[
     return max(got) if got else None
 
 
+def benign_frequency(row: Mapping, f: dict, af: float, where: Optional[str]) -> tuple[float, str]:
+    """The frequency BA1 and BS1 are tested on, and what to call it.
+
+    frequency.benign_frequency "faf" (default): gnomAD's filtering allele
+    frequency, the lower bound of the 95% confidence interval of the highest
+    frequency among its continental groups (founder groups left out), in the
+    exomes and in exomes and genomes together. That is the number ClinGen
+    tells its expert panels to use for BA1 and BS1, and it carries the sense
+    of the BA1 definition (Ghosh 2018: a continental population of at least
+    2,000 alleles). A source without such an estimate counts by its plain
+    frequency when the rules mark it `counts_for_benign`. "af": the highest
+    plain frequency anywhere, as before rules 0.12.
+
+    Rows that carry no filtering frequency column at all (older tables,
+    hand-made rows) are judged on the plain frequency, and where the number
+    of alleles in gnomAD's highest group is known, only with min_alleles."""
+    if f.get("benign_frequency", "af") != "faf":
+        return af, "max population AF" + (f" (in {where})" if where else "")
+    cols = ["gnomad_faf95_max"] + [s["faf_column"] for s in f.get("other_populations") or [] if s.get("faf_column")]
+    if not any(c in row for c in cols):
+        grp = row.get("gnomad_grpmax")
+        an = row.get(f"gnomad_an_{grp}") if grp else None
+        if an is not None and int(an) < int(f.get("ba1_min_alleles", 2000)):
+            return 0.0, f"max population AF (not counted: only {int(an)} alleles in that population)"
+        return af, "max population AF" + (f" (in {where})" if where else "")
+    best, what = 0.0, "filtering allele frequency"
+    failed = row.get("gnomad_filter") not in (None, "", "PASS", ".") and f.get("ignore_failed_sites", True)
+    for c in cols:
+        v = row.get(c)
+        if v is not None and not (c == "gnomad_faf95_max" and failed) and float(v) > best:
+            best = float(v)
+    if row.get("gnomad_faf95_max") is None and not failed and row.get("gnomad_af_grpmax") is not None:
+        # a file without the estimate (older releases): gnomAD's highest continental group, if it holds enough alleles
+        grp = row.get("gnomad_grpmax")
+        an = row.get(f"gnomad_an_{grp}") if grp else None
+        if an is not None and int(an) >= int(f.get("ba1_min_alleles", 2000)) and float(row["gnomad_af_grpmax"]) > best:
+            best, what = float(row["gnomad_af_grpmax"]), f"frequency in gnomAD's {grp} group ({int(an)} alleles)"
+    for s in f.get("other_populations") or []:
+        v = row.get(s["column"])
+        if s.get("counts_for_benign") and v is not None and float(v) > best:
+            best, what = float(v), f"frequency in {s.get('name') or s['column']}"
+    return best, what
+
+
 def frequency_evidence(max_af: Optional[float], gene: Optional[str], rules: dict, have_frequency_data: bool,
                        row: Optional[Mapping] = None, where: Optional[str] = None) -> list[Evidence]:
     """BA1, BS1, PM2 from the highest allele frequency across populations.
@@ -181,14 +225,22 @@ def frequency_evidence(max_af: Optional[float], gene: Optional[str], rules: dict
         return out
     af = 0.0 if max_af is None else float(max_af)
     seen = f" (in {where})" if where else ""
-    exc = ba1_exception(row, rules) if af >= min(f["ba1_min_af"], f.get("bs1_min_af") or f["ba1_min_af"]) else None
+    # BA1 and BS1 ask whether the variant is too common; PM2 below asks whether it is rare. The first
+    # two read the cautious estimate (filtering allele frequency) where the data gives one.
+    baf, bwhat = benign_frequency(row, f, af, where)
+    exc = ba1_exception(row, rules) if max(af, baf) >= min(f["ba1_min_af"], f.get("bs1_min_af") or f["ba1_min_af"]) else None
     if exc is not None:
         return [Evidence("BA1_not_applied", 0, "frequency",
                          f"max population AF {af:.4g}{seen}, but the variant is on the ClinGen BA1 exception list ({exc.get('name') or exc.get('hgvs_c')}): frequency is not evidence here")]
-    if af >= f["ba1_min_af"]:
-        return [Evidence("BA1", -8, "frequency", f"max population AF {af:.4g}{seen} >= {f['ba1_min_af']}", standalone=True)]
-    if f.get("bs1_min_af") is not None and af >= f["bs1_min_af"]:
-        return [Evidence("BS1", -4, "frequency", f"max population AF {af:.4g}{seen} >= gene threshold {f['bs1_min_af']}")]
+    if baf >= f["ba1_min_af"]:
+        return [Evidence("BA1", -8, "frequency", f"{bwhat} {baf:.4g} >= {f['ba1_min_af']}", standalone=True)]
+    if f.get("bs1_min_af") is not None and baf >= f["bs1_min_af"]:
+        return [Evidence("BS1", -4, "frequency", f"{bwhat} {baf:.4g} >= gene threshold {f['bs1_min_af']}")]
+    if af >= f["ba1_min_af"] > baf:
+        # common by the raw count, yet not by the measure BA1 is defined on: say so, and give neither BA1 nor PM2
+        return [Evidence("BA1_not_reached", 0, "frequency",
+                         f"max population AF {af:.4g}{seen}, but {bwhat} is {baf:.4g}, below {f['ba1_min_af']}: the high frequency rests on too few "
+                         "alleles or on a founder population, which the stand-alone benign rule does not count")]
     if af <= f["pm2_max_af"]:
         if max_af is None and not f.get("absent_counts_outside_coding", False) and row.get("csq_consequence") is not None \
                 and row.get("csq_consequence") not in _CODING:
@@ -280,13 +332,47 @@ _SUFFIX = {"very_strong": "", "strong": "_Strong", "moderate": "_Moderate", "sup
 
 def lof_mechanism(row: Mapping, rules: dict) -> Optional[str]:
     """established, presumed or None, from ClinGen dosage and GenCC validity."""
+    return lof_mechanism_detail(row, rules)[0]
+
+
+def lof_mechanism_detail(row: Mapping, rules: dict) -> tuple[Optional[str], int, str]:
+    """(mechanism, strength levels to drop, reason).
+
+    established: ClinGen's dosage curation says the gene is haploinsufficient.
+    presumed: no such verdict, and loss of function is taken as a disease
+    mechanism on other grounds. With lof.mechanism "table1" those grounds are
+    the ones of Abou Tayoun et al. 2018, Table 1: gene-disease validity
+    together with how many loss-of-function variants are already known to
+    cause the disease (counted from ClinVar into the `lofcounts` bundle). With
+    "gencc_only" (the rule before 0.12) validity alone is enough."""
     cfg = rules.get("lof") or {}
     hi = row.get("clingen_hi_score")
     if hi is not None and int(hi) in cfg.get("clingen_hi_established", []):
-        return "established"
-    if row.get("gencc_best_classification") in cfg.get("presumed_gencc", []):
-        return "presumed"
-    return None
+        return "established", 0, "ClinGen haploinsufficiency established"
+    validity = row.get("gencc_best_classification")
+    legacy = ("presumed", int(cfg.get("presumed_strength_drop", 1)),
+              "loss of function presumed from gene-disease validity, not ClinGen dosage curation")
+    if cfg.get("mechanism", "gencc_only") != "table1":
+        return legacy if validity in cfg.get("presumed_gencc", []) else (None, 0, "")
+    n_path = row.get("lofcounts_pathogenic_lof")
+    if n_path is None and "lofcounts_pathogenic_lof" not in row:
+        # the counts are not loaded at all: the older rule stands, and the reason says so
+        if validity in cfg.get("presumed_gencc", []):
+            return legacy[0], legacy[1], legacy[2] + " (known loss-of-function variants of the gene were not loaded, so their number was not checked)"
+        return None, 0, ""
+    n_path, n_any = int(n_path or 0), int(row.get("lofcounts_reported_lof") or 0)
+    n_all, places = int(row.get("lofcounts_pathogenic_all") or 0), int(row.get("lofcounts_lof_locations") or 0)
+    spread = places >= 2 or bool(row.get("lofcounts_single_exon"))
+    full, red = cfg.get("full") or {}, cfg.get("reduced") or {}
+    if (validity in full.get("validity", []) and n_path >= full.get("min_pathogenic_lof", 3) and spread
+            and n_all and n_path / n_all > full.get("min_lof_share", 0.10)):
+        return "presumed", 0, (f"gene-disease validity {validity} and {n_path} loss-of-function variants already classified pathogenic "
+                               f"({n_path / n_all:.0%} of the gene's pathogenic variants), the ClinGen test for loss of function as the mechanism")
+    if validity in red.get("validity", []) and n_any >= red.get("min_reported_lof", 2) and spread:
+        return "presumed", int(red.get("drop", 2)), (
+            f"gene-disease validity {validity} with {n_any} known disease-causing loss-of-function variants, short of the ClinGen test "
+            "for full strength, so the strength is lowered")
+    return None, 0, ""
 
 
 def lof_evidence(row: Mapping, rules: dict) -> list[Evidence]:
@@ -295,7 +381,7 @@ def lof_evidence(row: Mapping, rules: dict) -> list[Evidence]:
     kind = row.get("csq_lof_type")
     if not cfg or not kind:
         return []
-    mech = lof_mechanism(row, rules)
+    mech, drop, reason = lof_mechanism_detail(row, rules)
     if mech is None:
         return []
     nmd, frac = row.get("csq_nmd"), row.get("csq_frac_lost")
@@ -311,14 +397,12 @@ def lof_evidence(row: Mapping, rules: dict) -> list[Evidence]:
         what = "in-frame exon skip" if nmd == "inframe" else f"{kind} escaping nonsense-mediated decay"
         pct = "unknown share" if frac is None else f"{float(frac):.0%}"
         why = f"{what}, {pct} of the protein affected"
-    if mech == "presumed":
-        i = _LEVELS.index(level) - int(cfg.get("presumed_strength_drop", 1))
+    if drop:
+        i = _LEVELS.index(level) - drop
         if i < 0:
             return []
         level = _LEVELS[i]
-        why += "; loss of function presumed from gene-disease validity, not ClinGen dosage curation"
-    else:
-        why += "; ClinGen haploinsufficiency established"
+    why += "; " + reason
     note = row.get("csq_note")
     if note:
         why += f" ({note})"

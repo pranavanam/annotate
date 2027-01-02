@@ -337,7 +337,7 @@ def test_report_reads_whole_rows_only_for_variants_it_can_list(tmp_path, monkeyp
     pq.write_table(t, f)
     rep = report.build(f, secondary_findings=True)
     assert rep["variants_analysed"] == n
-    assert rep["counts"] | {"secondary_findings_genes": 1} == {"pathogenic_or_likely": 1, "uncertain_listed": 1, "uncertain_not_listed": 1,
+    assert rep["counts"] | {"secondary_findings_genes": 1} == {"pathogenic_or_likely": 1, "pathogenic_or_likely_to_confirm_first": 0, "uncertain_listed": 1, "uncertain_not_listed": 1,
                                                                "benign_or_likely_not_listed": n - 3, "secondary_findings_genes": 1}
     assert [len(s["variants"]) for s in rep["sections"]][:2] == [1, 1]
     assert rep["secondary_findings"]["reportable_genes"] == ["BRCA1"]

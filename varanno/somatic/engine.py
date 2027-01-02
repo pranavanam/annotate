@@ -291,22 +291,29 @@ class TierResult:
         return asdict(self)
 
 
-def tier(row: Mapping, kb: Knowledge, rules: dict, onc: OncResult, tumour_type: Optional[str] = None) -> TierResult:
+def tier(row: Mapping, kb: Knowledge, rules: dict, onc: OncResult, tumour_type: Optional[str] = None,
+         established: Optional[str] = None) -> TierResult:
     """AMP/ASCO/CAP tier. Without a tumour type the best tier in any tumour
-    type is reported and the basis says so."""
+    type is reported and the basis says so.
+
+    established: an existing expert classification of this very variant as
+    oncogenic or pathogenic (its source, as a sentence), when there is one.
+    With tiers.category_needs_oncogenic, evidence about "mutations of the
+    gene" counts for a variant only when the engine computes it oncogenic or
+    likely oncogenic, or when such a classification exists."""
     if onc.classification in ("benign", "likely_benign"):
         return TierResult("IV", f"{onc.classification.replace('_', ' ')} by oncogenicity evidence")
     cfg = rules["tiers"]
     patient_doid = kb.diseases.resolve(tumour_type) if kb.diseases is not None else None
-    scored, skipped_category = [], 0
+    scored, held = [], []
+    damaging = onc.classification in ("oncogenic", "likely_oncogenic") or bool(established)
     for r, how in matches(row, kb, rules):
         if r["evidence_type"] not in cfg["evidence_types"] or r["direction"] != "SUPPORTS":
             continue
-        if how != "exact" and cfg.get("category_needs_oncogenic") and onc.classification not in ("oncogenic", "likely_oncogenic"):
-            # "PALB2 mutation" evidence is about damaging mutations of the gene;
-            # it does not speak for a variant whose effect is uncertain
-            skipped_category += 1
-            continue
+        # "PALB2 mutation" evidence is about damaging mutations of the gene; it does
+        # not speak for a variant whose effect is uncertain. Such records are held
+        # back and named in the basis, so the reviewer sees what would apply.
+        hold = how != "exact" and cfg.get("category_needs_oncogenic") and not damaging
         same, how_same = (True, None) if tumour_type is None else tumour_match(kb, tumour_type, patient_doid, r, cfg)
         if r["kind"] == "assertion" and r["amp_level"] in _AMP:
             t = _AMP[r["amp_level"]]
@@ -316,17 +323,25 @@ def tier(row: Mapping, kb: Knowledge, rules: dict, onc: OncResult, tumour_type: 
             t = (cfg["same_tumour"] if same else cfg["other_tumour"]).get(r["level"])
         if t is None:
             continue
-        scored.append((_ORDER.index(t), 0 if how == "exact" else 1, -(r["rating"] or 0),
+        (held if hold else scored).append((_ORDER.index(t), 0 if how == "exact" else 1, -(r["rating"] or 0),
                        {"record": r["record"], "tier": t, "match": how, "profile": r["profile"], "type": r["evidence_type"],
                         "significance": r["significance"], "disease": r["disease"], "therapies": r["therapies"],
                         "level": r["level"], "same_tumour": same if tumour_type else None, "tumour_match": how_same, "link": r["link"]}))
     if not scored:
-        if skipped_category:
-            return TierResult("III", f"{skipped_category} gene-wide evidence record(s) exist, not applied because the variant's oncogenicity is uncertain")
+        if held:
+            held.sort(key=lambda s: s[:3])
+            b = held[0][3]
+            return TierResult("III", f"oncogenicity of this variant is {onc.classification.replace('_', ' ')}, so evidence about mutations of the gene in "
+                              f"general is not applied ({len(held)} record(s)). If the variant is shown to be oncogenic, the best of them would give "
+                              f"Tier {b['tier']}: {b['record']}, {b['profile']}, {b['significance']}"
+                              + (f" to {b['therapies']}" if b["therapies"] else "") + f" in {b['disease']}",
+                              [dict(s[3], held=True) for s in held[:25]])
         return TierResult("III", "no matched clinical evidence")
     scored.sort(key=lambda s: s[:3])
     best = scored[0][3]
     basis = f"{best['record']}: {best['profile']}, {best['significance']}" + (f" to {best['therapies']}" if best["therapies"] else "") + f" in {best['disease']}"
+    if best["match"] != "exact" and established and onc.classification not in ("oncogenic", "likely_oncogenic"):
+        basis += f" (evidence for mutations of the gene in general, applied because {established})"
     if tumour_type is None:
         basis += " (best tier in any tumour type; no tumour type given)"
     elif best.get("tumour_match") == "broader" and best["same_tumour"]:

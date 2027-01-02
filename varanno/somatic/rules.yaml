@@ -1,5 +1,5 @@
 # Somatic rules as data. Draft, not clinically validated.
-version: "0.5-draft"
+version: "0.6-draft"
 
 # Oncogenicity: ClinGen/CGC/VICC standard operating procedure
 # (Horak et al. 2022, Genet Med 24:986). Points as in that paper.
@@ -52,11 +52,25 @@ oncogenicity:
   # Not built yet: OM1 (functional domain), OP2, SBS2.
 
 # Clinical actionability: AMP/ASCO/CAP 2017 (Li et al., J Mol Diagn 19:4).
-# CIViC evidence levels map to tiers the way CIViC documents the relationship.
+# Tier I is level A and B evidence, Tier II level C and D.
+# CIViC publishes no table from its evidence levels to AMP levels (its
+# curators assign the AMP category on assertions, which are used as given),
+# so the two definitions are matched here:
+#   CIViC A "proven/consensus association in human medicine"  -> AMP level A
+#   CIViC B "clinical trial or other primary patient data"    -> AMP level B
+#     ("well-powered studies with consensus from experts")
+#   CIViC C "individual case reports from clinical journals"  -> AMP level D
+#     ("small studies or a few case reports")
+#   CIViC D "in vivo or in vitro models"                      -> AMP level D
+#     ("preclinical studies")
+# In another tumour type, A and B become level C ("therapies approved by FDA
+# or professional societies for a different tumor type"); case reports and
+# preclinical work stay level D.
+# Until rules 0.5, CIViC C gave II-C. Set C back to "II-C" to restore that.
 tiers:
   evidence_types: [PREDICTIVE, DIAGNOSTIC, PROGNOSTIC]
-  same_tumour: {A: "I-A", B: "I-B", C: "II-C", D: "II-D"}
-  other_tumour: {A: "II-C", B: "II-C", C: "II-C", D: "II-D"}
+  same_tumour: {A: "I-A", B: "I-B", C: "II-D", D: "II-D"}
+  other_tumour: {A: "II-C", B: "II-C", C: "II-D", D: "II-D"}
   # Tumour type is matched through the Disease Ontology: evidence counts as
   # the patient's tumour type when its disease is the reported type or a
   # broader class of it (evidence in lung carcinoma covers lung adenocarcinoma).
@@ -66,12 +80,27 @@ tiers:
   broader_tumour_type_counts: true
   # Gene-wide and exon-wide CIViC profiles ("KRAS MUTATION") count only for
   # variants that change the protein.
-  # When true, they count only for variants classified oncogenic or likely
-  # oncogenic (evidence naming the exact variant always counts). Measured
-  # against ClinVar tiers: true removes 26 of 39 over-calls (Tier III or IV
-  # variants given Tier I) but also 357 of 460 correct Tier I calls, because
-  # oncogenicity is still left uncertain too often. So the draft default is
-  # false, and the report marks these cases for the reviewer instead.
+  # true: they count only for a variant the engine computes oncogenic or
+  # likely oncogenic, or that already has an expert classification as
+  # oncogenic or pathogenic (CIViC assertion, ClinVar somatic record with
+  # stated criteria, ClinVar germline record at two stars or more). Evidence
+  # naming the exact variant always counts. A variant left at Tier III this
+  # way says in its basis which tier the held-back evidence would give.
+  # The guidance leans that way without saying it outright: the
+  # ClinGen/CGC/VICC standard (Horak 2022) "endorse[s] a stepwise, structured
+  # approach ... in which oncogenicity classification by this guideline
+  # precedes assessment of clinical actionability", and OncoKB defines its
+  # gene-level "oncogenic mutations" biomarker as oncogenic and likely
+  # oncogenic variants only.
+  # Measured on 2 January 2027 against the Tier I calls in ClinVar (mostly
+  # one laboratory), see README "Consensus defaults": true removes 24 of 32
+  # Tier III variants given Tier I, and also 339 of 464 correct Tier I calls
+  # (233 of 464 when ClinVar's germline classification is allowed to vouch),
+  # because the engine still leaves about half of real drivers at uncertain
+  # oncogenicity. With no explicit rule in the guidance and that cost, the
+  # default stays false: the evidence is applied and the report prints a
+  # caution. A decision for the molecular pathologist; it becomes cheap once
+  # oncogenicity calling improves.
   category_needs_oncogenic: false
   protein_altering: [missense, stop_gained, frameshift, inframe_insertion, inframe_deletion,
                      splice_donor, splice_acceptor, start_lost, stop_lost]
